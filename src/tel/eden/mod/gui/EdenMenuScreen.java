@@ -17,9 +17,9 @@ public class EdenMenuScreen extends EdenScreen {
 	private static final int BASE_CONTENT_WIDTH = 200;
 	private static final int BUTTON_HEIGHT = 20;
 	private static final int BUTTON_SPACING = 24;
-	private static final int BUTTON_COUNT = 9;
-	// Event, Promotion cycle, and Payouts are hidden from travelers.
-	private static final int TRAVELER_HIDDEN_BUTTONS = 3;
+	private static final int BUTTON_COUNT = 8;
+	// Promotion cycle and Payouts are hidden from travelers.
+	private static final int TRAVELER_HIDDEN_BUTTONS = 2;
 	private static final int LOGO_WIDTH = 128;
 	private static final int LOGO_GAP = 20;
 	private static final int CONTENT_MARGIN = 12;
@@ -60,13 +60,6 @@ public class EdenMenuScreen extends EdenScreen {
 		}).bounds(metrics.buttonX, metrics.startY + (metrics.buttonPitch * slot++), metrics.buttonWidth, metrics.buttonHeight).build());
 
 		if (isMember()) {
-			this.addRenderableWidget(Button.builder(Component.literal("Event"), button -> {
-				EdenModClient mod = EdenModClient.instance();
-				if (mod != null && mod.socket() != null && mod.socket().isConnected()) {
-					mod.socket().sendLongEventStateRequest();
-				}
-				this.minecraft.setScreen(new LongEventScreen(this, mod));
-			}).bounds(metrics.buttonX, metrics.startY + (metrics.buttonPitch * slot++), metrics.buttonWidth, metrics.buttonHeight).build());
 			this.addRenderableWidget(Button.builder(Component.literal("Promotion cycle"), button -> this.minecraft.setScreen(new PromotionCycleScreen(this, EdenModClient.instance()))).bounds(metrics.buttonX, metrics.startY + (metrics.buttonPitch * slot++), metrics.buttonWidth, metrics.buttonHeight).build());
 		}
 
@@ -214,8 +207,8 @@ public class EdenMenuScreen extends EdenScreen {
 
 	private static int buttonCount() {
 		int count = isTraveler() ? BUTTON_COUNT - TRAVELER_HIDDEN_BUTTONS : BUTTON_COUNT;
-		// Event and Promotion cycle are full-member-only; observers lack both as well.
-		return !isTraveler() && !isMember() ? count - 2 : count;
+		// Promotion cycle is full-member-only; observers lack it as well.
+		return !isTraveler() && !isMember() ? count - 1 : count;
 	}
 
 	private int bottomSafeMargin() {

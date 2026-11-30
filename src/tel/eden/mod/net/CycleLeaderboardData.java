@@ -6,6 +6,7 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -222,6 +223,14 @@ public final class CycleLeaderboardData {
 			return "Ended";
 		}
 		long remainingMs = endMs - nowMs;
-		return remainingMs > 0L ? "Ends in " + LongEventState.formatCountdown(remainingMs, true) : "Ended";
+		if (remainingMs <= 0L) {
+			return "Ended";
+		}
+		long totalSeconds = remainingMs / 1000L;
+		long days = totalSeconds / 86_400L;
+		long hours = (totalSeconds % 86_400L) / 3_600L;
+		long minutes = (totalSeconds % 3_600L) / 60L;
+		long seconds = totalSeconds % 60L;
+		return String.format(Locale.ROOT, "Ends in %dd %02d:%02d:%02d", days, hours, minutes, seconds);
 	}
 }
