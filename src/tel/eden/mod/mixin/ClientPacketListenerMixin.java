@@ -42,6 +42,7 @@ public class ClientPacketListenerMixin {
 	private void edenBridge$observeBossBar(ClientboundBossEventPacket packet, CallbackInfo ci) {
 		if (Minecraft.getInstance().isSameThread()) {
 			tel.eden.mod.raid.BloodPoolTracker.onBossPacket(packet);
+			tel.eden.mod.raid.LightTowerHelper.onBossPacket(packet);
 		}
 	}
 

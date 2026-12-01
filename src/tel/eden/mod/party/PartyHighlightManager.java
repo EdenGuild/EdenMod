@@ -27,6 +27,11 @@ public final class PartyHighlightManager {
 			return null;
 		}
 
+		// Light Tower shows who stands in the light by glowing them yellow; party colours would hide it.
+		if (tel.eden.mod.raid.LightTowerHelper.active()) {
+			return null;
+		}
+
 		EdenModClient client = EdenModClient.instance();
 		BridgeConfig config = client != null ? client.config() : null;
 		if (config != null && !config.partyHighlightEnabled) {
