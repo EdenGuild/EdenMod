@@ -114,6 +114,110 @@ public final class TerritoryMapData {
 		}
 	}
 
+	/** Territory defence / treasury tier levels, lowest first (mirrors Wynntils {@code GuildResourceValues}). */
+	public enum TierLevel {
+		VERY_LOW("Very Low", "V.Low", 1), LOW("Low", "Low", 2), MEDIUM("Medium", "Med", 3), HIGH("High", "High", 4), VERY_HIGH("Very High", "V.High", 5);
+
+		private final String label;
+		private final String shortLabel;
+		private final int level;
+
+		TierLevel(String label, String shortLabel, int level) {
+			this.label = label;
+			this.shortLabel = shortLabel;
+			this.level = level;
+		}
+
+		public String label() {
+			return label;
+		}
+
+		public String shortLabel() {
+			return shortLabel;
+		}
+
+		public int level() {
+			return level;
+		}
+
+		public static TierLevel fromWire(String wire) {
+			if (wire == null) {
+				return null;
+			}
+			for (TierLevel v : values()) {
+				if (v.name().equals(wire)) {
+					return v;
+				}
+			}
+			return null;
+		}
+	}
+
+	/** Comparison mode for territory defence/treasury filters. */
+	public enum TierFilterMode {
+		EXACT("", ""), HIGHER("+", " and higher"), LOWER("-", " and lower");
+
+		private final String suffix;
+		private final String descriptionSuffix;
+
+		TierFilterMode(String suffix, String descriptionSuffix) {
+			this.suffix = suffix;
+			this.descriptionSuffix = descriptionSuffix;
+		}
+
+		public String suffix() {
+			return suffix;
+		}
+
+		public String descriptionSuffix() {
+			return descriptionSuffix;
+		}
+	}
+
+	/** Immutable tier filter matching Wynntils' defense/treasury cycling filter behavior. */
+	public record TierFilter(boolean enabled, TierLevel level, TierFilterMode mode) {
+		public static final TierFilter OFF = new TierFilter(false, TierLevel.VERY_HIGH, TierFilterMode.EXACT);
+
+		public boolean matches(String tierWire) {
+			if (!enabled) {
+				return true;
+			}
+			TierLevel actual = TierLevel.fromWire(tierWire);
+			if (actual == null) {
+				return false;
+			}
+			return switch (mode) {
+				case EXACT -> actual.level() == level.level();
+				case HIGHER -> actual.level() >= level.level();
+				case LOWER -> actual.level() <= level.level();
+			};
+		}
+
+		public TierFilter cycle(boolean forward, boolean reset, boolean shiftDown, boolean ctrlDown) {
+			if (reset) {
+				return OFF;
+			}
+			TierFilterMode nextMode = shiftDown ? TierFilterMode.HIGHER : (ctrlDown ? TierFilterMode.LOWER : TierFilterMode.EXACT);
+			TierLevel[] vals = TierLevel.values();
+			int idx = level.ordinal();
+			if (nextMode == TierFilterMode.EXACT) {
+				int nextIdx = forward ? (idx + 1) % vals.length : (idx + vals.length - 1) % vals.length;
+				return new TierFilter(true, vals[nextIdx], nextMode);
+			}
+			// Range filters skip Very Low / Very High extremes cleanly, matching Wynntils.
+			int nextIdx = forward ? (idx < 1 || idx >= 3 ? 1 : idx + 1) : (idx <= 1 || idx > 3 ? 3 : idx - 1);
+			return new TierFilter(true, vals[nextIdx], nextMode);
+		}
+
+		public String buttonText(String prefix) {
+			return !enabled ? prefix : prefix + ": " + level.shortLabel() + mode.suffix();
+		}
+
+		public String statusText() {
+			return !enabled ? "Off" : level.label() + mode.descriptionSuffix();
+		}
+	}
+
 	public record MapGuild(String uuid, String name, String prefix, String colorHex, int rgb, int legibleRgb) {
 	}
 
@@ -240,6 +344,13 @@ public final class TerritoryMapData {
 			case "VERY_HIGH" -> 0xFFEF5F5F;
 			default -> 0xFFE5E7EB;
 		};
+	}
+
+	public static int treasuryColorRgb(String tier) {
+		if ("VERY_HIGH".equals(tier)) {
+			return 0xFF55FFFF;
+		}
+		return defenceColorRgb(tier);
 	}
 
 	public static Integer parseHexRgb(String value) {

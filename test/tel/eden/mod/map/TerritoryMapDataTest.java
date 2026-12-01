@@ -11,6 +11,9 @@ import tel.eden.mod.map.TerritoryMapData.MapResource;
 import tel.eden.mod.map.TerritoryMapData.MapTerritory;
 import tel.eden.mod.map.TerritoryMapData.ResourceType;
 import tel.eden.mod.map.TerritoryMapData.SpatialGrid;
+import tel.eden.mod.map.TerritoryMapData.TierFilter;
+import tel.eden.mod.map.TerritoryMapData.TierFilterMode;
+import tel.eden.mod.map.TerritoryMapData.TierLevel;
 
 class TerritoryMapDataTest {
 	@Test
@@ -133,5 +136,70 @@ class TerritoryMapDataTest {
 		MapTerritory city = new MapTerritory("City", null, 0L, false, 0, 0, 10, 10, Map.of(ResourceType.EMERALD, new MapResource(18000, 18000, 0, 3000), ResourceType.WOOD, new MapResource(3600, 3600, 0, 300)), List.of(), null, null, List.of());
 		assertEquals(2, TerritoryMapData.productionLevel(city, ResourceType.EMERALD));
 		assertEquals(1, TerritoryMapData.productionLevel(city, ResourceType.WOOD));
+	}
+
+	@Test
+	void tierFiltersCycleAndMatchLikeWynntils() {
+		TierFilter filter = TierFilter.OFF;
+		assertTrue(filter.matches("VERY_LOW"));
+		assertTrue(filter.matches(null));
+		assertEquals("Def", filter.buttonText("Def"));
+		assertEquals("Off", filter.statusText());
+
+		// Left click forward cycle: VERY_LOW -> LOW -> MEDIUM -> HIGH -> VERY_HIGH -> VERY_LOW
+		filter = filter.cycle(true, false, false, false);
+		assertEquals(TierLevel.VERY_LOW, filter.level());
+		assertEquals(TierFilterMode.EXACT, filter.mode());
+		assertTrue(filter.matches("VERY_LOW"));
+		assertEquals(false, filter.matches("LOW"));
+		assertEquals(false, filter.matches(null));
+
+		filter = filter.cycle(true, false, false, false);
+		assertEquals(TierLevel.LOW, filter.level());
+		filter = filter.cycle(true, false, false, false);
+		assertEquals(TierLevel.MEDIUM, filter.level());
+		filter = filter.cycle(true, false, false, false);
+		assertEquals(TierLevel.HIGH, filter.level());
+		filter = filter.cycle(true, false, false, false);
+		assertEquals(TierLevel.VERY_HIGH, filter.level());
+		filter = filter.cycle(true, false, false, false);
+		assertEquals(TierLevel.VERY_LOW, filter.level());
+
+		// Right click backward: VERY_LOW -> VERY_HIGH -> HIGH
+		filter = filter.cycle(false, false, false, false);
+		assertEquals(TierLevel.VERY_HIGH, filter.level());
+		filter = filter.cycle(false, false, false, false);
+		assertEquals(TierLevel.HIGH, filter.level());
+
+		// Shift + Left click (HIGHER): limited to LOW -> MEDIUM -> HIGH -> LOW
+		filter = TierFilter.OFF.cycle(true, false, true, false);
+		assertEquals(TierFilterMode.HIGHER, filter.mode());
+		assertEquals(TierLevel.LOW, filter.level());
+		assertEquals("Def: Low+", filter.buttonText("Def"));
+		filter = filter.cycle(true, false, true, false);
+		assertEquals(TierLevel.MEDIUM, filter.level());
+		assertEquals("Medium and higher", filter.statusText());
+		assertEquals(false, filter.matches("VERY_LOW"));
+		assertEquals(false, filter.matches("LOW"));
+		assertTrue(filter.matches("MEDIUM"));
+		assertTrue(filter.matches("HIGH"));
+		assertTrue(filter.matches("VERY_HIGH"));
+		filter = filter.cycle(true, false, true, false);
+		assertEquals(TierLevel.HIGH, filter.level());
+		filter = filter.cycle(true, false, true, false);
+		assertEquals(TierLevel.LOW, filter.level());
+
+		// Ctrl + Left click (LOWER): matches <= level
+		filter = TierFilter.OFF.cycle(true, false, false, true);
+		assertEquals(TierFilterMode.LOWER, filter.mode());
+		assertEquals(TierLevel.LOW, filter.level());
+		assertEquals("Trs: Low-", filter.buttonText("Trs"));
+		assertEquals("Low and lower", filter.statusText());
+		assertTrue(filter.matches("VERY_LOW"));
+		assertTrue(filter.matches("LOW"));
+		assertEquals(false, filter.matches("MEDIUM"));
+
+		// Middle click resets OFF
+		assertEquals(TierFilter.OFF, filter.cycle(true, true, false, false));
 	}
 }

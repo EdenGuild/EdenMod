@@ -30,6 +30,7 @@ import tel.eden.mod.map.TerritoryMapData.MapTerritory;
 import tel.eden.mod.map.TerritoryMapData.ResourceType;
 import tel.eden.mod.map.TerritoryMapData.SpatialGrid;
 import tel.eden.mod.map.TerritoryMapData.TerritoryMapSnapshot;
+import tel.eden.mod.map.TerritoryMapData.TierFilter;
 import tel.eden.mod.map.TerritoryMapData.TowerEstimate;
 import tel.eden.mod.util.PlayerSkinResolver;
 import tel.eden.mod.war.AttackTimerMenu;
@@ -65,10 +66,22 @@ public final class TerritoryMapScreen extends Screen {
 	private record SearchOption(boolean isGuild, String key, String label, String detail) {
 	}
 
-	private record ClickRect(int x1, int y1, int x2, int y2, Runnable action) {
+	@FunctionalInterface
+	private interface ClickHandler {
+		void onClick(int button, boolean shift, boolean ctrl);
+	}
+
+	private record ClickRect(int x1, int y1, int x2, int y2, boolean anyButton, ClickHandler handler) {
+		ClickRect(int x1, int y1, int x2, int y2, Runnable action) {
+			this(x1, y1, x2, y2, false, (button, shift, ctrl) -> action.run());
+		}
+
 		boolean contains(double x, double y) {
 			return x >= x1 && x <= x2 && y >= y1 && y <= y2;
 		}
+	}
+
+	private record TooltipSpec(int x, int y, String title, int titleColor, String currentLabel, int currentColor) {
 	}
 
 	private final Screen parent;
@@ -91,10 +104,14 @@ public final class TerritoryMapScreen extends Screen {
 	private static float savedCenterX;
 	private static float savedCenterZ;
 	private static float savedScale;
+	private static TierFilter defenseFilter = TierFilter.OFF;
+	private static TierFilter treasuryFilter = TierFilter.OFF;
 
-	/** Forget persisted camera pan/zoom (e.g. on disconnect). */
+	/** Forget persisted camera pan/zoom and filters (e.g. on disconnect). */
 	public static void resetSavedCamera() {
 		hasSavedCamera = false;
+		defenseFilter = TierFilter.OFF;
+		treasuryFilter = TierFilter.OFF;
 	}
 
 	// Smooth cubic-eased camera flight
@@ -112,6 +129,8 @@ public final class TerritoryMapScreen extends Screen {
 	private boolean showRoutes = true;
 	private boolean showIcons = true;
 	private boolean colorMenuOpen = false;
+	private int colorBtnX = 166;
+	private TooltipSpec toolbarTooltip;
 
 	private String selectedName;
 	private String focusGuildUuid;
@@ -362,6 +381,9 @@ public final class TerritoryMapScreen extends Screen {
 		// Trade routes
 		if (showRoutes && !edges.isEmpty()) {
 			for (Edge e : edges) {
+				if (!matchesTierFilters(e.a()) || !matchesTierFilters(e.b())) {
+					continue;
+				}
 				boolean aVis = e.a().minX() <= viewRight && e.a().maxX() >= camX && e.a().minZ() <= viewBottom && e.a().maxZ() >= camZ;
 				boolean bVis = e.b().minX() <= viewRight && e.b().maxX() >= camX && e.b().minZ() <= viewBottom && e.b().maxZ() >= camZ;
 				if (!aVis && !bVis) {
@@ -390,7 +412,7 @@ public final class TerritoryMapScreen extends Screen {
 			int y2 = Math.round(sy + sh);
 
 			int level = resFilter == null ? 1 : TerritoryMapData.productionLevel(t, resFilter);
-			if (level == 0) {
+			if (!matchesTierFilters(t) || level == 0) {
 				drawRectOutline(g, x1, y1, x2, y2, 1, 0x24FFFFFF);
 				continue;
 			}
@@ -446,7 +468,7 @@ public final class TerritoryMapScreen extends Screen {
 		for (MapTerritory t : visible) {
 			long leftMs = TerritoryMapData.cooldownLeftMs(t.acquiredMs(), now);
 			int level = resFilter == null ? 1 : TerritoryMapData.productionLevel(t, resFilter);
-			if (level == 0) {
+			if (!matchesTierFilters(t) || level == 0) {
 				continue;
 			}
 			float sx = (t.minX() - camX) * camScale;
@@ -595,6 +617,9 @@ public final class TerritoryMapScreen extends Screen {
 		if (searchOpen && !searchOptions.isEmpty()) {
 			renderSearchDropdown(g, mouseX, mouseY);
 		}
+		if (toolbarTooltip != null && !colorMenuOpen && !(searchOpen && !searchOptions.isEmpty())) {
+			renderFilterTooltip(g, toolbarTooltip);
+		}
 
 		updateHoverAt(mouseX, mouseY, selected != null);
 	}
@@ -625,10 +650,14 @@ public final class TerritoryMapScreen extends Screen {
 		drawRectOutline(g, hx - 1, hy - 1, hx + headSize + 1, hy + headSize + 1, 1, 0xFFFFFFFF);
 	}
 
+	private boolean matchesTierFilters(MapTerritory t) {
+		return defenseFilter.matches(t.defence()) && treasuryFilter.matches(t.treasury());
+	}
+
 	private void renderToolbar(GuiGraphics g, int mouseX, int mouseY, List<MapTerritory> territories) {
+		toolbarTooltip = null;
 		int x = 10;
 		int y = TOOLBAR_Y;
-		int searchW = 148;
 		int chipW = 0;
 		MapGuild focusedGuild = findFocusedGuild(territories);
 		int focusedCount = 0;
@@ -646,13 +675,19 @@ public final class TerritoryMapScreen extends Screen {
 		String arrow = colorMenuOpen ? "\u25B2" : "\u25BC";
 		String colorText = colorLabel + " " + arrow;
 		int colorBtnW = Math.max(this.font.width(colorLabel + " \u25BC"), this.font.width(colorLabel + " \u25B2")) + 14;
+		String defText = defenseFilter.buttonText("Def");
+		int defBtnW = this.font.width(defText) + 12;
+		String trsText = treasuryFilter.buttonText("Trs");
+		int trsBtnW = this.font.width(trsText) + 12;
 		int routesBtnW = this.font.width("Routes") + 14;
 		int iconsBtnW = this.font.width("Icons") + 14;
 		int fitBtnW = this.font.width("Fit") + 14;
 		int meBtnW = this.font.width("Me") + 14;
 		int rightChip = chipW > 0 ? (chipW + 5) : 0;
-		int totalW = 4 + searchW + 6 + colorBtnW + 5 + routesBtnW + 5 + iconsBtnW + 5 + fitBtnW + 5 + meBtnW + rightChip + 4;
-		totalW = Math.min(this.width - 20, totalW);
+		int buttonsW = 4 + 6 + colorBtnW + 5 + defBtnW + 5 + trsBtnW + 5 + routesBtnW + 5 + iconsBtnW + 5 + fitBtnW + 5 + meBtnW + rightChip + 4;
+		int availW = Math.max(220, this.width - 20);
+		int searchW = Math.max(84, Math.min(148, availW - buttonsW));
+		int totalW = Math.min(this.width - 20, buttonsW + searchW);
 
 		g.fill(x, y, x + totalW, y + TOOLBAR_H, PANEL_BG);
 		drawRectOutline(g, x, y, x + totalW, y + TOOLBAR_H, 1, PANEL_BORDER);
@@ -668,10 +703,26 @@ public final class TerritoryMapScreen extends Screen {
 		searchBox.render(g, mouseX, mouseY, 0f);
 
 		int bx = sbX + searchW + 6;
+		colorBtnX = bx;
 		bx = addToolbarButton(g, bx, y + 3, colorBtnW, 18, colorText, colorMode != ColorMode.OWNERS || colorMenuOpen, mouseX, mouseY, () -> {
 			colorMenuOpen = !colorMenuOpen;
 			searchOpen = false;
 		});
+
+		int defAccent = defenseFilter.enabled() ? TerritoryMapData.defenceColorRgb(defenseFilter.level().name()) : 0xFF60AAD6;
+		if (mouseX >= bx && mouseX <= bx + defBtnW && mouseY >= y + 3 && mouseY <= y + 21) {
+			int curColor = defenseFilter.enabled() ? defAccent : 0xFFB0B8B3;
+			toolbarTooltip = new TooltipSpec(bx, TOOLBAR_Y + TOOLBAR_H + 4, "Cycle Territory Defense Filter", 0xFF60AAD6, defenseFilter.statusText(), curColor);
+		}
+		bx = addFilterToolbarButton(g, bx, y + 3, defBtnW, 18, defText, defenseFilter.enabled(), defAccent, mouseX, mouseY, (btn, shift, ctrl) -> defenseFilter = defenseFilter.cycle(btn == GLFW.GLFW_MOUSE_BUTTON_LEFT, btn == GLFW.GLFW_MOUSE_BUTTON_MIDDLE, shift, ctrl));
+
+		int trsAccent = treasuryFilter.enabled() ? TerritoryMapData.treasuryColorRgb(treasuryFilter.level().name()) : GOLD_COLOR;
+		if (mouseX >= bx && mouseX <= bx + trsBtnW && mouseY >= y + 3 && mouseY <= y + 21) {
+			int curColor = treasuryFilter.enabled() ? trsAccent : 0xFFB0B8B3;
+			toolbarTooltip = new TooltipSpec(bx, TOOLBAR_Y + TOOLBAR_H + 4, "Cycle Territory Treasury Filter", GOLD_COLOR, treasuryFilter.statusText(), curColor);
+		}
+		bx = addFilterToolbarButton(g, bx, y + 3, trsBtnW, 18, trsText, treasuryFilter.enabled(), trsAccent, mouseX, mouseY, (btn, shift, ctrl) -> treasuryFilter = treasuryFilter.cycle(btn == GLFW.GLFW_MOUSE_BUTTON_LEFT, btn == GLFW.GLFW_MOUSE_BUTTON_MIDDLE, shift, ctrl));
+
 		bx = addToolbarButton(g, bx, y + 3, routesBtnW, 18, "Routes", showRoutes, mouseX, mouseY, () -> showRoutes = !showRoutes);
 		bx = addToolbarButton(g, bx, y + 3, iconsBtnW, 18, "Icons", showIcons, mouseX, mouseY, () -> showIcons = !showIcons);
 		bx = addToolbarButton(g, bx, y + 3, fitBtnW, 18, "Fit", false, mouseX, mouseY, () -> fitAll(true));
@@ -702,8 +753,41 @@ public final class TerritoryMapScreen extends Screen {
 		return x + w + 5;
 	}
 
+	private int addFilterToolbarButton(GuiGraphics g, int x, int y, int w, int h, String label, boolean active, int accentArgb, int mouseX, int mouseY, ClickHandler onClick) {
+		boolean hover = mouseX >= x && mouseX <= x + w && mouseY >= y && mouseY <= y + h;
+		int fillColor = hover ? (active ? TerritoryMapData.argb(accentArgb, 0x3D) : 0x2EFFFFFF) : (active ? TerritoryMapData.argb(accentArgb, 0x2B) : 0x16FFFFFF);
+		int borderColor = active ? TerritoryMapData.argb(accentArgb, 0x8C) : (hover ? 0x66FFFFFF : 0x33FFFFFF);
+		int textColor = active ? accentArgb : (hover ? 0xFFFFFFFF : 0xFFD0D8D3);
+		g.fill(x, y, x + w, y + h, fillColor);
+		drawRectOutline(g, x, y, x + w, y + h, 1, borderColor);
+		g.drawString(this.font, label, x + 6, y + 5, textColor, false);
+		uiClickTargets.add(new ClickRect(x, y, x + w, y + h, true, onClick));
+		return x + w + 5;
+	}
+
+	private void renderFilterTooltip(GuiGraphics g, TooltipSpec tip) {
+		String l1 = tip.title();
+		String l2 = "Left/Right click to cycle tier.";
+		String l3 = "Hold SHIFT for higher, CTRL for lower.";
+		String l4 = "Middle click to turn off.";
+		String l5Prefix = "Current: ";
+		int tipW = Math.max(Math.max(this.font.width(l1), this.font.width(l2)), Math.max(this.font.width(l3), Math.max(this.font.width(l4), this.font.width(l5Prefix + tip.currentLabel())))) + 14;
+		tipW = Math.min(this.width - 16, tipW);
+		int tipH = 64;
+		int tx = Math.max(8, Math.min(tip.x(), this.width - tipW - 8));
+		int ty = tip.y();
+		g.fill(tx, ty, tx + tipW, ty + tipH, 0xF20B100D);
+		drawRectOutline(g, tx, ty, tx + tipW, ty + tipH, 1, PANEL_BORDER);
+		g.drawString(this.font, l1, tx + 7, ty + 6, tip.titleColor(), false);
+		g.drawString(this.font, l2, tx + 7, ty + 18, 0xFFADB5B0, false);
+		g.drawString(this.font, l3, tx + 7, ty + 29, 0xFFADB5B0, false);
+		g.drawString(this.font, l4, tx + 7, ty + 40, 0xFFADB5B0, false);
+		g.drawString(this.font, l5Prefix, tx + 7, ty + 51, 0xFFADB5B0, false);
+		g.drawString(this.font, tip.currentLabel(), tx + 7 + this.font.width(l5Prefix), ty + 51, tip.currentColor(), false);
+	}
+
 	private void renderColorDropdown(GuiGraphics g, int mouseX, int mouseY, List<MapTerritory> territories) {
-		int x = 166;
+		int x = colorBtnX;
 		int y = TOOLBAR_Y + TOOLBAR_H + 4;
 		int w = 168;
 		int rowH = 18;
@@ -1314,16 +1398,21 @@ public final class TerritoryMapScreen extends Screen {
 		for (int i = uiClickTargets.size() - 1; i >= 0; i--) {
 			ClickRect target = uiClickTargets.get(i);
 			if (target.contains(mx, my)) {
-				playClickSound();
-				target.action().run();
+				boolean handledButton = target.anyButton() ? (event.button() == GLFW.GLFW_MOUSE_BUTTON_LEFT || event.button() == GLFW.GLFW_MOUSE_BUTTON_RIGHT || event.button() == GLFW.GLFW_MOUSE_BUTTON_MIDDLE) : event.button() == GLFW.GLFW_MOUSE_BUTTON_LEFT;
+				if (handledButton) {
+					playClickSound();
+					target.handler().onClick(event.button(), event.hasShiftDown(), event.hasControlDown());
+				}
 				return true;
 			}
 		}
 		for (int i = inspectClickTargets.size() - 1; i >= 0; i--) {
 			ClickRect target = inspectClickTargets.get(i);
 			if (target.contains(mx, my)) {
-				playClickSound();
-				target.action().run();
+				if (event.button() == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+					playClickSound();
+					target.handler().onClick(event.button(), event.hasShiftDown(), event.hasControlDown());
+				}
 				return true;
 			}
 		}
