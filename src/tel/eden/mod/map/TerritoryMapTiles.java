@@ -54,7 +54,7 @@ public final class TerritoryMapTiles {
 	private static final int HTTP_OK = 200;
 	private static final int MAX_MANIFEST_BYTES = 512 * 1024;
 	private static final int MAX_TILE_BYTES = 8 * 1024 * 1024;
-	private static final int MAX_GPU_TILES = 8;
+	private static final int MAX_GPU_TILES = 20;
 	private static final long MANIFEST_CACHE_TTL_MS = 24L * 60L * 60L * 1000L;
 	private static final long ERROR_BACKOFF_MS = 60_000L;
 
@@ -139,7 +139,7 @@ public final class TerritoryMapTiles {
 		}
 		Identifier id = Identifier.parse("edenmod:territory_map_tile_" + spec.md5());
 		try {
-			DynamicTexture tex = new DynamicTexture(() -> "edenmod:territory_map_tile_" + spec.md5(), pending);
+			DynamicTexture tex = TerritoryMapTexture.createClampedTexture("edenmod:territory_map_tile_" + spec.md5(), pending);
 			var tm = mc.getTextureManager();
 			tm.register(id, tex);
 			UPLOADED_TILES.put(spec.md5(), id);

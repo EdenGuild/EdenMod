@@ -1,6 +1,8 @@
 package tel.eden.mod.map;
 
 import com.mojang.blaze3d.platform.NativeImage;
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.textures.FilterMode;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -36,7 +38,16 @@ public final class TerritoryMapTexture {
 	private static volatile State state = State.IDLE;
 	private static volatile long releaseAfterMs = 0L;
 	private static volatile int texWidth = 1152;
-	private static volatile int texHeight = 1661;
+	private static volatile int texHeight = 1664;
+
+	/** DynamicTexture uses REPEAT by default; clamp edges so tile borders cannot wrap to the far side. */
+	static DynamicTexture createClampedTexture(String label, NativeImage image) {
+		return new DynamicTexture(() -> label, image) {
+			{
+				this.sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
+			}
+		};
+	}
 
 	/** Pre-decode the Tier-0 overview texture off-thread on Wynncraft join so opens have no black flash. */
 	public static void prewarmOverview() {
@@ -57,7 +68,7 @@ public final class TerritoryMapTexture {
 		NativeImage ready = PENDING_IMAGE.getAndSet(null);
 		if (ready != null) {
 			try {
-				DynamicTexture tex = new DynamicTexture(() -> "edenmod:territory_map_base", ready);
+				DynamicTexture tex = createClampedTexture("edenmod:territory_map_base", ready);
 				Minecraft.getInstance().getTextureManager().register(DYNAMIC_ID, tex);
 				state = State.READY;
 				return DYNAMIC_ID;

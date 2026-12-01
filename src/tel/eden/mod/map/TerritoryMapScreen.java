@@ -54,7 +54,6 @@ public final class TerritoryMapScreen extends Screen {
 	private static final float MAX_SCALE = 6.0f;
 	private static final float DETAIL_ZOOM = 1.5f;
 	private static final float DEFAULT_PLAYER_ZOOM = 0.75f;
-	private static final float HIGH_RES_TILE_SCALE = 0.45f;
 	private static final float[] TAG_SCALES = {1.0f, 0.85f, 0.7f, 0.55f};
 	private static final double TAP_SLOP_PX = 6.0;
 	private static final long DOUBLE_TAP_MS = 300L;
@@ -476,20 +475,19 @@ public final class TerritoryMapScreen extends Screen {
 
 		long now = System.currentTimeMillis();
 		List<MapTerritory> territories = snapshot != null ? snapshot.territories() : List.of();
+		float fitScale = Math.min((mapWidth() - 96f) / Math.max(1, boundsMaxX - boundsMinX), (mapHeight() - 96f) / Math.max(1, boundsMaxZ - boundsMinZ));
 		double viewLeft = camX + ml / camScale;
 		double viewTop = camZ + mt / camScale;
 		double viewRight = camX + mr / camScale;
 		double viewBottom = camZ + mb / camScale;
-		if (camScale >= HIGH_RES_TILE_SCALE) {
+		if (camScale > Math.max(MIN_SCALE, fitScale) * 1.05f) {
 			for (TerritoryMapTiles.ReadyTile tile : TerritoryMapTiles.visibleTiles(viewLeft, viewTop, viewRight, viewBottom)) {
 				TerritoryMapData.MapTileSpec spec = tile.spec();
 				float tx = (spec.x1() - camX) * camScale;
 				float ty = (spec.z1() - camZ) * camScale;
-				float tw = spec.width() * camScale;
-				float th = spec.height() * camScale;
 				g.pose().pushMatrix();
 				g.pose().translate(tx, ty);
-				g.pose().scale(tw / spec.width(), th / spec.height());
+				g.pose().scale(camScale, camScale);
 				g.blit(RenderPipelines.GUI_TEXTURED, tile.textureId(), 0, 0, 0.0f, 0.0f, spec.width(), spec.height(), spec.width(), spec.height());
 				g.pose().popMatrix();
 			}
@@ -582,7 +580,6 @@ public final class TerritoryMapScreen extends Screen {
 		}
 
 		// Cooldowns, badges, and zoom-aware labels
-		float fitScale = Math.min((mapWidth() - 96f) / Math.max(1, boundsMaxX - boundsMinX), (mapHeight() - 96f) / Math.max(1, boundsMaxZ - boundsMinZ));
 		boolean detail = camScale >= fitScale * DETAIL_ZOOM;
 		record OverviewLabel(MapTerritory t, long leftMs, float cx, float cy) {
 		}

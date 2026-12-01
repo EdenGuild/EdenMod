@@ -36,11 +36,11 @@ public final class TerritoryMapData {
 	private static final int MAX_UUID_LEN = 64;
 	private static final Set<String> VALID_TIERS = Set.of("VERY_LOW", "LOW", "MEDIUM", "HIGH", "VERY_HIGH");
 
-	/** World-space bounds of the bundled {@code wynncraft_map.webp} render. */
+	/** World-space bounds of the bundled {@code wynncraft_map_overview.jpg} render. */
 	public static final int MAP_X = -2560;
-	public static final int MAP_Z = -6644;
+	public static final int MAP_Z = -6656;
 	public static final int MAP_W = 4608;
-	public static final int MAP_H = 6644;
+	public static final int MAP_H = 6656;
 
 	/** Freshly captured territories cannot be attacked for 10 minutes. */
 	public static final long COOLDOWN_MS = 10L * 60L * 1000L;
