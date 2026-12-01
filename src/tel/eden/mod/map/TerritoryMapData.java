@@ -917,6 +917,14 @@ public final class TerritoryMapData {
 		return sb.toString().trim();
 	}
 
+	/** Normalize territory names across scoreboard vs Wynncraft API (apostrophes/case/whitespace). */
+	public static String normalizeTerritoryKey(String name) {
+		if (name == null) {
+			return "";
+		}
+		return name.replace('\u2019', '\'').replace('\u2018', '\'').replace('\u02bc', '\'').trim().toLowerCase(Locale.ROOT);
+	}
+
 	private static String getString(JsonObject obj, String key, String fallback) {
 		if (obj.has(key) && obj.get(key).isJsonPrimitive() && obj.get(key).getAsJsonPrimitive().isString()) {
 			return obj.get(key).getAsString();

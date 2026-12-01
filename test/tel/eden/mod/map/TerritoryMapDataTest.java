@@ -292,4 +292,11 @@ class TerritoryMapDataTest {
 		assertEquals(1024, tiles.get(0).height());
 		assertEquals("Realm of Light", tiles.get(1).name());
 	}
+
+	@Test
+	void normalizesTerritoryKeysAcrossApostrophesAndCase() {
+		assertEquals("ragni's outskirts", TerritoryMapData.normalizeTerritoryKey("  Ragni\u2019s Outskirts "));
+		assertEquals("detlas", TerritoryMapData.normalizeTerritoryKey("Detlas"));
+		assertEquals("", TerritoryMapData.normalizeTerritoryKey(null));
+	}
 }
