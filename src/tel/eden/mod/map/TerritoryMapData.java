@@ -240,6 +240,15 @@ public final class TerritoryMapData {
 	public record TerritoryMapSnapshot(long updatedAtMs, boolean stale, List<MapTerritory> territories, Map<String, MapTerritory> byName, Map<String, TowerEstimate> towers) {
 	}
 
+	public record SeasonMeta(int number, long endsAtMs) {
+	}
+
+	public record SeasonStanding(String uuid, String name, String prefix, long rating) {
+	}
+
+	public record MapSeason(int number, long endsAtMs, List<SeasonStanding> standings) {
+	}
+
 	/** 0 = doesn't produce it, 1 = standard, 2 = double producer (or emerald city). */
 	public static int productionLevel(MapTerritory t, ResourceType type) {
 		MapResource res = t.resources().get(type);
@@ -297,10 +306,12 @@ public final class TerritoryMapData {
 	public static String formatCompact(double value) {
 		double abs = Math.abs(value);
 		if (abs >= 1_000_000.0) {
-			return String.format(Locale.ROOT, "%.1fM", value / 1_000_000.0);
+			String s = String.format(Locale.ROOT, "%.1f", value / 1_000_000.0);
+			return (s.endsWith(".0") ? s.substring(0, s.length() - 2) : s) + "M";
 		}
 		if (abs >= 1_000.0) {
-			return String.format(Locale.ROOT, "%.1fk", value / 1_000.0);
+			String s = String.format(Locale.ROOT, "%.1f", value / 1_000.0);
+			return (s.endsWith(".0") ? s.substring(0, s.length() - 2) : s) + "k";
 		}
 		return String.format(Locale.ROOT, "%,d", Math.round(value));
 	}
@@ -607,6 +618,99 @@ public final class TerritoryMapData {
 			}
 		}
 		return Collections.unmodifiableMap(colors);
+	}
+
+	/** Pick the current (or latest) guild season from Wynncraft's {@code /v3/guild/seasons} JSON. */
+	public static SeasonMeta parseCurrentSeason(String seasonsJson, long nowMs) {
+		if (seasonsJson == null || seasonsJson.isBlank()) {
+			return null;
+		}
+		JsonObject root;
+		try {
+			JsonElement parsed = JsonParser.parseString(seasonsJson);
+			if (!parsed.isJsonObject()) {
+				return null;
+			}
+			root = parsed.getAsJsonObject();
+		} catch (JsonParseException | IllegalStateException e) {
+			return null;
+		}
+
+		record Candidate(int num, long endsAtMs) {
+		}
+		List<Candidate> candidates = new ArrayList<>();
+		for (Map.Entry<String, JsonElement> entry : root.entrySet()) {
+			int num;
+			try {
+				num = Integer.parseInt(entry.getKey().trim());
+			} catch (NumberFormatException e) {
+				continue;
+			}
+			if (num < 0 || !entry.getValue().isJsonObject()) {
+				continue;
+			}
+			long endsAtMs = parseIsoInstantMs(getString(entry.getValue().getAsJsonObject(), "endDate", ""));
+			candidates.add(new Candidate(num, endsAtMs));
+		}
+		if (candidates.isEmpty()) {
+			return null;
+		}
+		candidates.sort((a, b) -> Integer.compare(b.num(), a.num()));
+		for (Candidate c : candidates) {
+			if (c.endsAtMs() <= 0L || c.endsAtMs() > nowMs) {
+				return new SeasonMeta(c.num(), c.endsAtMs());
+			}
+		}
+		Candidate fallback = candidates.get(0);
+		return new SeasonMeta(fallback.num(), fallback.endsAtMs());
+	}
+
+	/** Parse ranked standings from Wynncraft's {@code /v3/leaderboards/guildSeason<N>} JSON. */
+	public static List<SeasonStanding> parseSeasonStandings(String leaderboardJson, int maxRows) {
+		if (leaderboardJson == null || leaderboardJson.isBlank() || maxRows <= 0) {
+			return List.of();
+		}
+		JsonObject root;
+		try {
+			JsonElement parsed = JsonParser.parseString(leaderboardJson);
+			if (!parsed.isJsonObject()) {
+				return List.of();
+			}
+			root = parsed.getAsJsonObject();
+		} catch (JsonParseException | IllegalStateException e) {
+			return List.of();
+		}
+
+		record RankedRow(int rank, SeasonStanding standing) {
+		}
+		List<RankedRow> rows = new ArrayList<>();
+		int cap = Math.min(maxRows, 100);
+		for (Map.Entry<String, JsonElement> entry : root.entrySet()) {
+			int rank;
+			try {
+				rank = Integer.parseInt(entry.getKey().trim());
+			} catch (NumberFormatException e) {
+				continue;
+			}
+			if (rank <= 0 || !entry.getValue().isJsonObject()) {
+				continue;
+			}
+			JsonObject obj = entry.getValue().getAsJsonObject();
+			String uuid = sanitizeText(getString(obj, "uuid", ""), MAX_UUID_LEN);
+			String name = sanitizeText(getString(obj, "name", ""), MAX_NAME_LEN);
+			String prefix = sanitizeText(getString(obj, "prefix", ""), MAX_PREFIX_LEN);
+			Double score = obj.has("score") ? finiteDouble(obj.get("score")) : null;
+			if (uuid.isEmpty() || name.isEmpty() || score == null || score < 0.0) {
+				continue;
+			}
+			rows.add(new RankedRow(rank, new SeasonStanding(uuid, name, prefix, Math.round(score))));
+		}
+		rows.sort((a, b) -> Integer.compare(a.rank(), b.rank()));
+		List<SeasonStanding> out = new ArrayList<>(Math.min(cap, rows.size()));
+		for (int i = 0; i < rows.size() && out.size() < cap; i++) {
+			out.add(rows.get(i).standing());
+		}
+		return Collections.unmodifiableList(out);
 	}
 
 	private static MapGuild parseGuild(JsonObject tObj, Map<String, String> guildColors) {

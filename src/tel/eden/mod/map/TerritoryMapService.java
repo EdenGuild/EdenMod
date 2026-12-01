@@ -21,8 +21,11 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
 import tel.eden.mod.EdenLogger;
 import tel.eden.mod.map.TerritoryMapData.MapResource;
+import tel.eden.mod.map.TerritoryMapData.MapSeason;
 import tel.eden.mod.map.TerritoryMapData.MapTerritory;
 import tel.eden.mod.map.TerritoryMapData.ResourceType;
+import tel.eden.mod.map.TerritoryMapData.SeasonMeta;
+import tel.eden.mod.map.TerritoryMapData.SeasonStanding;
 import tel.eden.mod.map.TerritoryMapData.TerritoryMapSnapshot;
 import tel.eden.mod.map.TerritoryMapData.TowerEstimate;
 import tel.eden.mod.map.TerritoryTowerEstimator.TowerObservation;
@@ -40,6 +43,8 @@ public final class TerritoryMapService {
 	private static final EdenLogger LOGGER = EdenLogger.get();
 	private static final String WYNN_URL = "https://api.wynncraft.com/v3/guild/list/territory";
 	private static final String ATHENA_URL = "https://athena.wynntils.com/cache/get/territoryList";
+	private static final String SEASONS_URL = "https://api.wynncraft.com/v3/guild/seasons";
+	private static final String LEADERBOARD_URL = "https://api.wynncraft.com/v3/leaderboards/guildSeason";
 	private static final int HTTP_OK = 200;
 	private static final int HTTP_TOO_MANY_REQUESTS = 429;
 	private static final long TTL_MS = 15_000L;
@@ -48,6 +53,9 @@ public final class TerritoryMapService {
 	private static final long MAX_RETRY_AFTER_MS = 60_000L;
 	private static final long ATHENA_TTL_MS = 5L * 60_000L;
 	private static final long ATHENA_ERROR_BACKOFF_MS = 60_000L;
+	private static final long SEASON_TTL_MS = 5L * 60_000L;
+	private static final long SEASON_ERROR_BACKOFF_MS = 60_000L;
+	private static final int SEASON_ROWS = 25;
 	private static final int MAX_RESPONSE_BYTES = 4 * 1024 * 1024;
 	private static final int MAX_SNAPSHOTS = 8;
 	private static final long WARM_WINDOW_MS = 10L * 60_000L;
@@ -66,7 +74,9 @@ public final class TerritoryMapService {
 	private static Map<String, TowerEstimate> cachedTowers = Map.of();
 
 	private static final AtomicBoolean IN_FLIGHT = new AtomicBoolean(false);
+	private static final AtomicBoolean SEASON_IN_FLIGHT = new AtomicBoolean(false);
 	private static volatile TerritoryMapSnapshot snapshot;
+	private static volatile MapSeason season;
 	private static volatile String lastError = "";
 	private static volatile Map<String, String> guildColors = Map.of();
 	private static volatile long lastAttemptAtMs = 0L;
@@ -74,10 +84,16 @@ public final class TerritoryMapService {
 	private static volatile long nextAllowedFetchAtMs = 0L;
 	private static volatile long lastAthenaSuccessAtMs = 0L;
 	private static volatile long nextAllowedAthenaAtMs = 0L;
+	private static volatile long lastSeasonSuccessAtMs = 0L;
+	private static volatile long nextAllowedSeasonAtMs = 0L;
 	private static volatile long keepWarmUntilMs = 0L;
 
 	public static TerritoryMapSnapshot snapshot() {
 		return snapshot;
+	}
+
+	public static MapSeason season() {
+		return season;
 	}
 
 	public static String error() {
@@ -109,6 +125,7 @@ public final class TerritoryMapService {
 
 	/** Request an asynchronous refresh if due, coalescing concurrent callers. */
 	public static void requestRefresh(boolean force) {
+		requestSeasonRefreshIfDue();
 		long now = System.currentTimeMillis();
 		if (!force && now < nextAllowedFetchAtMs) {
 			return;
@@ -161,6 +178,57 @@ public final class TerritoryMapService {
 				}
 			} finally {
 				IN_FLIGHT.set(false);
+			}
+		});
+	}
+
+	private static void requestSeasonRefreshIfDue() {
+		long now = System.currentTimeMillis();
+		if (season != null && now - lastSeasonSuccessAtMs < SEASON_TTL_MS) {
+			return;
+		}
+		if (now < nextAllowedSeasonAtMs || !SEASON_IN_FLIGHT.compareAndSet(false, true)) {
+			return;
+		}
+		HTTP.sendAsync(buildRequest(SEASONS_URL), HttpResponse.BodyHandlers.ofInputStream()).thenCompose(resp -> {
+			SeasonMeta meta = null;
+			try (InputStream is = resp.body()) {
+				if (resp.statusCode() == HTTP_OK) {
+					meta = TerritoryMapData.parseCurrentSeason(readUtf8Bounded(is, MAX_RESPONSE_BYTES), System.currentTimeMillis());
+				}
+			} catch (IOException | RuntimeException e) {
+				LOGGER.debug("Season list read/parse failed", e);
+			}
+			if (meta == null) {
+				return CompletableFuture.completedFuture((MapSeason) null);
+			}
+			final SeasonMeta currentMeta = meta;
+			return HTTP.sendAsync(buildRequest(LEADERBOARD_URL + currentMeta.number() + "?resultLimit=" + SEASON_ROWS), HttpResponse.BodyHandlers.ofInputStream()).thenApply(lbResp -> {
+				try (InputStream lbIs = lbResp.body()) {
+					if (lbResp.statusCode() != HTTP_OK) {
+						return null;
+					}
+					List<SeasonStanding> standings = TerritoryMapData.parseSeasonStandings(readUtf8Bounded(lbIs, MAX_RESPONSE_BYTES), SEASON_ROWS);
+					return standings.isEmpty() ? null : new MapSeason(currentMeta.number(), currentMeta.endsAtMs(), standings);
+				} catch (IOException | RuntimeException e) {
+					LOGGER.debug("Season leaderboard read/parse failed", e);
+					return null;
+				}
+			});
+		}).whenComplete((loaded, err) -> {
+			try {
+				if (err == null && loaded != null) {
+					season = loaded;
+					lastSeasonSuccessAtMs = System.currentTimeMillis();
+					nextAllowedSeasonAtMs = 0L;
+				} else {
+					if (err != null) {
+						LOGGER.debug("Season leaderboard fetch failed", err);
+					}
+					nextAllowedSeasonAtMs = System.currentTimeMillis() + SEASON_ERROR_BACKOFF_MS;
+				}
+			} finally {
+				SEASON_IN_FLIGHT.set(false);
 			}
 		});
 	}

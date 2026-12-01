@@ -1,6 +1,7 @@
 package tel.eden.mod.map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -218,5 +219,45 @@ class TerritoryMapDataTest {
 		List<MapTerritory> list = TerritoryMapData.parseWynnTerritoryList(json, Map.of());
 		assertEquals(1, list.size());
 		assertEquals("Detlas", list.get(0).name());
+	}
+
+	@Test
+	void formatsCompactNumbersWithoutRedundantDecimalZero() {
+		assertEquals("400k", TerritoryMapData.formatCompact(400_000));
+		assertEquals("9k", TerritoryMapData.formatCompact(9_000));
+		assertEquals("16.8k", TerritoryMapData.formatCompact(16_800));
+		assertEquals("11.5M", TerritoryMapData.formatCompact(11_500_000));
+		assertEquals("1M", TerritoryMapData.formatCompact(1_000_000));
+		assertEquals("93", TerritoryMapData.formatCompact(93));
+	}
+
+	@Test
+	void parsesCurrentSeasonAndStandingsInRankOrder() {
+		String seasonsJson = """
+					{
+					  "32": {"endDate": "2026-09-01T00:00:00Z"},
+					  "33": {"endDate": "2026-12-13T05:01:00Z"},
+					  "34": {"endDate": "2026-01-01T00:00:00Z"}
+					}
+					""";
+		long now = 1796120000000L; // 2026-12-01
+		TerritoryMapData.SeasonMeta meta = TerritoryMapData.parseCurrentSeason(seasonsJson, now);
+		assertNotNull(meta);
+		assertEquals(33, meta.number());
+
+		String boardJson = """
+					{
+					  "10": {"uuid": "u10", "name": "GuildTen", "prefix": "TEN", "score": 1000},
+					  "1": {"uuid": "u1", "name": "Eden", "prefix": "EDN", "score": 11522968},
+					  "2": {"uuid": "u2", "name": "Sequoia", "prefix": "SEQ", "score": 8217471},
+					  "bad": {"uuid": "u3", "name": "Bad", "prefix": "BAD", "score": 100}
+					}
+					""";
+		List<TerritoryMapData.SeasonStanding> standings = TerritoryMapData.parseSeasonStandings(boardJson, 25);
+		assertEquals(3, standings.size());
+		assertEquals("EDN", standings.get(0).prefix());
+		assertEquals(11_522_968L, standings.get(0).rating());
+		assertEquals("SEQ", standings.get(1).prefix());
+		assertEquals("TEN", standings.get(2).prefix());
 	}
 }
