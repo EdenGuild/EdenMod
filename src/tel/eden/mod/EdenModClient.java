@@ -900,6 +900,7 @@ public final class EdenModClient implements ClientModInitializer {
 			if (onWynncraft) {
 				guildRewards.ensureFresh(playerName());
 				tel.eden.mod.map.TerritoryMapService.requestRefresh(false);
+				tel.eden.mod.map.TerritoryMapTexture.prewarmOverview();
 			}
 		});
 		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> disconnect());

@@ -249,6 +249,17 @@ public final class TerritoryMapData {
 	public record MapSeason(int number, long endsAtMs, List<SeasonStanding> standings) {
 	}
 
+	/** One 1:1 block map tile from Wynntils' static map manifest. */
+	public record MapTileSpec(String name, String path, int x1, int z1, int x2, int z2, String md5) {
+		public int width() {
+			return x2 - x1 + 1;
+		}
+
+		public int height() {
+			return z2 - z1 + 1;
+		}
+	}
+
 	/** 0 = doesn't produce it, 1 = standard, 2 = double producer (or emerald city). */
 	public static int productionLevel(MapTerritory t, ResourceType type) {
 		MapResource res = t.resources().get(type);
@@ -711,6 +722,94 @@ public final class TerritoryMapData {
 			out.add(rows.get(i).standing());
 		}
 		return Collections.unmodifiableList(out);
+	}
+
+	/**
+	 * Parse Wynntils' {@code Reference/maps.json} manifest, filtering strictly to
+	 * overworld territory tiles ({@code Main *} and {@code Realm of Light}).
+	 */
+	public static List<MapTileSpec> parseTileManifest(String json) {
+		if (json == null || json.isBlank()) {
+			return List.of();
+		}
+		JsonArray arr;
+		try {
+			JsonElement parsed = JsonParser.parseString(json);
+			if (!parsed.isJsonArray()) {
+				return List.of();
+			}
+			arr = parsed.getAsJsonArray();
+		} catch (JsonParseException | IllegalStateException e) {
+			return List.of();
+		}
+
+		List<MapTileSpec> out = new ArrayList<>();
+		for (JsonElement el : arr) {
+			if (out.size() >= 64) {
+				break;
+			}
+			if (!el.isJsonObject()) {
+				continue;
+			}
+			JsonObject obj = el.getAsJsonObject();
+			String name = sanitizeText(getString(obj, "name", ""), MAX_NAME_LEN);
+			if (!name.startsWith("Main ") && !"Realm of Light".equals(name)) {
+				continue;
+			}
+			String path = getString(obj, "path", "").trim();
+			if (!isValidTilePath(path)) {
+				continue;
+			}
+			String md5 = getString(obj, "md5", "").trim().toLowerCase(Locale.ROOT);
+			if (!isValidMd5Hex(md5)) {
+				continue;
+			}
+			Double dx1 = finiteDouble(obj.get("x1"));
+			Double dz1 = finiteDouble(obj.get("z1"));
+			Double dx2 = finiteDouble(obj.get("x2"));
+			Double dz2 = finiteDouble(obj.get("z2"));
+			if (dx1 == null || dz1 == null || dx2 == null || dz2 == null) {
+				continue;
+			}
+			int x1 = (int) Math.round(dx1);
+			int z1 = (int) Math.round(dz1);
+			int x2 = (int) Math.round(dx2);
+			int z2 = (int) Math.round(dz2);
+			int w = x2 - x1 + 1;
+			int h = z2 - z1 + 1;
+			if (x1 < -100_000 || x2 > 100_000 || z1 < -100_000 || z2 > 100_000 || w < 1 || w > 4096 || h < 1 || h > 4096) {
+				continue;
+			}
+			out.add(new MapTileSpec(name, path, x1, z1, x2, z2, md5));
+		}
+		return Collections.unmodifiableList(out);
+	}
+
+	private static boolean isValidMd5Hex(String s) {
+		if (s.length() != 32) {
+			return false;
+		}
+		for (int i = 0; i < 32; i++) {
+			char c = s.charAt(i);
+			if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	private static boolean isValidTilePath(String path) {
+		if (!path.startsWith("Reference/maps/") || !path.endsWith(".png") || path.contains("..") || path.length() > 128) {
+			return false;
+		}
+		for (int i = 0; i < path.length(); i++) {
+			char c = path.charAt(i);
+			boolean ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '/' || c == '-';
+			if (!ok) {
+				return false;
+			}
+		}
+		return true;
 	}
 
 	private static MapGuild parseGuild(JsonObject tObj, Map<String, String> guildColors) {

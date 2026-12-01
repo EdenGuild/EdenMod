@@ -260,4 +260,24 @@ class TerritoryMapDataTest {
 		assertEquals("SEQ", standings.get(1).prefix());
 		assertEquals("TEN", standings.get(2).prefix());
 	}
+
+	@Test
+	void parsesOverworldTileManifestAndRejectsInvalidEntries() {
+		String json = """
+					[
+					  {"name": "Main 4-2", "path": "Reference/maps/map-main-4-2.png", "x1": -1024, "z1": -3072, "x2": 1023, "z2": -2049, "md5": "79ca79cdb1d645e8f498fd192c112233"},
+					  {"name": "Realm of Light", "path": "Reference/maps/map-realm-of-light.png", "x1": -1536, "z1": -6656, "x2": -513, "z2": -5633, "md5": "357a5b04fa1d2ad9c804b3a6e1112233"},
+					  {"name": "Kingdom of Sand 1", "path": "Reference/maps/map-kingdom-of-sand-1.png", "x1": 1536, "z1": -2048, "x2": 2559, "z2": -1537, "md5": "0457cb28d5f9f65fd679ef0383112233"},
+					  {"name": "Main 1-1", "path": "Reference/maps/../secret.png", "x1": -2560, "z1": -6144, "x2": -1025, "z2": -5121, "md5": "7a95ae2adc362a2de2ab87c9e0112233"},
+					  {"name": "Main 1-2", "path": "Reference/maps/map-main-1-2.png", "x1": -1024, "z1": -6144, "x2": 1023, "z2": -5121, "md5": "not-an-md5"},
+					  {"name": "Main 1-3", "path": "Reference/maps/map-main-1-3.png", "x1": -1000, "z1": -1000, "x2": 9000, "z2": 1000, "md5": "e4916b87ff5a876121cb18e4fe112233"}
+					]
+					""";
+		List<TerritoryMapData.MapTileSpec> tiles = TerritoryMapData.parseTileManifest(json);
+		assertEquals(2, tiles.size());
+		assertEquals("Main 4-2", tiles.get(0).name());
+		assertEquals(2048, tiles.get(0).width());
+		assertEquals(1024, tiles.get(0).height());
+		assertEquals("Realm of Light", tiles.get(1).name());
+	}
 }

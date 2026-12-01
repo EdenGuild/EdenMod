@@ -5,12 +5,9 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.util.Iterator;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.imageio.ImageIO;
-import javax.imageio.ImageReader;
-import javax.imageio.stream.ImageInputStream;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.resources.Identifier;
@@ -18,27 +15,17 @@ import net.minecraft.server.packs.resources.Resource;
 import tel.eden.mod.EdenLogger;
 
 /**
- * Lazily decodes the bundled {@code wynncraft_map.webp} once off-thread via TwelveMonkeys
- * ImageIO and uploads a single persistent {@link DynamicTexture} for the territory map screen.
+ * Lazily decodes the bundled {@code wynncraft_map_overview.jpg} Tier-0 overview
+ * once off-thread and uploads a persistent {@link DynamicTexture} for the territory map screen.
  */
 public final class TerritoryMapTexture {
 	private TerritoryMapTexture() {
 	}
 
 	private static final EdenLogger LOGGER = EdenLogger.get();
-	private static final Identifier WEBP_RESOURCE = Identifier.parse("edenmod:textures/map/wynncraft_map.webp");
+	private static final Identifier OVERVIEW_RESOURCE = Identifier.parse("edenmod:textures/map/wynncraft_map_overview.jpg");
 	private static final Identifier DYNAMIC_ID = Identifier.parse("edenmod:territory_map_base");
 	private static final long IDLE_RELEASE_MS = 10L * 60_000L;
-
-	static {
-		try {
-			Class<?> spiClass = Class.forName("com.twelvemonkeys.imageio.plugins.webp.WebPImageReaderSpi");
-			Object spi = spiClass.getDeclaredConstructor().newInstance();
-			javax.imageio.spi.IIORegistry.getDefaultInstance().registerServiceProvider(spi);
-		} catch (Throwable t) {
-			LOGGER.warn("Could not register WebPImageReaderSpi for territory map: {}", t.toString());
-		}
-	}
 
 	private enum State {
 		IDLE, LOADING, READY, FAILED
@@ -48,8 +35,15 @@ public final class TerritoryMapTexture {
 	private static final AtomicInteger LOAD_GEN = new AtomicInteger();
 	private static volatile State state = State.IDLE;
 	private static volatile long releaseAfterMs = 0L;
-	private static volatile int texWidth = 2304;
-	private static volatile int texHeight = 3322;
+	private static volatile int texWidth = 1152;
+	private static volatile int texHeight = 1661;
+
+	/** Pre-decode the Tier-0 overview texture off-thread on Wynncraft join so opens have no black flash. */
+	public static void prewarmOverview() {
+		if (state == State.IDLE) {
+			startLoad();
+		}
+	}
 
 	/** Return the uploaded texture id once ready, or {@code null} while decoding on the first open. */
 	public static Identifier getOrRequest() {
@@ -120,6 +114,7 @@ public final class TerritoryMapTexture {
 		if (state != State.FAILED) {
 			state = State.IDLE;
 		}
+		TerritoryMapTiles.releaseNow();
 	}
 
 	public static int width() {
@@ -134,21 +129,21 @@ public final class TerritoryMapTexture {
 		if (state != State.IDLE) {
 			return;
 		}
-		// Read the resource bytes on the render thread; only image decoding runs off-thread.
-		byte[] webpBytes;
+		// Read the resource bytes on the client/render thread; only image decoding runs off-thread.
+		byte[] overviewBytes;
 		try {
-			Resource res = Minecraft.getInstance().getResourceManager().getResource(WEBP_RESOURCE).orElse(null);
+			Resource res = Minecraft.getInstance().getResourceManager().getResource(OVERVIEW_RESOURCE).orElse(null);
 			if (res == null) {
 				state = State.FAILED;
-				LOGGER.warn("Missing bundled territory map asset {}", WEBP_RESOURCE);
+				LOGGER.warn("Missing bundled territory map asset {}", OVERVIEW_RESOURCE);
 				return;
 			}
 			try (InputStream is = res.open()) {
-				webpBytes = is.readAllBytes();
+				overviewBytes = is.readAllBytes();
 			}
 		} catch (IOException | RuntimeException e) {
 			state = State.FAILED;
-			LOGGER.warn("Failed to read territory map webp resource: {}", e.toString());
+			LOGGER.warn("Failed to read territory map overview resource: {}", e.toString());
 			return;
 		}
 
@@ -157,28 +152,7 @@ public final class TerritoryMapTexture {
 		Thread loader = new Thread(() -> {
 			NativeImage decoded = null;
 			try {
-				BufferedImage buffered;
-				try (ImageInputStream iis = ImageIO.createImageInputStream(new ByteArrayInputStream(webpBytes))) {
-					if (iis == null) {
-						markLoadFailed(gen);
-						return;
-					}
-					Iterator<ImageReader> readers = ImageIO.getImageReaders(iis);
-					buffered = null;
-					while (readers.hasNext()) {
-						ImageReader reader = readers.next();
-						try {
-							iis.seek(0);
-							reader.setInput(iis, true, true);
-							buffered = reader.read(0);
-							break;
-						} catch (Exception e) {
-							LOGGER.debug("Territory map reader {} failed: {}", reader.getClass().getSimpleName(), e.toString());
-						} finally {
-							reader.dispose();
-						}
-					}
-				}
+				BufferedImage buffered = ImageIO.read(new ByteArrayInputStream(overviewBytes));
 				if (buffered == null) {
 					markLoadFailed(gen);
 					return;
@@ -212,7 +186,7 @@ public final class TerritoryMapTexture {
 					decoded.close();
 				}
 				markLoadFailed(gen);
-				LOGGER.warn("Failed to decode territory map webp: {}", e.toString());
+				LOGGER.warn("Failed to decode territory map overview: {}", e.toString());
 			}
 		}, "edenmod-territory-map-decode");
 		loader.setDaemon(true);
