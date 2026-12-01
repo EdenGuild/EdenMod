@@ -10,6 +10,7 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.components.PlayerFaceRenderer;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
@@ -19,6 +20,7 @@ import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.sounds.SoundEvents;
+import net.minecraft.world.entity.player.PlayerSkin;
 import org.lwjgl.glfw.GLFW;
 import tel.eden.mod.EdenModClient;
 import tel.eden.mod.map.TerritoryMapData.ColorMode;
@@ -29,6 +31,7 @@ import tel.eden.mod.map.TerritoryMapData.ResourceType;
 import tel.eden.mod.map.TerritoryMapData.SpatialGrid;
 import tel.eden.mod.map.TerritoryMapData.TerritoryMapSnapshot;
 import tel.eden.mod.map.TerritoryMapData.TowerEstimate;
+import tel.eden.mod.util.PlayerSkinResolver;
 import tel.eden.mod.war.AttackTimerMenu;
 import tel.eden.mod.war.AttackTimerMenu.ActiveAttack;
 
@@ -594,17 +597,25 @@ public final class TerritoryMapScreen extends Screen {
 		}
 		float sx = (float) ((px - camX) * camScale);
 		float sz = (float) ((pz - camZ) * camScale);
-		if (sx < -16 || sx > this.width + 16 || sz < -16 || sz > this.height + 16) {
+		if (sx < -24 || sx > this.width + 24 || sz < -24 || sz > this.height + 24) {
 			return;
 		}
+		int headSize = 16;
+		int half = headSize / 2;
+		int hx = Math.round(sx) - half;
+		int hy = Math.round(sz) - half;
 		float yawRad = (float) Math.toRadians(mc.player.getYRot() + 180.0);
 		g.pose().pushMatrix();
 		g.pose().translate(sx, sz);
 		g.pose().rotate(yawRad);
-		g.fill(-4, -4, 4, 4, 0xFF000000);
-		g.fill(-3, -3, 3, 3, 0xFF55FFFF);
-		g.fill(-1, -7, 1, -3, 0xFFFFFFFF);
+		g.fill(-2, -half - 6, 2, -half - 1, 0xFF000000);
+		g.fill(-1, -half - 5, 1, -half - 1, 0xFFFFFFFF);
 		g.pose().popMatrix();
+
+		PlayerSkin skin = PlayerSkinResolver.skinFor(mc, mc.player.getUUID(), mc.player.getName().getString());
+		g.fill(hx - 2, hy - 2, hx + headSize + 2, hy + headSize + 2, 0xE60B100D);
+		PlayerFaceRenderer.draw(g, skin, hx, hy, headSize);
+		drawRectOutline(g, hx - 1, hy - 1, hx + headSize + 1, hy + headSize + 1, 1, 0xFFFFFFFF);
 	}
 
 	private void renderToolbar(GuiGraphics g, int mouseX, int mouseY, List<MapTerritory> territories) {
@@ -625,12 +636,15 @@ public final class TerritoryMapScreen extends Screen {
 		}
 
 		String colorLabel = colorMode.buttonLabel();
-		int colorBtnW = this.font.width(colorLabel) + 22;
+		String arrow = colorMenuOpen ? "\u25B2" : "\u25BC";
+		String colorText = colorLabel + " " + arrow;
+		int colorBtnW = Math.max(this.font.width(colorLabel + " \u25BC"), this.font.width(colorLabel + " \u25B2")) + 14;
 		int routesBtnW = this.font.width("Routes") + 14;
 		int iconsBtnW = this.font.width("Icons") + 14;
 		int fitBtnW = this.font.width("Fit") + 14;
 		int meBtnW = this.font.width("Me") + 14;
-		int totalW = 6 + searchW + 6 + colorBtnW + 4 + routesBtnW + 4 + iconsBtnW + 4 + fitBtnW + 4 + meBtnW + (chipW > 0 ? chipW + 6 : 0) + 6;
+		int rightChip = chipW > 0 ? (chipW + 5) : 0;
+		int totalW = 4 + searchW + 6 + colorBtnW + 5 + routesBtnW + 5 + iconsBtnW + 5 + fitBtnW + 5 + meBtnW + rightChip + 4;
 		totalW = Math.min(this.width - 20, totalW);
 
 		g.fill(x, y, x + totalW, y + TOOLBAR_H, PANEL_BG);
@@ -640,13 +654,14 @@ public final class TerritoryMapScreen extends Screen {
 		int sbX = x + 4;
 		int sbY = y + 3;
 		g.fill(sbX, sbY, sbX + searchW, sbY + 18, 0x14FFFFFF);
+		drawRectOutline(g, sbX, sbY, sbX + searchW, sbY + 18, 1, 0x28FFFFFF);
 		searchBox.setX(sbX + 5);
 		searchBox.setY(sbY + 5);
 		searchBox.setWidth(searchW - 10);
 		searchBox.render(g, mouseX, mouseY, 0f);
 
 		int bx = sbX + searchW + 6;
-		bx = addToolbarButton(g, bx, y + 3, colorBtnW, 18, colorLabel + " v", colorMode != ColorMode.OWNERS || colorMenuOpen, mouseX, mouseY, () -> {
+		bx = addToolbarButton(g, bx, y + 3, colorBtnW, 18, colorText, colorMode != ColorMode.OWNERS || colorMenuOpen, mouseX, mouseY, () -> {
 			colorMenuOpen = !colorMenuOpen;
 			searchOpen = false;
 		});
@@ -658,6 +673,7 @@ public final class TerritoryMapScreen extends Screen {
 		if (focusedGuild != null && bx + chipW <= x + totalW) {
 			int cy = y + 3;
 			g.fill(bx, cy, bx + chipW, cy + 18, 0x18FFFFFF);
+			drawRectOutline(g, bx, cy, bx + chipW, cy + 18, 1, 0x40FFFFFF);
 			g.fill(bx + 4, cy + 5, bx + 11, cy + 12, TerritoryMapData.argb(focusedGuild.rgb(), 255));
 			String text = this.font.plainSubstrByWidth(focusedGuild.name() + " " + focusedCount, chipW - 28);
 			g.drawString(this.font, text, bx + 14, cy + 5, TerritoryMapData.argb(focusedGuild.legibleRgb(), 255), false);
@@ -669,15 +685,14 @@ public final class TerritoryMapScreen extends Screen {
 
 	private int addToolbarButton(GuiGraphics g, int x, int y, int w, int h, String label, boolean active, int mouseX, int mouseY, Runnable onClick) {
 		boolean hover = mouseX >= x && mouseX <= x + w && mouseY >= y && mouseY <= y + h;
-		if (hover) {
-			g.fill(x, y, x + w, y + h, 0x1AFFFFFF);
-		} else if (active) {
-			g.fill(x, y, x + w, y + h, 0x1046C67E);
-		}
-		int color = active ? BRAND_GREEN : (hover ? 0xFFFFFFFF : 0xFFB8C0BB);
-		g.drawString(this.font, label, x + 7, y + 5, color, false);
+		int fillColor = hover ? 0x2EFFFFFF : (active ? 0x2B46C67E : 0x16FFFFFF);
+		int borderColor = hover ? 0x66FFFFFF : (active ? 0x8C46C67E : 0x33FFFFFF);
+		int textColor = active ? BRAND_GREEN : (hover ? 0xFFFFFFFF : 0xFFD0D8D3);
+		g.fill(x, y, x + w, y + h, fillColor);
+		drawRectOutline(g, x, y, x + w, y + h, 1, borderColor);
+		g.drawString(this.font, label, x + 7, y + 5, textColor, false);
 		uiClickTargets.add(new ClickRect(x, y, x + w, y + h, onClick));
-		return x + w + 4;
+		return x + w + 5;
 	}
 
 	private void renderColorDropdown(GuiGraphics g, int mouseX, int mouseY, List<MapTerritory> territories) {
@@ -1460,6 +1475,14 @@ public final class TerritoryMapScreen extends Screen {
 		// Tap-to-toggle on the territory map keybind when search box is unfocused
 		if (mod != null && mod.openTerritoryMapKey() != null && mod.openTerritoryMapKey().matches(event)) {
 			this.onClose();
+			return true;
+		}
+		if (event.key() == GLFW.GLFW_KEY_EQUAL || event.key() == GLFW.GLFW_KEY_KP_ADD) {
+			zoomBy(1.6f);
+			return true;
+		}
+		if (event.key() == GLFW.GLFW_KEY_MINUS || event.key() == GLFW.GLFW_KEY_KP_SUBTRACT) {
+			zoomBy(1.0f / 1.6f);
 			return true;
 		}
 		if (event.key() == GLFW.GLFW_KEY_ESCAPE) {
