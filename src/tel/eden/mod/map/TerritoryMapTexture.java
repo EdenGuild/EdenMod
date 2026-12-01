@@ -28,7 +28,7 @@ public final class TerritoryMapTexture {
 	private static final EdenLogger LOGGER = EdenLogger.get();
 	private static final Identifier WEBP_RESOURCE = Identifier.parse("edenmod:textures/map/wynncraft_map.webp");
 	private static final Identifier DYNAMIC_ID = Identifier.parse("edenmod:territory_map_base");
-	private static final long IDLE_RELEASE_MS = 60_000L;
+	private static final long IDLE_RELEASE_MS = 10L * 60_000L;
 
 	static {
 		try {

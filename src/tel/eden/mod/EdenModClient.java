@@ -899,6 +899,7 @@ public final class EdenModClient implements ClientModInitializer {
 			checkForUpdateOnce();
 			if (onWynncraft) {
 				guildRewards.ensureFresh(playerName());
+				tel.eden.mod.map.TerritoryMapService.requestRefresh(false);
 			}
 		});
 		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> disconnect());
@@ -3480,6 +3481,7 @@ public final class EdenModClient implements ClientModInitializer {
 		guildAllyManager.requestCancel();
 		territoryDefendedTracker.clear();
 		tel.eden.mod.map.TerritoryMapService.stopBackground();
+		tel.eden.mod.map.TerritoryMapScreen.resetSavedCamera();
 		Minecraft.getInstance().execute(tel.eden.mod.map.TerritoryMapTexture::releaseNow);
 		eventRewardsPendingId.set(0);
 		knownLongEventState = null;

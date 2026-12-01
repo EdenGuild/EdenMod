@@ -87,6 +87,16 @@ public final class TerritoryMapScreen extends Screen {
 	private float camScale = 0.1f;
 	private boolean fitted = false;
 
+	private static boolean hasSavedCamera = false;
+	private static float savedCenterX;
+	private static float savedCenterZ;
+	private static float savedScale;
+
+	/** Forget persisted camera pan/zoom (e.g. on disconnect). */
+	public static void resetSavedCamera() {
+		hasSavedCamera = false;
+	}
+
 	// Smooth cubic-eased camera flight
 	private boolean flying = false;
 	private float flyFromCx;
@@ -159,7 +169,10 @@ public final class TerritoryMapScreen extends Screen {
 
 		syncSnapshotFromClient();
 		if (!fitted) {
-			if (snapshot != null && !snapshot.territories().isEmpty()) {
+			if (hasSavedCamera) {
+				setCenter(savedCenterX, savedCenterZ, clamp(savedScale, MIN_SCALE, MAX_SCALE));
+				fitted = true;
+			} else if (snapshot != null && !snapshot.territories().isEmpty()) {
 				fitAll(false);
 			} else {
 				flyToRect(boundsMinX, boundsMinZ, boundsMaxX, boundsMaxZ, MAX_SCALE, false);
@@ -605,13 +618,6 @@ public final class TerritoryMapScreen extends Screen {
 		int half = headSize / 2;
 		int hx = Math.round(sx) - half;
 		int hy = Math.round(sz) - half;
-		float yawRad = (float) Math.toRadians(mc.player.getYRot() + 180.0);
-		g.pose().pushMatrix();
-		g.pose().translate(sx, sz);
-		g.pose().rotate(yawRad);
-		g.fill(-2, -half - 6, 2, -half - 1, 0xFF000000);
-		g.fill(-1, -half - 5, 1, -half - 1, 0xFFFFFFFF);
-		g.pose().popMatrix();
 
 		PlayerSkin skin = PlayerSkinResolver.skinFor(mc, mc.player.getUUID(), mc.player.getName().getString());
 		g.fill(hx - 2, hy - 2, hx + headSize + 2, hy + headSize + 2, 0xE60B100D);
@@ -905,15 +911,26 @@ public final class TerritoryMapScreen extends Screen {
 			cy[0] += 12;
 		}
 
-		// Tower estimate section (Eden's own towers are visible only to full guild members)
+		// Tower stats section (Eden's own towers are visible only to full guild members)
 		boolean hideEdenTower = (mod == null || !mod.isFullMember()) && t.guild() != null && TerritoryMapData.EDEN_GUILD_UUID.equals(t.guild().uuid());
 		TowerEstimate tower = (!hideEdenTower && snapshot != null) ? snapshot.towers().get(t.name()) : null;
+		int activeLinks = 0;
+		if (t.guild() != null && snapshot != null) {
+			String ownerUuid = t.guild().uuid();
+			for (String neighbor : t.links()) {
+				MapTerritory nt = snapshot.byName().get(neighbor);
+				if (nt != null && nt.guild() != null && ownerUuid.equals(nt.guild().uuid())) {
+					activeLinks++;
+				}
+			}
+		}
+		final int activeRouteCount = activeLinks;
 		if (tower != null) {
 			cy[0] += 6;
 			int tHdrY = cy[0];
 			drawOps.add(() -> {
 				int dy = y + 36 + tHdrY - inspectScroll;
-				g.drawString(this.font, "TOWER · ESTIMATED", x + 8, dy, 0xFF707A74, false);
+				g.drawString(this.font, "TOWER STATS (" + activeRouteCount + ")", x + 8, dy, 0xFF707A74, false);
 				if (tower.estimated()) {
 					String fitLabel = switch (tower.fit()) {
 						case "assumed" -> "Assumed max";
@@ -967,37 +984,6 @@ public final class TerritoryMapScreen extends Screen {
 						cy[0] += 11;
 					}
 				}
-			}
-		}
-
-		// Trade routes section
-		if (!t.links().isEmpty()) {
-			cy[0] += 6;
-			int lHdrY = cy[0];
-			drawOps.add(() -> g.drawString(this.font, "TRADE ROUTES (" + t.links().size() + ")", x + 8, y + 36 + lHdrY - inspectScroll, 0xFF707A74, false));
-			cy[0] += 12;
-			for (String neighbor : t.links()) {
-				int ry = cy[0];
-				MapTerritory nt = snapshot != null ? snapshot.byName().get(neighbor) : null;
-				String tag = nt != null && nt.guild() != null ? "[" + nt.guild().prefix() + "]" : "";
-				drawOps.add(() -> {
-					int dy = y + 36 + ry - inspectScroll;
-					boolean visibleRow = dy + 11 >= clipTop && dy <= clipBottom[0];
-					boolean hover = visibleRow && mouseX >= x + 6 && mouseX <= x + INSPECT_W - 6 && mouseY >= Math.max(clipTop, dy - 1) && mouseY <= Math.min(clipBottom[0], dy + 11);
-					if (hover) {
-						g.fill(x + 6, dy - 1, x + INSPECT_W - 6, dy + 11, 0x16FFFFFF);
-					}
-					String nClip = this.font.plainSubstrByWidth(neighbor, innerW - this.font.width(tag) - 6);
-					g.drawString(this.font, nClip, x + 8, dy + 1, hover ? 0xFFFFFFFF : 0xFFD0D6D2, false);
-					if (!tag.isEmpty()) {
-						int tw = this.font.width(tag);
-						g.drawString(this.font, tag, x + 8 + innerW - tw, dy + 1, nt.guild() != null ? TerritoryMapData.argb(nt.guild().legibleRgb(), 255) : 0xFF8C948E, false);
-					}
-					if (visibleRow) {
-						inspectClickTargets.add(new ClickRect(x + 6, Math.max(clipTop, dy - 1), x + INSPECT_W - 6, Math.min(clipBottom[0], dy + 11), () -> selectTerritory(neighbor, true)));
-					}
-				});
-				cy[0] += 12;
 			}
 		}
 
@@ -1303,7 +1289,6 @@ public final class TerritoryMapScreen extends Screen {
 		String safeName = t != null ? TerritoryMapData.sanitizeText(t.name(), 96) : "";
 		if (conn != null && !safeName.isEmpty()) {
 			conn.sendCommand("gu territory " + safeName);
-			mc.setScreen(null);
 		}
 	}
 
@@ -1511,6 +1496,12 @@ public final class TerritoryMapScreen extends Screen {
 	@Override
 	public void removed() {
 		super.removed();
+		if (fitted && this.width > 0 && this.height > 0) {
+			savedCenterX = flying ? flyToCx : (camX + this.width / 2f / camScale);
+			savedCenterZ = flying ? flyToCz : (camZ + this.height / 2f / camScale);
+			savedScale = flying ? flyToScale : camScale;
+			hasSavedCamera = true;
+		}
 		TerritoryMapService.noteMapUsed();
 		TerritoryMapTexture.scheduleRelease();
 	}
