@@ -1,0 +1,1501 @@
+package tel.eden.mod.map;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import net.minecraft.ChatFormatting;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.CharacterEvent;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.resources.sounds.SimpleSoundInstance;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+import net.minecraft.sounds.SoundEvents;
+import org.lwjgl.glfw.GLFW;
+import tel.eden.mod.EdenModClient;
+import tel.eden.mod.map.TerritoryMapData.ColorMode;
+import tel.eden.mod.map.TerritoryMapData.MapGuild;
+import tel.eden.mod.map.TerritoryMapData.MapResource;
+import tel.eden.mod.map.TerritoryMapData.MapTerritory;
+import tel.eden.mod.map.TerritoryMapData.ResourceType;
+import tel.eden.mod.map.TerritoryMapData.SpatialGrid;
+import tel.eden.mod.map.TerritoryMapData.TerritoryMapSnapshot;
+import tel.eden.mod.map.TerritoryMapData.TowerEstimate;
+import tel.eden.mod.war.AttackTimerMenu;
+import tel.eden.mod.war.AttackTimerMenu.ActiveAttack;
+
+/**
+ * Interactive Wynncraft territory map screen modeled after EdenWeb's territory map
+ * with Wynntils-style in-game shortcuts ({@code Shift+Right-Click} to manage,
+ * {@code Middle-Click} for compass, and live player cursor).
+ */
+public final class TerritoryMapScreen extends Screen {
+	private static final Identifier HQ_ICON = Identifier.parse("edenmod:textures/map/icons/hq.png");
+	private static final float MIN_SCALE = 0.04f;
+	private static final float MAX_SCALE = 6.0f;
+	private static final float DETAIL_ZOOM = 1.5f;
+	private static final double TAP_SLOP_PX = 6.0;
+	private static final long DOUBLE_TAP_MS = 300L;
+	private static final long POLL_INTERVAL_MS = 15_000L;
+
+	private static final int TOOLBAR_Y = 8;
+	private static final int TOOLBAR_H = 24;
+	private static final int INSPECT_W = 206;
+	private static final int PANEL_BG = 0xE60B100D;
+	private static final int PANEL_BORDER = 0x26FFFFFF;
+	private static final int BRAND_GREEN = 0xFF46C67E;
+	private static final int GOLD_COLOR = 0xFFE9C15E;
+	private static final int ATTACK_RED = 0xFFFF5A5A;
+	private static final int ROUTE_COLOR = 0x990A100C;
+
+	private record Edge(MapTerritory a, MapTerritory b) {
+	}
+
+	private record SearchOption(boolean isGuild, String key, String label, String detail) {
+	}
+
+	private record ClickRect(int x1, int y1, int x2, int y2, Runnable action) {
+		boolean contains(double x, double y) {
+			return x >= x1 && x <= x2 && y >= y1 && y <= y2;
+		}
+	}
+
+	private final Screen parent;
+	private final EdenModClient mod;
+
+	private TerritoryMapSnapshot snapshot;
+	private SpatialGrid grid = new SpatialGrid(List.of());
+	private List<Edge> edges = List.of();
+	private int boundsMinX = TerritoryMapData.MAP_X;
+	private int boundsMinZ = TerritoryMapData.MAP_Z;
+	private int boundsMaxX = TerritoryMapData.MAP_X + TerritoryMapData.MAP_W;
+	private int boundsMaxZ = TerritoryMapData.MAP_Z + TerritoryMapData.MAP_H;
+
+	private float camX;
+	private float camZ;
+	private float camScale = 0.1f;
+	private boolean fitted = false;
+
+	// Smooth cubic-eased camera flight
+	private boolean flying = false;
+	private float flyFromCx;
+	private float flyFromCz;
+	private float flyFromScale;
+	private float flyToCx;
+	private float flyToCz;
+	private float flyToScale;
+	private long flyStartNs;
+	private long flyDurationNs;
+
+	private ColorMode colorMode = ColorMode.OWNERS;
+	private boolean showRoutes = true;
+	private boolean showIcons = true;
+	private boolean colorMenuOpen = false;
+
+	private String selectedName;
+	private String focusGuildUuid;
+	private String hoveredName;
+
+	private EditBox searchBox;
+	private boolean searchOpen = false;
+	private int searchActiveIndex = 0;
+	private List<SearchOption> searchOptions = List.of();
+
+	private int inspectScroll = 0;
+	private int inspectMaxScroll = 0;
+
+	private boolean draggingMap = false;
+	private boolean dragMoved = false;
+	private double pressX;
+	private double pressY;
+	private double lastDragX;
+	private double lastDragY;
+	private long lastTapMs;
+	private double lastTapX;
+	private double lastTapY;
+
+	private long lastPollMs = 0L;
+	private Map<String, ActiveAttack> attacksByTerr = Map.of();
+	private int[] resourceCountsAll = new int[ResourceType.values().length];
+	private int[] resourceCountsDouble = new int[ResourceType.values().length];
+	private final List<ClickRect> uiClickTargets = new ArrayList<>();
+	private final List<ClickRect> inspectClickTargets = new ArrayList<>();
+
+	public TerritoryMapScreen(Screen parent, EdenModClient mod) {
+		super(Component.literal("Territory Map"));
+		this.parent = parent;
+		this.mod = mod;
+	}
+
+	@Override
+	protected void init() {
+		super.init();
+		TerritoryMapTexture.getOrRequest();
+
+		String prevQuery = searchBox != null ? searchBox.getValue() : "";
+		searchBox = new EditBox(this.font, 14, TOOLBAR_Y + 4, 134, 16, Component.literal("Territory or guild tag"));
+		searchBox.setBordered(false);
+		searchBox.setMaxLength(64);
+		searchBox.setTextColor(0xFFFFFFFF);
+		searchBox.setHint(Component.literal("Territory or guild tag").withStyle(ChatFormatting.DARK_GRAY));
+		searchBox.setValue(prevQuery);
+		searchBox.setResponder(q -> {
+			searchActiveIndex = 0;
+			searchOpen = !q.isBlank();
+			rebuildSearchOptions();
+		});
+		this.addWidget(searchBox);
+
+		syncSnapshotFromClient();
+		if (!fitted) {
+			if (snapshot != null && !snapshot.territories().isEmpty()) {
+				fitAll(false);
+			} else {
+				flyToRect(boundsMinX, boundsMinZ, boundsMaxX, boundsMaxZ, MAX_SCALE, false);
+			}
+		}
+
+		long now = System.currentTimeMillis();
+		if (now - lastPollMs >= 5_000L) {
+			lastPollMs = now;
+			TerritoryMapService.requestRefresh(false);
+		}
+	}
+
+	@Override
+	public void tick() {
+		super.tick();
+		syncSnapshotFromClient();
+		if (mod != null && mod.isFullMember()) {
+			Map<String, ActiveAttack> map = new HashMap<>();
+			for (ActiveAttack atk : AttackTimerMenu.activeAttackOverlays()) {
+				map.put(atk.territory(), atk);
+			}
+			attacksByTerr = Map.copyOf(map);
+		} else {
+			attacksByTerr = Map.of();
+		}
+		long now = System.currentTimeMillis();
+		if (now - lastPollMs >= POLL_INTERVAL_MS) {
+			lastPollMs = now;
+			TerritoryMapService.requestRefresh(false);
+		}
+	}
+
+	private void syncSnapshotFromClient() {
+		TerritoryMapSnapshot latest = TerritoryMapService.snapshot();
+		if (latest == snapshot || latest == null) {
+			return;
+		}
+		boolean firstData = snapshot == null;
+		snapshot = latest;
+		grid = new SpatialGrid(latest.territories());
+
+		int[] allCounts = new int[ResourceType.values().length];
+		int[] dblCounts = new int[ResourceType.values().length];
+		for (MapTerritory t : latest.territories()) {
+			for (ResourceType rt : ResourceType.values()) {
+				int lvl = TerritoryMapData.productionLevel(t, rt);
+				if (lvl > 0) {
+					allCounts[rt.ordinal()]++;
+				}
+				if (lvl == 2) {
+					dblCounts[rt.ordinal()]++;
+				}
+			}
+		}
+		resourceCountsAll = allCounts;
+		resourceCountsDouble = dblCounts;
+
+		List<Edge> builtEdges = new ArrayList<>();
+		for (MapTerritory t : latest.territories()) {
+			for (String link : t.links()) {
+				MapTerritory other = latest.byName().get(link);
+				if (other != null && t.name().compareTo(link) < 0) {
+					builtEdges.add(new Edge(t, other));
+				}
+			}
+		}
+		edges = builtEdges;
+
+		if (!latest.territories().isEmpty()) {
+			int minX = Integer.MAX_VALUE;
+			int minZ = Integer.MAX_VALUE;
+			int maxX = Integer.MIN_VALUE;
+			int maxZ = Integer.MIN_VALUE;
+			for (MapTerritory t : latest.territories()) {
+				minX = Math.min(minX, t.minX());
+				minZ = Math.min(minZ, t.minZ());
+				maxX = Math.max(maxX, t.maxX());
+				maxZ = Math.max(maxZ, t.maxZ());
+			}
+			boundsMinX = minX;
+			boundsMinZ = minZ;
+			boundsMaxX = maxX;
+			boundsMaxZ = maxZ;
+		}
+		if (firstData && !fitted) {
+			fitAll(false);
+		}
+		rebuildSearchOptions();
+	}
+
+	private void rebuildSearchOptions() {
+		if (snapshot == null || searchBox == null) {
+			searchOptions = List.of();
+			return;
+		}
+		String q = searchBox.getValue().trim().toLowerCase(Locale.ROOT);
+		if (q.isEmpty()) {
+			searchOptions = List.of();
+			return;
+		}
+		Map<String, Integer> guildCounts = new HashMap<>();
+		Map<String, MapGuild> guildsByUuid = new HashMap<>();
+		for (MapTerritory t : snapshot.territories()) {
+			if (t.guild() != null) {
+				guildCounts.merge(t.guild().uuid(), 1, Integer::sum);
+				guildsByUuid.putIfAbsent(t.guild().uuid(), t.guild());
+			}
+		}
+		record Scored(double score, SearchOption option) {
+		}
+		List<Scored> scored = new ArrayList<>();
+		for (MapGuild g : guildsByUuid.values()) {
+			int s = Math.min(matchScore(q, g.prefix()), matchScore(q, g.name()));
+			if (s < 3) {
+				int count = guildCounts.getOrDefault(g.uuid(), 0);
+				scored.add(new Scored(s, new SearchOption(true, g.uuid(), "[" + g.prefix() + "] " + g.name(), count + (count == 1 ? " territory" : " territories"))));
+			}
+		}
+		for (MapTerritory t : snapshot.territories()) {
+			int s = matchScore(q, t.name());
+			if (s < 3) {
+				String detail = t.guild() != null ? "[" + t.guild().prefix() + "]" : "Unclaimed";
+				scored.add(new Scored(s + 0.5, new SearchOption(false, t.name(), t.name(), detail)));
+			}
+		}
+		scored.sort(Comparator.comparingDouble(Scored::score).thenComparing(a -> a.option().label()));
+		List<SearchOption> out = new ArrayList<>(Math.min(8, scored.size()));
+		for (int i = 0; i < Math.min(8, scored.size()); i++) {
+			out.add(scored.get(i).option());
+		}
+		searchOptions = out;
+		if (searchActiveIndex >= searchOptions.size()) {
+			searchActiveIndex = 0;
+		}
+	}
+
+	private static int matchScore(String q, String text) {
+		if (text == null || text.isEmpty()) {
+			return 3;
+		}
+		String lower = text.toLowerCase(Locale.ROOT);
+		if (lower.equals(q)) {
+			return 0;
+		}
+		if (lower.startsWith(q)) {
+			return 1;
+		}
+		if (lower.contains(q)) {
+			return 2;
+		}
+		return 3;
+	}
+
+	@Override
+	public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+		stepFlight();
+		g.fill(0, 0, this.width, this.height, 0xFF000000);
+
+		Identifier baseTex = TerritoryMapTexture.getOrRequest();
+		if (baseTex != null) {
+			float sx = (TerritoryMapData.MAP_X - camX) * camScale;
+			float sy = (TerritoryMapData.MAP_Z - camZ) * camScale;
+			float sw = TerritoryMapData.MAP_W * camScale;
+			float sh = TerritoryMapData.MAP_H * camScale;
+			int texW = TerritoryMapTexture.width();
+			int texH = TerritoryMapTexture.height();
+			g.pose().pushMatrix();
+			g.pose().translate(sx, sy);
+			g.pose().scale(sw / texW, sh / texH);
+			g.blit(RenderPipelines.GUI_TEXTURED, baseTex, 0, 0, 0.0f, 0.0f, texW, texH, texW, texH);
+			g.pose().popMatrix();
+		}
+
+		long now = System.currentTimeMillis();
+		List<MapTerritory> territories = snapshot != null ? snapshot.territories() : List.of();
+		double viewRight = camX + this.width / camScale;
+		double viewBottom = camZ + this.height / camScale;
+		List<MapTerritory> visible = new ArrayList<>();
+		for (MapTerritory t : territories) {
+			if (t.minX() <= viewRight && t.maxX() >= camX && t.minZ() <= viewBottom && t.maxZ() >= camZ) {
+				visible.add(t);
+			}
+		}
+
+		// Trade routes
+		if (showRoutes && !edges.isEmpty()) {
+			for (Edge e : edges) {
+				boolean aVis = e.a().minX() <= viewRight && e.a().maxX() >= camX && e.a().minZ() <= viewBottom && e.a().maxZ() >= camZ;
+				boolean bVis = e.b().minX() <= viewRight && e.b().maxX() >= camX && e.b().minZ() <= viewBottom && e.b().maxZ() >= camZ;
+				if (!aVis && !bVis) {
+					continue;
+				}
+				float ax = (e.a().centerX() - camX) * camScale;
+				float az = (e.a().centerZ() - camZ) * camScale;
+				float bx = (e.b().centerX() - camX) * camScale;
+				float bz = (e.b().centerZ() - camZ) * camScale;
+				drawLine(g, ax, az, bx, bz, 1.4f, ROUTE_COLOR);
+			}
+		}
+
+		// Member-only active attack lookup is refreshed once per tick in tick()
+
+		// Territory boxes
+		ResourceType resFilter = colorMode.resource();
+		for (MapTerritory t : visible) {
+			float sx = (t.minX() - camX) * camScale;
+			float sy = (t.minZ() - camZ) * camScale;
+			float sw = (t.maxX() - t.minX()) * camScale;
+			float sh = (t.maxZ() - t.minZ()) * camScale;
+			int x1 = Math.round(sx);
+			int y1 = Math.round(sy);
+			int x2 = Math.round(sx + sw);
+			int y2 = Math.round(sy + sh);
+
+			int level = resFilter == null ? 1 : TerritoryMapData.productionLevel(t, resFilter);
+			if (level == 0) {
+				drawRectOutline(g, x1, y1, x2, y2, 1, 0x24FFFFFF);
+				continue;
+			}
+			if (resFilter == null) {
+				int rgb = t.guild() != null ? t.guild().rgb() : 0x1E2A22;
+				int fill = TerritoryMapData.argb(rgb, 77);
+				int stroke = TerritoryMapData.argb(rgb, t.guild() != null ? 242 : 179);
+				g.fill(x1, y1, x2, y2, fill);
+				drawRectOutline(g, x1, y1, x2, y2, 1, stroke);
+			} else if (level == 2) {
+				g.fill(x1, y1, x2, y2, TerritoryMapData.argb(resFilter.rgb(), 184));
+				drawRectOutline(g, x1, y1, x2, y2, 2, 0xFFFFFFFF);
+			} else {
+				g.fill(x1, y1, x2, y2, TerritoryMapData.argb(resFilter.rgb(), 72));
+				drawRectOutline(g, x1, y1, x2, y2, 1, TerritoryMapData.argb(resFilter.rgb(), 230));
+			}
+		}
+
+		// Spotlight dimming for selected territory or focused guild
+		MapTerritory selected = (snapshot != null && selectedName != null) ? snapshot.byName().get(selectedName) : null;
+		boolean hasSpotlight = selected != null || focusGuildUuid != null;
+		if (hasSpotlight) {
+			for (MapTerritory t : visible) {
+				boolean inSpot = selected != null ? t == selected : (t.guild() != null && focusGuildUuid.equals(t.guild().uuid()));
+				int x1 = Math.round((t.minX() - camX) * camScale);
+				int y1 = Math.round((t.minZ() - camZ) * camScale);
+				int x2 = Math.round((t.maxX() - camX) * camScale);
+				int y2 = Math.round((t.maxZ() - camZ) * camScale);
+				if (!inSpot) {
+					g.fill(x1, y1, x2, y2, 0x80000000);
+				} else {
+					drawRectOutline(g, x1, y1, x2, y2, selected != null ? 2 : 1, 0xFFFFFFFF);
+				}
+			}
+		}
+
+		MapTerritory hovered = (snapshot != null && hoveredName != null) ? snapshot.byName().get(hoveredName) : null;
+		if (hovered != null && hovered != selected) {
+			int x1 = Math.round((hovered.minX() - camX) * camScale);
+			int y1 = Math.round((hovered.minZ() - camZ) * camScale);
+			int x2 = Math.round((hovered.maxX() - camX) * camScale);
+			int y2 = Math.round((hovered.maxZ() - camZ) * camScale);
+			drawRectOutline(g, x1, y1, x2, y2, 1, 0xBFFFFFFF);
+		}
+
+		// Cooldowns, badges, and zoom-aware labels
+		float fitScale = Math.min((this.width - 96f) / Math.max(1, boundsMaxX - boundsMinX), (this.height - 96f) / Math.max(1, boundsMaxZ - boundsMinZ));
+		boolean detail = camScale >= fitScale * DETAIL_ZOOM;
+		record OverviewLabel(MapTerritory t, long leftMs, float cx, float cy) {
+		}
+		List<OverviewLabel> overview = new ArrayList<>();
+
+		for (MapTerritory t : visible) {
+			long leftMs = TerritoryMapData.cooldownLeftMs(t.acquiredMs(), now);
+			int level = resFilter == null ? 1 : TerritoryMapData.productionLevel(t, resFilter);
+			if (level == 0) {
+				continue;
+			}
+			float sx = (t.minX() - camX) * camScale;
+			float sy = (t.minZ() - camZ) * camScale;
+			float sw = (t.maxX() - t.minX()) * camScale;
+			float sh = (t.maxZ() - t.minZ()) * camScale;
+			float cx = sx + sw / 2f;
+			float cy = sy + sh / 2f;
+
+			if (leftMs > 0L) {
+				drawCooldown(g, sx, sy, sw, sh, leftMs);
+			}
+			if (resFilter != null && level == 2) {
+				drawBadge(g, "2x", Math.round(sx + sw), Math.round(sy));
+			}
+
+			String tag = t.guild() != null ? t.guild().prefix() : "";
+			if (!detail) {
+				if (!tag.isEmpty() && (t.hq() || leftMs > 0L)) {
+					overview.add(new OverviewLabel(t, leftMs, cx, cy));
+				}
+				continue;
+			}
+
+			if (sh < 14f) {
+				continue;
+			}
+			int tagW = tag.isEmpty() ? 0 : this.font.width(tag);
+			if (tagW > sw - 4f && tagW > 0) {
+				continue;
+			}
+			int labelColor = t.guild() != null ? TerritoryMapData.argb(t.guild().legibleRgb(), 255) : 0xFFC5D0C8;
+			int lineH = 10;
+			float room = sh - 4f - (tag.isEmpty() ? 0f : lineH);
+			boolean showHq = t.hq() && room >= 12f;
+			if (showHq) {
+				room -= 12f;
+			}
+			boolean showTimer = leftMs > 0L && room >= lineH;
+			if (showTimer) {
+				room -= lineH;
+			}
+			List<ResourceType> icons = showIcons ? t.producedIcons() : List.of();
+			int iconSize = 10;
+			int iconRowW = icons.isEmpty() ? 0 : icons.size() * iconSize + (icons.size() - 1) * 2;
+			boolean showIconRow = !icons.isEmpty() && iconRowW <= sw - 4f && room >= iconSize + 2f;
+			if (showIconRow) {
+				room -= iconSize + 2f;
+			}
+			boolean showName = !showTimer && room >= lineH && this.font.width(t.name()) <= sw - 6f;
+
+			float totalH = (showHq ? 12f : 0f) + ((tag.isEmpty() ? 0 : 1) + (showName ? 1 : 0) + (showTimer ? 1 : 0)) * lineH + (showIconRow ? iconSize + 2f : 0f);
+			float y = cy - totalH / 2f;
+			if (showHq) {
+				g.blit(RenderPipelines.GUI_TEXTURED, HQ_ICON, Math.round(cx - 5), Math.round(y), 0f, 0f, 10, 10, 10, 10);
+				y += 12f;
+			}
+			if (!tag.isEmpty()) {
+				drawCenteredShadow(g, tag, Math.round(cx), Math.round(y), labelColor);
+				y += lineH;
+			}
+			if (showName) {
+				drawCenteredShadow(g, t.name(), Math.round(cx), Math.round(y), labelColor);
+				y += lineH;
+			}
+			if (showTimer) {
+				drawCenteredShadow(g, TerritoryMapData.formatCountdown(leftMs), Math.round(cx), Math.round(y), 0xFFFFF4D6);
+				y += lineH;
+			}
+			if (showIconRow) {
+				float ix = cx - iconRowW / 2f;
+				int iy = Math.round(y + 1);
+				for (ResourceType rt : icons) {
+					g.blit(RenderPipelines.GUI_TEXTURED, rt.icon(), Math.round(ix), iy, 0f, 0f, iconSize, iconSize, iconSize, iconSize);
+					ix += iconSize + 2;
+				}
+			}
+		}
+
+		// Zoomed-out overview labels with overlap avoidance (HQs prioritized)
+		overview.sort((a, b) -> Boolean.compare(b.t().hq(), a.t().hq()));
+		List<int[]> placed = new ArrayList<>();
+		for (OverviewLabel item : overview) {
+			String tag = item.t().guild().prefix();
+			int half = Math.max(this.font.width(tag), item.leftMs() > 0L ? 28 : 16) / 2 + 2;
+			int cx = Math.round(item.cx());
+			int y = Math.round(item.t().hq() ? item.cy() + 2 : (item.leftMs() > 0L ? item.cy() - 8 : item.cy() - 4));
+			int[] box = new int[]{cx - half, item.t().hq() ? Math.round(item.cy() - 12) : y - 2, cx + half, item.leftMs() > 0L ? y + 19 : y + 10};
+			boolean collides = false;
+			for (int[] other : placed) {
+				if (box[0] <= other[2] && box[2] >= other[0] && box[1] <= other[3] && box[3] >= other[1]) {
+					collides = true;
+					break;
+				}
+			}
+			if (collides) {
+				continue;
+			}
+			placed.add(box);
+			int labelColor = TerritoryMapData.argb(item.t().guild().legibleRgb(), 255);
+			if (item.t().hq()) {
+				g.blit(RenderPipelines.GUI_TEXTURED, HQ_ICON, cx - 6, Math.round(item.cy() - 12), 0f, 0f, 12, 12, 12, 12);
+			}
+			drawCenteredShadow(g, tag, cx, y, labelColor);
+			if (item.leftMs() > 0L) {
+				drawCenteredShadow(g, TerritoryMapData.formatCountdown(item.leftMs()), cx, y + 10, 0xFFFFF4D6);
+			}
+		}
+
+		// Member-only active WarBoard attack overlays
+		if (mod != null && mod.isFullMember() && snapshot != null) {
+			for (ActiveAttack atk : attacksByTerr.values()) {
+				MapTerritory t = snapshot.byName().get(atk.territory());
+				if (t == null || t.minX() > viewRight || t.maxX() < camX || t.minZ() > viewBottom || t.maxZ() < camZ) {
+					continue;
+				}
+				int x1 = Math.round((t.minX() - camX) * camScale);
+				int y1 = Math.round((t.minZ() - camZ) * camScale);
+				int x2 = Math.round((t.maxX() - camX) * camScale);
+				int y2 = Math.round((t.maxZ() - camZ) * camScale);
+				drawRectOutline(g, x1, y1, x2, y2, 2, ATTACK_RED);
+				drawCenteredShadow(g, "⚔ " + atk.timeText(), (x1 + x2) / 2, Math.max(8, y1 - 11), ATTACK_RED);
+			}
+		}
+
+		renderPlayerCursor(g);
+
+		// Chrome: toolbar, zoom buttons, status bar, inspect panel, hover card, dropdowns
+		uiClickTargets.clear();
+		inspectClickTargets.clear();
+		renderToolbar(g, mouseX, mouseY, territories);
+		renderZoomButtons(g, mouseX, mouseY);
+		renderStatusFooter(g, now);
+
+		if (selected != null) {
+			renderInspectPanel(g, mouseX, mouseY, selected, now, attacksByTerr.get(selected.name()));
+		}
+
+		if (hovered != null && !isMouseOverChrome(mouseX, mouseY, selected != null)) {
+			renderHoverCard(g, mouseX, mouseY, hovered, now, attacksByTerr.get(hovered.name()));
+		}
+
+		if (colorMenuOpen) {
+			renderColorDropdown(g, mouseX, mouseY, territories);
+		}
+		if (searchOpen && !searchOptions.isEmpty()) {
+			renderSearchDropdown(g, mouseX, mouseY);
+		}
+
+		updateHoverAt(mouseX, mouseY, selected != null);
+	}
+
+	private void renderPlayerCursor(GuiGraphics g) {
+		Minecraft mc = Minecraft.getInstance();
+		if (mc.player == null) {
+			return;
+		}
+		double px = mc.player.getX();
+		double pz = mc.player.getZ();
+		if (px < TerritoryMapData.MAP_X || px > TerritoryMapData.MAP_X + TerritoryMapData.MAP_W || pz < TerritoryMapData.MAP_Z || pz > TerritoryMapData.MAP_Z + TerritoryMapData.MAP_H) {
+			return;
+		}
+		float sx = (float) ((px - camX) * camScale);
+		float sz = (float) ((pz - camZ) * camScale);
+		if (sx < -16 || sx > this.width + 16 || sz < -16 || sz > this.height + 16) {
+			return;
+		}
+		float yawRad = (float) Math.toRadians(mc.player.getYRot() + 180.0);
+		g.pose().pushMatrix();
+		g.pose().translate(sx, sz);
+		g.pose().rotate(yawRad);
+		g.fill(-4, -4, 4, 4, 0xFF000000);
+		g.fill(-3, -3, 3, 3, 0xFF55FFFF);
+		g.fill(-1, -7, 1, -3, 0xFFFFFFFF);
+		g.pose().popMatrix();
+	}
+
+	private void renderToolbar(GuiGraphics g, int mouseX, int mouseY, List<MapTerritory> territories) {
+		int x = 10;
+		int y = TOOLBAR_Y;
+		int searchW = 148;
+		int chipW = 0;
+		MapGuild focusedGuild = findFocusedGuild(territories);
+		int focusedCount = 0;
+		if (focusedGuild != null) {
+			for (MapTerritory t : territories) {
+				if (t.guild() != null && focusedGuild.uuid().equals(t.guild().uuid())) {
+					focusedCount++;
+				}
+			}
+			String chipText = "[" + focusedGuild.prefix() + "] " + focusedGuild.name() + " " + focusedCount;
+			chipW = Math.min(180, this.font.width(chipText) + 28);
+		}
+
+		String colorLabel = colorMode.buttonLabel();
+		int colorBtnW = this.font.width(colorLabel) + 22;
+		int routesBtnW = this.font.width("Routes") + 14;
+		int iconsBtnW = this.font.width("Icons") + 14;
+		int fitBtnW = this.font.width("Fit") + 14;
+		int meBtnW = this.font.width("Me") + 14;
+		int totalW = 6 + searchW + 6 + colorBtnW + 4 + routesBtnW + 4 + iconsBtnW + 4 + fitBtnW + 4 + meBtnW + (chipW > 0 ? chipW + 6 : 0) + 6;
+		totalW = Math.min(this.width - 20, totalW);
+
+		g.fill(x, y, x + totalW, y + TOOLBAR_H, PANEL_BG);
+		drawRectOutline(g, x, y, x + totalW, y + TOOLBAR_H, 1, PANEL_BORDER);
+
+		// Search box container
+		int sbX = x + 4;
+		int sbY = y + 3;
+		g.fill(sbX, sbY, sbX + searchW, sbY + 18, 0x14FFFFFF);
+		searchBox.setX(sbX + 5);
+		searchBox.setY(sbY + 5);
+		searchBox.setWidth(searchW - 10);
+		searchBox.render(g, mouseX, mouseY, 0f);
+
+		int bx = sbX + searchW + 6;
+		bx = addToolbarButton(g, bx, y + 3, colorBtnW, 18, colorLabel + " v", colorMode != ColorMode.OWNERS || colorMenuOpen, mouseX, mouseY, () -> {
+			colorMenuOpen = !colorMenuOpen;
+			searchOpen = false;
+		});
+		bx = addToolbarButton(g, bx, y + 3, routesBtnW, 18, "Routes", showRoutes, mouseX, mouseY, () -> showRoutes = !showRoutes);
+		bx = addToolbarButton(g, bx, y + 3, iconsBtnW, 18, "Icons", showIcons, mouseX, mouseY, () -> showIcons = !showIcons);
+		bx = addToolbarButton(g, bx, y + 3, fitBtnW, 18, "Fit", false, mouseX, mouseY, () -> fitAll(true));
+		bx = addToolbarButton(g, bx, y + 3, meBtnW, 18, "Me", false, mouseX, mouseY, this::centerOnPlayer);
+
+		if (focusedGuild != null && bx + chipW <= x + totalW) {
+			int cy = y + 3;
+			g.fill(bx, cy, bx + chipW, cy + 18, 0x18FFFFFF);
+			g.fill(bx + 4, cy + 5, bx + 11, cy + 12, TerritoryMapData.argb(focusedGuild.rgb(), 255));
+			String text = this.font.plainSubstrByWidth(focusedGuild.name() + " " + focusedCount, chipW - 28);
+			g.drawString(this.font, text, bx + 14, cy + 5, TerritoryMapData.argb(focusedGuild.legibleRgb(), 255), false);
+			int closeX = bx + chipW - 12;
+			g.drawString(this.font, "x", closeX + 2, cy + 5, 0xFFB0B8B3, false);
+			uiClickTargets.add(new ClickRect(bx, cy, bx + chipW, cy + 18, () -> focusGuildUuid = null));
+		}
+	}
+
+	private int addToolbarButton(GuiGraphics g, int x, int y, int w, int h, String label, boolean active, int mouseX, int mouseY, Runnable onClick) {
+		boolean hover = mouseX >= x && mouseX <= x + w && mouseY >= y && mouseY <= y + h;
+		if (hover) {
+			g.fill(x, y, x + w, y + h, 0x1AFFFFFF);
+		} else if (active) {
+			g.fill(x, y, x + w, y + h, 0x1046C67E);
+		}
+		int color = active ? BRAND_GREEN : (hover ? 0xFFFFFFFF : 0xFFB8C0BB);
+		g.drawString(this.font, label, x + 7, y + 5, color, false);
+		uiClickTargets.add(new ClickRect(x, y, x + w, y + h, onClick));
+		return x + w + 4;
+	}
+
+	private void renderColorDropdown(GuiGraphics g, int mouseX, int mouseY, List<MapTerritory> territories) {
+		int x = 166;
+		int y = TOOLBAR_Y + TOOLBAR_H + 4;
+		int w = 168;
+		int rowH = 18;
+		int h = 8 + ColorMode.values().length * rowH;
+		g.fill(x, y, x + w, y + h, 0xF20B100D);
+		drawRectOutline(g, x, y, x + w, y + h, 1, PANEL_BORDER);
+
+		int ry = y + 4;
+		for (ColorMode mode : ColorMode.values()) {
+			boolean hover = mouseX >= x + 4 && mouseX <= x + w - 4 && mouseY >= ry && mouseY <= ry + rowH;
+			if (hover) {
+				g.fill(x + 4, ry, x + w - 4, ry + rowH, 0x18FFFFFF);
+			}
+			String name = mode == ColorMode.OWNERS ? "Guild colors" : mode.resource().menuLabel();
+			String detail = "";
+			int dotColor = BRAND_GREEN;
+			if (mode == ColorMode.OWNERS) {
+				detail = "Owners";
+			} else {
+				ResourceType rt = mode.resource();
+				dotColor = TerritoryMapData.argb(rt.rgb(), 255);
+				int all = resourceCountsAll[rt.ordinal()];
+				int dbl = resourceCountsDouble[rt.ordinal()];
+				detail = rt == ResourceType.EMERALD ? all + " · 2x" : all + (dbl > 0 ? " · " + dbl + " 2x" : "");
+			}
+			if (mode == ColorMode.OWNERS) {
+				g.fill(x + 8, ry + 5, x + 16, ry + 13, BRAND_GREEN);
+			} else {
+				g.blit(RenderPipelines.GUI_TEXTURED, mode.resource().icon(), x + 7, ry + 4, 0f, 0f, 10, 10, 10, 10);
+			}
+			g.drawString(this.font, name, x + 22, ry + 5, colorMode == mode ? 0xFFFFFFFF : 0xFFB8C0BB, false);
+			int dw = this.font.width(detail);
+			g.drawString(this.font, detail, x + w - 14 - dw, ry + 5, 0xFF707A74, false);
+			if (colorMode == mode) {
+				g.fill(x + w - 9, ry + 7, x + w - 6, ry + 10, dotColor);
+			}
+			uiClickTargets.add(new ClickRect(x + 4, ry, x + w - 4, ry + rowH, () -> {
+				colorMode = mode;
+				colorMenuOpen = false;
+			}));
+			ry += rowH;
+		}
+	}
+
+	private void renderSearchDropdown(GuiGraphics g, int mouseX, int mouseY) {
+		int x = 14;
+		int y = TOOLBAR_Y + TOOLBAR_H + 4;
+		int w = 220;
+		int rowH = 18;
+		int h = 6 + searchOptions.size() * rowH;
+		g.fill(x, y, x + w, y + h, 0xF20B100D);
+		drawRectOutline(g, x, y, x + w, y + h, 1, PANEL_BORDER);
+
+		int ry = y + 3;
+		for (int i = 0; i < searchOptions.size(); i++) {
+			SearchOption opt = searchOptions.get(i);
+			boolean active = i == searchActiveIndex || (mouseX >= x + 3 && mouseX <= x + w - 3 && mouseY >= ry && mouseY <= ry + rowH);
+			if (active) {
+				g.fill(x + 3, ry, x + w - 3, ry + rowH, 0x18FFFFFF);
+			}
+			int dw = this.font.width(opt.detail());
+			String clipped = this.font.plainSubstrByWidth(opt.label(), w - dw - 18);
+			g.drawString(this.font, clipped, x + 8, ry + 5, active ? 0xFFFFFFFF : 0xFFD0D6D2, false);
+			g.drawString(this.font, opt.detail(), x + w - 7 - dw, ry + 5, 0xFF758079, false);
+			uiClickTargets.add(new ClickRect(x + 3, ry, x + w - 3, ry + rowH, () -> chooseSearchOption(opt)));
+			ry += rowH;
+		}
+	}
+
+	private void renderZoomButtons(GuiGraphics g, int mouseX, int mouseY) {
+		int x = this.width - 30;
+		int y = this.height - 50;
+		int s = 20;
+		g.fill(x, y, x + s, y + s * 2 + 1, PANEL_BG);
+		drawRectOutline(g, x, y, x + s, y + s * 2 + 1, 1, PANEL_BORDER);
+		boolean hoverIn = mouseX >= x && mouseX <= x + s && mouseY >= y && mouseY < y + s;
+		boolean hoverOut = mouseX >= x && mouseX <= x + s && mouseY > y + s && mouseY <= y + s * 2 + 1;
+		if (hoverIn) {
+			g.fill(x + 1, y + 1, x + s - 1, y + s, 0x18FFFFFF);
+		}
+		if (hoverOut) {
+			g.fill(x + 1, y + s + 1, x + s - 1, y + s * 2, 0x18FFFFFF);
+		}
+		g.fill(x + 1, y + s, x + s - 1, y + s + 1, PANEL_BORDER);
+		drawCenteredShadow(g, "+", x + s / 2, y + 6, 0xFFE5ECE8);
+		drawCenteredShadow(g, "-", x + s / 2, y + s + 6, 0xFFE5ECE8);
+		uiClickTargets.add(new ClickRect(x, y, x + s, y + s, () -> zoomBy(1.6f)));
+		uiClickTargets.add(new ClickRect(x, y + s + 1, x + s, y + s * 2 + 1, () -> zoomBy(1.0f / 1.6f)));
+	}
+
+	private void renderStatusFooter(GuiGraphics g, long now) {
+		String err = TerritoryMapService.error();
+		boolean hasErr = err != null && !err.isEmpty();
+		boolean stale = snapshot != null && snapshot.stale();
+		int dot = (hasErr || stale) ? GOLD_COLOR : BRAND_GREEN;
+		String msg;
+		if (snapshot != null) {
+			long age = Math.max(0L, now - snapshot.updatedAtMs());
+			msg = (hasErr || stale ? "Delayed" : "Live") + " · updated " + TerritoryMapData.formatAgo(age) + " ago";
+			if (hasErr) {
+				msg += " (" + err + ")";
+			}
+		} else if (hasErr) {
+			msg = err;
+		} else {
+			msg = "Loading…";
+		}
+		int y = this.height - 16;
+		g.fill(10, y + 2, 15, y + 7, dot);
+		g.drawString(this.font, msg, 20, y, 0xFFC0C8C3, true);
+	}
+
+	private void renderHoverCard(GuiGraphics g, int mouseX, int mouseY, MapTerritory t, long now, ActiveAttack atk) {
+		int cardW = 166;
+		List<String[]> rows = buildStatRows(t, now, atk);
+		int cardH = 34 + rows.size() * 12;
+		int left = mouseX + 14;
+		int top = mouseY + 14;
+		if (left + cardW > this.width - 8) {
+			left = mouseX - cardW - 14;
+		}
+		if (top + cardH > this.height - 8) {
+			top = Math.max(8, this.height - cardH - 8);
+		}
+		left = Math.max(8, left);
+		g.fill(left, top, left + cardW, top + cardH, 0xEE0B100D);
+		drawRectOutline(g, left, top, left + cardW, top + cardH, 1, PANEL_BORDER);
+
+		String title = this.font.plainSubstrByWidth(t.name(), cardW - (t.hq() ? 26 : 14));
+		g.drawString(this.font, title, left + 7, top + 6, 0xFFFFFFFF, false);
+		if (t.hq()) {
+			g.blit(RenderPipelines.GUI_TEXTURED, HQ_ICON, left + cardW - 18, top + 5, 0f, 0f, 10, 10, 10, 10);
+		}
+		if (t.guild() != null) {
+			String sub = this.font.plainSubstrByWidth(t.guild().name() + " [" + t.guild().prefix() + "]", cardW - 14);
+			g.drawString(this.font, sub, left + 7, top + 17, TerritoryMapData.argb(t.guild().legibleRgb(), 255), false);
+		} else {
+			g.drawString(this.font, "Unclaimed", left + 7, top + 17, 0xFF8C948E, false);
+		}
+
+		int ry = top + 31;
+		for (String[] row : rows) {
+			g.drawString(this.font, row[0], left + 7, ry, 0xFF8C948E, false);
+			int vw = this.font.width(row[1]);
+			int color = Integer.parseInt(row[2]);
+			g.drawString(this.font, row[1], left + cardW - 7 - vw, ry, color, false);
+			ry += 12;
+		}
+	}
+
+	private void renderInspectPanel(GuiGraphics g, int mouseX, int mouseY, MapTerritory t, long now, ActiveAttack atk) {
+		int x = this.width - INSPECT_W - 10;
+		int y = TOOLBAR_Y + TOOLBAR_H + 8;
+		int maxH = Math.max(120, this.height - y - 58);
+		int innerW = INSPECT_W - 16;
+
+		// Build lines / sections so we know exact content height for scroll clamping
+		List<Runnable> drawOps = new ArrayList<>();
+		final int[] cy = {0};
+		final int clipTop = y + 34;
+		final int[] clipBottom = {y + maxH - 2};
+
+		// Quick actions: Manage & Compass
+		int btnY = cy[0];
+		int halfW = (innerW - 6) / 2;
+		drawOps.add(() -> {
+			int ay = y + 36 + btnY - inspectScroll;
+			drawPanelActionBtn(g, x + 8, ay, halfW, 16, clipTop, clipBottom[0], "Manage", mouseX, mouseY, () -> runManageCommand(t));
+			drawPanelActionBtn(g, x + 8 + halfW + 6, ay, halfW, 16, clipTop, clipBottom[0], "Compass", mouseX, mouseY, () -> runCompassCommand(t.centerX(), t.centerZ()));
+		});
+		cy[0] += 22;
+
+		for (String[] row : buildStatRows(t, now, atk)) {
+			int ry = cy[0];
+			drawOps.add(() -> {
+				int dy = y + 36 + ry - inspectScroll;
+				g.drawString(this.font, row[0], x + 8, dy, 0xFF8C948E, false);
+				int vw = this.font.width(row[1]);
+				g.drawString(this.font, row[1], x + 8 + innerW - vw, dy, Integer.parseInt(row[2]), false);
+			});
+			cy[0] += 12;
+		}
+
+		// Resources section
+		cy[0] += 6;
+		int resHdrY = cy[0];
+		drawOps.add(() -> g.drawString(this.font, "RESOURCES", x + 8, y + 36 + resHdrY - inspectScroll, 0xFF707A74, false));
+		cy[0] += 12;
+		for (ResourceType rt : ResourceType.values()) {
+			MapResource mr = t.resources().get(rt);
+			if (mr == null) {
+				continue;
+			}
+			int ry = cy[0];
+			String gen = mr.generation() > 0 ? "+" + TerritoryMapData.formatCompact(mr.generation()) + "/h" : "0/h";
+			String stored = mr.stored() + "/" + mr.limit();
+			drawOps.add(() -> {
+				int dy = y + 36 + ry - inspectScroll;
+				g.blit(RenderPipelines.GUI_TEXTURED, rt.icon(), x + 8, dy - 1, 0f, 0f, 10, 10, 10, 10);
+				g.drawString(this.font, rt.label(), x + 21, dy, 0xFFD0D6D2, false);
+				String right = gen + "  " + stored;
+				int rw = this.font.width(right);
+				g.drawString(this.font, right, x + 8 + innerW - rw, dy, mr.generation() > 0 ? 0xFFFFFFFF : 0xFF707A74, false);
+			});
+			cy[0] += 12;
+		}
+
+		// Tower estimate section (Eden's own towers are visible only to full guild members)
+		boolean hideEdenTower = (mod == null || !mod.isFullMember()) && t.guild() != null && TerritoryMapData.EDEN_GUILD_UUID.equals(t.guild().uuid());
+		TowerEstimate tower = (!hideEdenTower && snapshot != null) ? snapshot.towers().get(t.name()) : null;
+		if (tower != null) {
+			cy[0] += 6;
+			int tHdrY = cy[0];
+			drawOps.add(() -> {
+				int dy = y + 36 + tHdrY - inspectScroll;
+				g.drawString(this.font, "TOWER · ESTIMATED", x + 8, dy, 0xFF707A74, false);
+				if (tower.estimated()) {
+					String fitLabel = switch (tower.fit()) {
+						case "assumed" -> "Assumed max";
+						case "good" -> "Close fit";
+						case "rough" -> "Rough fit";
+						default -> "Poor fit";
+					};
+					int fitColor = "good".equals(tower.fit()) ? BRAND_GREEN : ("poor".equals(tower.fit()) ? ATTACK_RED : GOLD_COLOR);
+					int fw = this.font.width(fitLabel);
+					g.drawString(this.font, fitLabel, x + 8 + innerW - fw, dy, fitColor, false);
+				}
+			});
+			cy[0] += 12;
+			if (!tower.estimated()) {
+				String reason = tower.unknownReason();
+				if (tower.scoreRange() != null) {
+					reason += " Score " + tower.scoreRange()[0] + "-" + tower.scoreRange()[1] + ".";
+				}
+				for (net.minecraft.util.FormattedCharSequence seq : this.font.split(Component.literal(reason), innerW)) {
+					int ry = cy[0];
+					drawOps.add(() -> g.drawString(this.font, seq, x + 8, y + 36 + ry - inspectScroll, 0xFF909A94, false));
+					cy[0] += 10;
+				}
+			} else {
+				List<String[]> tRows = List.of(new String[]{"Damage", TerritoryMapData.formatCompact(tower.dmgMin()) + "-" + TerritoryMapData.formatCompact(tower.dmgMax()), "Lv " + tower.dmgLv()}, new String[]{"Attack spd", String.format(Locale.ROOT, "%.2f/s", tower.attackSpeed()), "Lv " + tower.atkLv()}, new String[]{"Health", TerritoryMapData.formatCompact(tower.health()), "Lv " + tower.hpLv()}, new String[]{"Defence", Math.round(tower.defencePct()) + "%", "Lv " + tower.defLv()}, new String[]{"Aura", tower.auraLv() > 0 ? "every " + TerritoryMapData.AURA_SECONDS[tower.auraLv()] + "s" : "Off", tower.auraLv() > 0 ? "Lv " + tower.auraLv() : ""}, new String[]{"Volley", tower.volleyLv() > 0 ? "every " + TerritoryMapData.VOLLEY_SECONDS[tower.volleyLv()] + "s" : "Off", tower.volleyLv() > 0 ? "Lv " + tower.volleyLv() : ""}, new String[]{"Multi-atk", tower.multiLv() > 0 ? "2 targets" : "Off", tower.multiLv() > 0 ? "Lv " + tower.multiLv() : ""});
+				for (String[] tr : tRows) {
+					int ry = cy[0];
+					drawOps.add(() -> {
+						int dy = y + 36 + ry - inspectScroll;
+						g.drawString(this.font, tr[0], x + 8, dy, 0xFF8C948E, false);
+						String combined = tr[2].isEmpty() ? tr[1] : tr[1] + " " + tr[2];
+						int cw = this.font.width(combined);
+						g.drawString(this.font, combined, x + 8 + innerW - cw, dy, "Off".equals(tr[1]) ? 0xFF606863 : 0xFFE8ECE9, false);
+					});
+					cy[0] += 11;
+				}
+				if (!tower.economyBonuses().isEmpty()) {
+					cy[0] += 4;
+					int eHdrY = cy[0];
+					drawOps.add(() -> g.drawString(this.font, "ECONOMY BONUSES", x + 8, y + 36 + eHdrY - inspectScroll, 0xFF707A74, false));
+					cy[0] += 11;
+					for (Map.Entry<String, Integer> e : tower.economyBonuses().entrySet()) {
+						int ry = cy[0];
+						String lv = "Lv " + e.getValue();
+						drawOps.add(() -> {
+							int dy = y + 36 + ry - inspectScroll;
+							g.drawString(this.font, e.getKey(), x + 8, dy, 0xFF8C948E, false);
+							int lw = this.font.width(lv);
+							g.drawString(this.font, lv, x + 8 + innerW - lw, dy, 0xFFB8C0BB, false);
+						});
+						cy[0] += 11;
+					}
+				}
+			}
+		}
+
+		// Trade routes section
+		if (!t.links().isEmpty()) {
+			cy[0] += 6;
+			int lHdrY = cy[0];
+			drawOps.add(() -> g.drawString(this.font, "TRADE ROUTES (" + t.links().size() + ")", x + 8, y + 36 + lHdrY - inspectScroll, 0xFF707A74, false));
+			cy[0] += 12;
+			for (String neighbor : t.links()) {
+				int ry = cy[0];
+				MapTerritory nt = snapshot != null ? snapshot.byName().get(neighbor) : null;
+				String tag = nt != null && nt.guild() != null ? "[" + nt.guild().prefix() + "]" : "";
+				drawOps.add(() -> {
+					int dy = y + 36 + ry - inspectScroll;
+					boolean visibleRow = dy + 11 >= clipTop && dy <= clipBottom[0];
+					boolean hover = visibleRow && mouseX >= x + 6 && mouseX <= x + INSPECT_W - 6 && mouseY >= Math.max(clipTop, dy - 1) && mouseY <= Math.min(clipBottom[0], dy + 11);
+					if (hover) {
+						g.fill(x + 6, dy - 1, x + INSPECT_W - 6, dy + 11, 0x16FFFFFF);
+					}
+					String nClip = this.font.plainSubstrByWidth(neighbor, innerW - this.font.width(tag) - 6);
+					g.drawString(this.font, nClip, x + 8, dy + 1, hover ? 0xFFFFFFFF : 0xFFD0D6D2, false);
+					if (!tag.isEmpty()) {
+						int tw = this.font.width(tag);
+						g.drawString(this.font, tag, x + 8 + innerW - tw, dy + 1, nt.guild() != null ? TerritoryMapData.argb(nt.guild().legibleRgb(), 255) : 0xFF8C948E, false);
+					}
+					if (visibleRow) {
+						inspectClickTargets.add(new ClickRect(x + 6, Math.max(clipTop, dy - 1), x + INSPECT_W - 6, Math.min(clipBottom[0], dy + 11), () -> selectTerritory(neighbor, true)));
+					}
+				});
+				cy[0] += 12;
+			}
+		}
+
+		int panelH = Math.min(maxH, 42 + cy[0]);
+		clipBottom[0] = y + panelH - 2;
+		inspectMaxScroll = Math.max(0, 42 + cy[0] - panelH);
+		inspectScroll = Math.max(0, Math.min(inspectMaxScroll, inspectScroll));
+
+		g.fill(x, y, x + INSPECT_W, y + panelH, PANEL_BG);
+		drawRectOutline(g, x, y, x + INSPECT_W, y + panelH, 1, PANEL_BORDER);
+
+		// Header
+		String title = this.font.plainSubstrByWidth(t.name(), innerW - (t.hq() ? 28 : 16));
+		g.drawString(this.font, title, x + 8, y + 7, 0xFFFFFFFF, false);
+		if (t.hq()) {
+			g.blit(RenderPipelines.GUI_TEXTURED, HQ_ICON, x + INSPECT_W - 30, y + 6, 0f, 0f, 10, 10, 10, 10);
+		}
+		int closeX = x + INSPECT_W - 16;
+		g.drawString(this.font, "x", closeX + 3, y + 7, 0xFFB0B8B3, false);
+		inspectClickTargets.add(new ClickRect(closeX, y + 4, closeX + 12, y + 18, () -> {
+			selectedName = null;
+			inspectScroll = 0;
+		}));
+
+		if (t.guild() != null) {
+			String sub = this.font.plainSubstrByWidth(t.guild().name() + " [" + t.guild().prefix() + "]", innerW);
+			g.drawString(this.font, sub, x + 8, y + 19, TerritoryMapData.argb(t.guild().legibleRgb(), 255), false);
+		} else {
+			g.drawString(this.font, "Unclaimed", x + 8, y + 19, 0xFF8C948E, false);
+		}
+		g.fill(x + 8, y + 31, x + INSPECT_W - 8, y + 32, PANEL_BORDER);
+
+		g.enableScissor(x + 1, clipTop, x + INSPECT_W - 1, clipBottom[0]);
+		for (Runnable op : drawOps) {
+			op.run();
+		}
+		g.disableScissor();
+	}
+
+	private void drawPanelActionBtn(GuiGraphics g, int x, int y, int w, int h, int clipTop, int clipBottom, String label, int mouseX, int mouseY, Runnable action) {
+		boolean visibleBtn = y + h >= clipTop && y <= clipBottom;
+		boolean hover = visibleBtn && mouseX >= x && mouseX <= x + w && mouseY >= Math.max(clipTop, y) && mouseY <= Math.min(clipBottom, y + h);
+		g.fill(x, y, x + w, y + h, hover ? 0x26FFFFFF : 0x14FFFFFF);
+		drawRectOutline(g, x, y, x + w, y + h, 1, PANEL_BORDER);
+		drawCenteredShadow(g, label, x + w / 2, y + 4, hover ? 0xFFFFFFFF : 0xFFD8E0DB);
+		if (visibleBtn) {
+			inspectClickTargets.add(new ClickRect(x, Math.max(clipTop, y), x + w, Math.min(clipBottom, y + h), action));
+		}
+	}
+
+	private List<String[]> buildStatRows(MapTerritory t, long now, ActiveAttack atk) {
+		List<String[]> rows = new ArrayList<>();
+		if (atk != null) {
+			String info = atk.timeText() + (atk.queuerName().isEmpty() ? "" : " · " + atk.queuerName());
+			rows.add(new String[]{"Our attack", info, String.valueOf(ATTACK_RED)});
+		}
+		String held = t.guild() != null && t.acquiredMs() > 0L ? TerritoryMapData.formatHeld(now - t.acquiredMs()) : "—";
+		rows.add(new String[]{"Held", held, String.valueOf(0xFFE8ECE9)});
+
+		long cd = TerritoryMapData.cooldownLeftMs(t.acquiredMs(), now);
+		rows.add(new String[]{"Cooldown", cd > 0L ? TerritoryMapData.formatCountdown(cd) : "Ready", String.valueOf(cd > 0L ? GOLD_COLOR : BRAND_GREEN)});
+
+		int bonus = TerritoryMapData.treasuryBonusPct(t.treasury());
+		String trText = TerritoryMapData.formatTier(t.treasury()) + (bonus > 0 ? " +" + bonus + "%" : "");
+		rows.add(new String[]{"Treasury", trText, String.valueOf(0xFFE8ECE9)});
+
+		rows.add(new String[]{"Defence", TerritoryMapData.formatTier(t.defence()), String.valueOf(TerritoryMapData.defenceColorRgb(t.defence()))});
+		return rows;
+	}
+
+	private void drawCooldown(GuiGraphics g, float sx, float sy, float sw, float sh, long leftMs) {
+		int x = Math.round(sx);
+		int y = Math.round(sy);
+		int w = Math.max(1, Math.round(sw));
+		int h = Math.max(1, Math.round(sh));
+		g.fill(x, y, x + w, y + h, 0x3DE9C15E);
+		drawRectOutline(g, x, y, x + w, y + h, 1, 0x8CE9C15E);
+
+		float remaining = ((float) leftMs / (float) TerritoryMapData.COOLDOWN_MS) * (w + h);
+		float mid = x + w / 2f;
+		float[][] legs = new float[][]{{mid, y + h, x + w, y + h}, {x + w, y + h, x + w, y}, {x + w, y, mid, y}};
+		for (float[] leg : legs) {
+			if (remaining <= 0f) {
+				break;
+			}
+			float len = (float) Math.hypot(leg[2] - leg[0], leg[3] - leg[1]);
+			if (len <= 0f) {
+				continue;
+			}
+			float t = Math.min(1f, remaining / len);
+			float ex = leg[0] + (leg[2] - leg[0]) * t;
+			float ey = leg[1] + (leg[3] - leg[1]) * t;
+			drawLine(g, leg[0], leg[1], ex, ey, 2.0f, 0xFFFFE08A);
+			drawLine(g, 2f * mid - leg[0], leg[1], 2f * mid - ex, ey, 2.0f, 0xFFFFE08A);
+			remaining -= len;
+		}
+	}
+
+	private void drawBadge(GuiGraphics g, String text, int right, int top) {
+		int w = this.font.width(text) + 6;
+		int x1 = right - w - 2;
+		int y1 = top + 2;
+		g.fill(x1, y1, x1 + w, y1 + 11, 0xFFFFFFFF);
+		g.drawString(this.font, text, x1 + 3, y1 + 2, 0xFF0B100D, false);
+	}
+
+	private void drawCenteredShadow(GuiGraphics g, String text, int cx, int y, int color) {
+		int w = this.font.width(text);
+		g.drawString(this.font, text, cx - w / 2, y, color, true);
+	}
+
+	private static void drawRectOutline(GuiGraphics g, int x1, int y1, int x2, int y2, int t, int color) {
+		if (x2 <= x1 || y2 <= y1) {
+			return;
+		}
+		g.fill(x1, y1, x2, y1 + t, color);
+		g.fill(x1, y2 - t, x2, y2, color);
+		g.fill(x1, y1 + t, x1 + t, y2 - t, color);
+		g.fill(x2 - t, y1 + t, x2, y2 - t, color);
+	}
+
+	private static void drawLine(GuiGraphics g, float x1, float y1, float x2, float y2, float thickness, int color) {
+		float dx = x2 - x1;
+		float dy = y2 - y1;
+		float len = (float) Math.hypot(dx, dy);
+		if (len < 0.5f) {
+			return;
+		}
+		float angle = (float) Math.atan2(dy, dx);
+		int halfT = Math.max(1, Math.round(thickness));
+		g.pose().pushMatrix();
+		g.pose().translate(x1, y1);
+		g.pose().rotate(angle);
+		g.fill(0, -halfT / 2, Math.round(len), Math.max(1, halfT - halfT / 2), color);
+		g.pose().popMatrix();
+	}
+
+	// ---- Camera & Selection -------------------------------------------------
+
+	private void fitAll(boolean animate) {
+		flyToRect(boundsMinX, boundsMinZ, boundsMaxX, boundsMaxZ, MAX_SCALE, animate);
+		fitted = true;
+	}
+
+	private void centerOnPlayer() {
+		Minecraft mc = Minecraft.getInstance();
+		if (mc.player == null) {
+			return;
+		}
+		flyTo((float) mc.player.getX(), (float) mc.player.getZ(), Math.max(camScale, 1.0f), true, 350L);
+	}
+
+	private void flyToRect(int minX, int minZ, int maxX, int maxZ, float maxScale, boolean animate) {
+		if (this.width <= 0 || this.height <= 0) {
+			return;
+		}
+		float pad = 48f;
+		float rightReserved = selectedName != null ? (INSPECT_W + 20f) : 0f;
+		float scaleX = (this.width - rightReserved - pad * 2f) / Math.max(1, maxX - minX);
+		float scaleZ = (this.height - pad * 2f) / Math.max(1, maxZ - minZ);
+		float scale = clamp(Math.min(scaleX, scaleZ), MIN_SCALE, maxScale);
+		float cx = (minX + maxX) / 2f + rightReserved / 2f / scale;
+		float cz = (minZ + maxZ) / 2f;
+		flyTo(cx, cz, scale, animate, 420L);
+	}
+
+	private void zoomBy(float factor) {
+		float cx = camX + this.width / 2f / camScale;
+		float cz = camZ + this.height / 2f / camScale;
+		flyTo(cx, cz, clamp(camScale * factor, MIN_SCALE, MAX_SCALE), true, 220L);
+	}
+
+	private void zoomAt(double screenX, double screenY, float factor) {
+		float nextScale = clamp(camScale * factor, MIN_SCALE, MAX_SCALE);
+		float wx = camX + (float) screenX / camScale;
+		float wz = camZ + (float) screenY / camScale;
+		setCenter(wx - (float) screenX / nextScale + this.width / 2f / nextScale, wz - (float) screenY / nextScale + this.height / 2f / nextScale, nextScale);
+	}
+
+	private void setCenter(float cx, float cz, float scale) {
+		float x = clamp(cx, TerritoryMapData.MAP_X, TerritoryMapData.MAP_X + TerritoryMapData.MAP_W);
+		float z = clamp(cz, TerritoryMapData.MAP_Z, TerritoryMapData.MAP_Z + TerritoryMapData.MAP_H);
+		camScale = scale;
+		camX = x - this.width / 2f / scale;
+		camZ = z - this.height / 2f / scale;
+	}
+
+	private void flyTo(float cx, float cz, float scale, boolean animate, long durationMs) {
+		if (!animate) {
+			flying = false;
+			setCenter(cx, cz, scale);
+			return;
+		}
+		flyFromCx = camX + this.width / 2f / camScale;
+		flyFromCz = camZ + this.height / 2f / camScale;
+		flyFromScale = camScale;
+		flyToCx = cx;
+		flyToCz = cz;
+		flyToScale = scale;
+		flyStartNs = System.nanoTime();
+		flyDurationNs = durationMs * 1_000_000L;
+		flying = true;
+	}
+
+	private void stepFlight() {
+		if (!flying) {
+			return;
+		}
+		float p = Math.min(1f, (float) (System.nanoTime() - flyStartNs) / (float) flyDurationNs);
+		float e = 1f - (float) Math.pow(1f - p, 3);
+		float scale = flyFromScale * (float) Math.pow(flyToScale / flyFromScale, e);
+		setCenter(flyFromCx + (flyToCx - flyFromCx) * e, flyFromCz + (flyToCz - flyFromCz) * e, scale);
+		if (p >= 1f) {
+			flying = false;
+		}
+	}
+
+	private void selectTerritory(String name, boolean fly) {
+		selectedName = name;
+		inspectScroll = 0;
+		focusGuildUuid = null;
+		if (fly && name != null && snapshot != null) {
+			MapTerritory t = snapshot.byName().get(name);
+			if (t != null) {
+				flyToRect(t.minX(), t.minZ(), t.maxX(), t.maxZ(), 2.2f, true);
+			}
+		}
+	}
+
+	private void spotlightGuild(String uuid) {
+		selectedName = null;
+		focusGuildUuid = uuid;
+		if (snapshot == null || uuid == null) {
+			return;
+		}
+		int minX = Integer.MAX_VALUE;
+		int minZ = Integer.MAX_VALUE;
+		int maxX = Integer.MIN_VALUE;
+		int maxZ = Integer.MIN_VALUE;
+		boolean any = false;
+		for (MapTerritory t : snapshot.territories()) {
+			if (t.guild() != null && uuid.equals(t.guild().uuid())) {
+				minX = Math.min(minX, t.minX());
+				minZ = Math.min(minZ, t.minZ());
+				maxX = Math.max(maxX, t.maxX());
+				maxZ = Math.max(maxZ, t.maxZ());
+				any = true;
+			}
+		}
+		if (any) {
+			flyToRect(minX, minZ, maxX, maxZ, 2.2f, true);
+		}
+	}
+
+	private void chooseSearchOption(SearchOption opt) {
+		if (opt.isGuild()) {
+			spotlightGuild(opt.key());
+		} else {
+			selectTerritory(opt.key(), true);
+		}
+		searchBox.setValue("");
+		searchBox.setFocused(false);
+		searchOpen = false;
+	}
+
+	private MapGuild findFocusedGuild(List<MapTerritory> territories) {
+		if (focusGuildUuid == null) {
+			return null;
+		}
+		for (MapTerritory t : territories) {
+			if (t.guild() != null && focusGuildUuid.equals(t.guild().uuid())) {
+				return t.guild();
+			}
+		}
+		return null;
+	}
+
+	private void updateHoverAt(double mouseX, double mouseY, boolean hasInspect) {
+		if (isMouseOverChrome(mouseX, mouseY, hasInspect)) {
+			hoveredName = null;
+			return;
+		}
+		MapTerritory t = grid.at(camX + mouseX / camScale, camZ + mouseY / camScale);
+		hoveredName = t != null ? t.name() : null;
+	}
+
+	private boolean isMouseOverChrome(double mouseX, double mouseY, boolean hasInspect) {
+		if (mouseY <= TOOLBAR_Y + TOOLBAR_H + 4 && mouseX <= this.width - 10) {
+			return true;
+		}
+		if (colorMenuOpen || (searchOpen && !searchOptions.isEmpty())) {
+			return true;
+		}
+		if (mouseX >= this.width - 34 && mouseY >= this.height - 54) {
+			return true;
+		}
+		return hasInspect && mouseX >= this.width - INSPECT_W - 14 && mouseY >= TOOLBAR_Y + TOOLBAR_H + 6;
+	}
+
+	private void runManageCommand(MapTerritory t) {
+		Minecraft mc = this.minecraft != null ? this.minecraft : Minecraft.getInstance();
+		var conn = mc.getConnection();
+		String safeName = t != null ? TerritoryMapData.sanitizeText(t.name(), 96) : "";
+		if (conn != null && !safeName.isEmpty()) {
+			conn.sendCommand("gu territory " + safeName);
+			mc.setScreen(null);
+		}
+	}
+
+	private void runCompassCommand(int worldX, int worldZ) {
+		Minecraft mc = Minecraft.getInstance();
+		var conn = mc.getConnection();
+		if (conn != null) {
+			conn.sendCommand("compass " + worldX + " " + worldZ);
+			if (mc.player != null) {
+				mc.player.displayClientMessage(Component.literal("Compass set to (" + worldX + ", " + worldZ + ")").withStyle(ChatFormatting.GREEN), false);
+			}
+		}
+	}
+
+	// ---- Input --------------------------------------------------------------
+
+	@Override
+	public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+		double mx = event.x();
+		double my = event.y();
+
+		// Reverse order ensures floating dropdowns rendered last take precedence over underlying toolbar buttons.
+		for (int i = uiClickTargets.size() - 1; i >= 0; i--) {
+			ClickRect target = uiClickTargets.get(i);
+			if (target.contains(mx, my)) {
+				playClickSound();
+				target.action().run();
+				return true;
+			}
+		}
+		for (int i = inspectClickTargets.size() - 1; i >= 0; i--) {
+			ClickRect target = inspectClickTargets.get(i);
+			if (target.contains(mx, my)) {
+				playClickSound();
+				target.action().run();
+				return true;
+			}
+		}
+		if (searchBox != null && searchBox.isMouseOver(mx, my)) {
+			colorMenuOpen = false;
+			searchBox.setFocused(true);
+			searchOpen = !searchBox.getValue().isBlank();
+			return searchBox.mouseClicked(event, doubleClick);
+		}
+		if (searchBox != null) {
+			searchBox.setFocused(false);
+		}
+		if (colorMenuOpen) {
+			colorMenuOpen = false;
+			return true;
+		}
+		if (searchOpen) {
+			searchOpen = false;
+			return true;
+		}
+
+		// Middle-click anywhere on the map sets Wynncraft compass
+		if (event.button() == GLFW.GLFW_MOUSE_BUTTON_MIDDLE) {
+			int wx = (int) Math.round(camX + mx / camScale);
+			int wz = (int) Math.round(camZ + my / camScale);
+			runCompassCommand(wx, wz);
+			return true;
+		}
+
+		// Shift + Right-click on a territory opens /gu territory <name>
+		if (event.button() == GLFW.GLFW_MOUSE_BUTTON_RIGHT && event.hasShiftDown()) {
+			MapTerritory t = grid.at(camX + mx / camScale, camZ + my / camScale);
+			if (t != null) {
+				runManageCommand(t);
+				return true;
+			}
+		}
+
+		if (event.button() == GLFW.GLFW_MOUSE_BUTTON_LEFT && !isMouseOverChrome(mx, my, selectedName != null)) {
+			flying = false;
+			draggingMap = true;
+			dragMoved = false;
+			pressX = mx;
+			pressY = my;
+			lastDragX = mx;
+			lastDragY = my;
+			return true;
+		}
+		return super.mouseClicked(event, doubleClick);
+	}
+
+	@Override
+	public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
+		if (draggingMap && event.button() == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+			double mx = event.x();
+			double my = event.y();
+			if (!dragMoved && Math.hypot(mx - pressX, my - pressY) > TAP_SLOP_PX) {
+				dragMoved = true;
+			}
+			if (dragMoved) {
+				float cx = camX + this.width / 2f / camScale - (float) (mx - lastDragX) / camScale;
+				float cz = camZ + this.height / 2f / camScale - (float) (my - lastDragY) / camScale;
+				setCenter(cx, cz, camScale);
+			}
+			lastDragX = mx;
+			lastDragY = my;
+			return true;
+		}
+		return super.mouseDragged(event, dx, dy);
+	}
+
+	@Override
+	public boolean mouseReleased(MouseButtonEvent event) {
+		if (draggingMap && event.button() == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+			draggingMap = false;
+			if (!dragMoved) {
+				double mx = event.x();
+				double my = event.y();
+				long now = System.currentTimeMillis();
+				boolean isDouble = now - lastTapMs < DOUBLE_TAP_MS && Math.hypot(mx - lastTapX, my - lastTapY) < 24.0;
+				lastTapMs = isDouble ? 0L : now;
+				lastTapX = mx;
+				lastTapY = my;
+				if (isDouble) {
+					float nextScale = clamp(camScale * 2f, MIN_SCALE, MAX_SCALE);
+					float wx = camX + (float) mx / camScale;
+					float wz = camZ + (float) my / camScale;
+					flyTo(wx - (float) mx / nextScale + this.width / 2f / nextScale, wz - (float) my / nextScale + this.height / 2f / nextScale, nextScale, true, 260L);
+				} else {
+					MapTerritory t = grid.at(camX + mx / camScale, camZ + my / camScale);
+					selectTerritory(t != null ? t.name() : null, false);
+				}
+			}
+			return true;
+		}
+		return super.mouseReleased(event);
+	}
+
+	@Override
+	public boolean mouseScrolled(double mouseX, double mouseY, double dx, double dy) {
+		if (selectedName != null && mouseX >= this.width - INSPECT_W - 14 && mouseY >= TOOLBAR_Y + TOOLBAR_H + 6 && inspectMaxScroll > 0) {
+			inspectScroll = (int) Math.max(0, Math.min(inspectMaxScroll, inspectScroll - dy * 16.0));
+			return true;
+		}
+		flying = false;
+		zoomAt(mouseX, mouseY, (float) Math.exp(dy * 0.16));
+		return true;
+	}
+
+	@Override
+	public boolean keyPressed(KeyEvent event) {
+		if (searchBox != null && searchBox.isFocused()) {
+			if (searchOpen && !searchOptions.isEmpty()) {
+				if (event.key() == GLFW.GLFW_KEY_DOWN) {
+					searchActiveIndex = (searchActiveIndex + 1) % searchOptions.size();
+					return true;
+				}
+				if (event.key() == GLFW.GLFW_KEY_UP) {
+					searchActiveIndex = (searchActiveIndex - 1 + searchOptions.size()) % searchOptions.size();
+					return true;
+				}
+				if (event.key() == GLFW.GLFW_KEY_ENTER || event.key() == GLFW.GLFW_KEY_KP_ENTER) {
+					chooseSearchOption(searchOptions.get(searchActiveIndex));
+					return true;
+				}
+			}
+			if (event.key() == GLFW.GLFW_KEY_ESCAPE) {
+				searchOpen = false;
+				searchBox.setFocused(false);
+				return true;
+			}
+			return searchBox.keyPressed(event);
+		}
+
+		// Tap-to-toggle on the territory map keybind when search box is unfocused
+		if (mod != null && mod.openTerritoryMapKey() != null && mod.openTerritoryMapKey().matches(event)) {
+			this.onClose();
+			return true;
+		}
+		if (event.key() == GLFW.GLFW_KEY_ESCAPE) {
+			if (colorMenuOpen) {
+				colorMenuOpen = false;
+				return true;
+			}
+			if (selectedName != null || focusGuildUuid != null) {
+				selectedName = null;
+				focusGuildUuid = null;
+				return true;
+			}
+		}
+		return super.keyPressed(event);
+	}
+
+	@Override
+	public boolean charTyped(CharacterEvent event) {
+		if (searchBox != null && searchBox.isFocused()) {
+			return searchBox.charTyped(event);
+		}
+		return super.charTyped(event);
+	}
+
+	@Override
+	public void onClose() {
+		if (this.minecraft != null) {
+			this.minecraft.setScreen(parent);
+		}
+	}
+
+	private static void playClickSound() {
+		Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0F));
+	}
+
+	private static float clamp(float value, float min, float max) {
+		return Math.min(max, Math.max(min, value));
+	}
+}

@@ -1,0 +1,618 @@
+package tel.eden.mod.map;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParseException;
+import com.google.gson.JsonParser;
+import java.time.Instant;
+import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import net.minecraft.resources.Identifier;
+
+/**
+ * Client-side territory map data model, spatial hit-testing grid, formatting
+ * helpers, and direct Wynncraft/Athena API parsers (mirrors {@code EdenWeb/lib/wynn/territory-map.ts}).
+ */
+public final class TerritoryMapData {
+	private TerritoryMapData() {
+	}
+
+	/** Eden's Wynncraft guild UUID (used to hide Eden's own tower estimates from non-members). */
+	public static final String EDEN_GUILD_UUID = "221efb28-7f93-4d5d-b219-9ddf43f7418b";
+
+	private static final int MAX_TERRITORIES = 2_000;
+	private static final int MAX_LINKS = 64;
+	private static final int MAX_RESOURCES = 16;
+	private static final int MAX_NAME_LEN = 96;
+	private static final int MAX_PREFIX_LEN = 16;
+	private static final int MAX_UUID_LEN = 64;
+	private static final Set<String> VALID_TIERS = Set.of("VERY_LOW", "LOW", "MEDIUM", "HIGH", "VERY_HIGH");
+
+	/** World-space bounds of the bundled {@code wynncraft_map.webp} render. */
+	public static final int MAP_X = -2560;
+	public static final int MAP_Z = -6644;
+	public static final int MAP_W = 4608;
+	public static final int MAP_H = 6644;
+
+	/** Freshly captured territories cannot be attacked for 10 minutes. */
+	public static final long COOLDOWN_MS = 10L * 60L * 1000L;
+	private static final int CITY_EMERALDS_BASE = 18_000;
+	private static final int DOUBLE_MATERIAL_BASE = 7_200;
+
+	public static final int[] AURA_SECONDS = {0, 24, 18, 12};
+	public static final int[] VOLLEY_SECONDS = {0, 20, 15, 10};
+
+	public enum ResourceType {
+		EMERALD("Emeralds", "Emerald cities", "edenmod:textures/map/icons/emerald.png", 0x46C67E), ORE("Ore", "Ore", "edenmod:textures/map/icons/ore.png", 0xD6A0AA), WOOD("Wood", "Wood", "edenmod:textures/map/icons/wood.png", 0xC48648), FISH("Fish", "Fish", "edenmod:textures/map/icons/fish.png", 0x60AAD6), CROP("Crops", "Crops", "edenmod:textures/map/icons/crop.png", 0xE9C15E);
+
+		private final String label;
+		private final String menuLabel;
+		private final Identifier icon;
+		private final int rgb;
+
+		ResourceType(String label, String menuLabel, String iconPath, int rgb) {
+			this.label = label;
+			this.menuLabel = menuLabel;
+			this.icon = Identifier.parse(iconPath);
+			this.rgb = rgb;
+		}
+
+		public String label() {
+			return label;
+		}
+
+		public String menuLabel() {
+			return menuLabel;
+		}
+
+		public Identifier icon() {
+			return icon;
+		}
+
+		public int rgb() {
+			return rgb;
+		}
+
+		public static ResourceType fromWire(String wire) {
+			if (wire == null) {
+				return null;
+			}
+			for (ResourceType t : values()) {
+				if (t.name().equals(wire)) {
+					return t;
+				}
+			}
+			return null;
+		}
+	}
+
+	public enum ColorMode {
+		OWNERS("Guild colors", null), EMERALD("Emerald cities", ResourceType.EMERALD), ORE("Ore producers", ResourceType.ORE), WOOD("Wood producers", ResourceType.WOOD), FISH("Fish producers", ResourceType.FISH), CROP("Crops producers", ResourceType.CROP);
+
+		private final String buttonLabel;
+		private final ResourceType resource;
+
+		ColorMode(String buttonLabel, ResourceType resource) {
+			this.buttonLabel = buttonLabel;
+			this.resource = resource;
+		}
+
+		public String buttonLabel() {
+			return buttonLabel;
+		}
+
+		public ResourceType resource() {
+			return resource;
+		}
+	}
+
+	public record MapGuild(String uuid, String name, String prefix, String colorHex, int rgb, int legibleRgb) {
+	}
+
+	public record MapResource(int base, int generation, int stored, int limit) {
+	}
+
+	public record MapTerritory(String name, MapGuild guild, long acquiredMs, boolean hq, int minX, int minZ, int maxX, int maxZ, Map<ResourceType, MapResource> resources, List<String> links, String treasury, String defence, List<ResourceType> producedIcons) {
+		public int centerX() {
+			return (minX + maxX) / 2;
+		}
+
+		public int centerZ() {
+			return (minZ + maxZ) / 2;
+		}
+	}
+
+	public record TowerEstimate(boolean estimated, String unknownReason, int[] scoreRange, int dmgLv, int atkLv, int hpLv, int defLv, int auraLv, int volleyLv, int multiLv, int minionsLv, int dmgMin, int dmgMax, double attackSpeed, double health, double defencePct, double boost, String fit, int readings, Map<String, Integer> economyBonuses) {
+	}
+
+	public record TerritoryMapSnapshot(long updatedAtMs, boolean stale, List<MapTerritory> territories, Map<String, MapTerritory> byName, Map<String, TowerEstimate> towers) {
+	}
+
+	/** 0 = doesn't produce it, 1 = standard, 2 = double producer (or emerald city). */
+	public static int productionLevel(MapTerritory t, ResourceType type) {
+		MapResource res = t.resources().get(type);
+		if (res == null) {
+			return 0;
+		}
+		if (type == ResourceType.EMERALD) {
+			return res.base() >= CITY_EMERALDS_BASE ? 2 : 0;
+		}
+		if (res.generation() <= 0) {
+			return 0;
+		}
+		return res.base() >= DOUBLE_MATERIAL_BASE ? 2 : 1;
+	}
+
+	public static long cooldownLeftMs(long acquiredMs, long nowMs) {
+		if (acquiredMs <= 0L) {
+			return 0L;
+		}
+		return Math.max(0L, acquiredMs + COOLDOWN_MS - nowMs);
+	}
+
+	/** {@code 514_000 -> "08:34"} (rounded up so {@code 00:00} never shows while locked). */
+	public static String formatCountdown(long ms) {
+		long seconds = Math.max(0L, (ms + 999L) / 1000L);
+		return String.format(Locale.ROOT, "%02d:%02d", seconds / 60L, seconds % 60L);
+	}
+
+	/** {@code 123_456_000 -> "1d 10:17:36"}; under a day drops the day. */
+	public static String formatHeld(long ms) {
+		long s = Math.max(0L, ms / 1000L);
+		long days = s / 86_400L;
+		String clock = String.format(Locale.ROOT, "%02d:%02d:%02d", (s / 3600L) % 24L, (s / 60L) % 60L, s % 60L);
+		return days > 0 ? days + "d " + clock : clock;
+	}
+
+	/** {@code 11_520_000 -> "3h 12m"} or {@code "<1m"} / {@code "15s"}. */
+	public static String formatAgo(long ms) {
+		long seconds = Math.max(0L, ms / 1000L);
+		if (seconds < 60L) {
+			return seconds + "s";
+		}
+		long minutes = seconds / 60L;
+		long days = minutes / 1440L;
+		long hours = (minutes / 60L) % 24L;
+		if (days > 0) {
+			return days + "d " + hours + "h";
+		}
+		if (hours > 0) {
+			return hours + "h " + (minutes % 60L) + "m";
+		}
+		return minutes + "m";
+	}
+
+	public static String formatCompact(double value) {
+		double abs = Math.abs(value);
+		if (abs >= 1_000_000.0) {
+			return String.format(Locale.ROOT, "%.1fM", value / 1_000_000.0);
+		}
+		if (abs >= 1_000.0) {
+			return String.format(Locale.ROOT, "%.1fk", value / 1_000.0);
+		}
+		return String.format(Locale.ROOT, "%,d", Math.round(value));
+	}
+
+	public static String formatTier(String tier) {
+		if (tier == null || tier.isEmpty()) {
+			return "—";
+		}
+		return switch (tier) {
+			case "VERY_LOW" -> "Very Low";
+			case "LOW" -> "Low";
+			case "MEDIUM" -> "Medium";
+			case "HIGH" -> "High";
+			case "VERY_HIGH" -> "Very High";
+			default -> tier;
+		};
+	}
+
+	public static int treasuryBonusPct(String tier) {
+		if (tier == null) {
+			return 0;
+		}
+		return switch (tier) {
+			case "LOW" -> 10;
+			case "MEDIUM" -> 20;
+			case "HIGH" -> 25;
+			case "VERY_HIGH" -> 30;
+			default -> 0;
+		};
+	}
+
+	public static int defenceColorRgb(String tier) {
+		if (tier == null) {
+			return 0xFFE5E7EB;
+		}
+		return switch (tier) {
+			case "VERY_LOW" -> 0xFF7BD88F;
+			case "LOW" -> 0xFFB9D86B;
+			case "MEDIUM" -> 0xFFE9C15E;
+			case "HIGH" -> 0xFFF0905D;
+			case "VERY_HIGH" -> 0xFFEF5F5F;
+			default -> 0xFFE5E7EB;
+		};
+	}
+
+	public static Integer parseHexRgb(String value) {
+		if (value == null) {
+			return null;
+		}
+		String s = value.trim();
+		if (s.length() != 7 || s.charAt(0) != '#') {
+			return null;
+		}
+		try {
+			return Integer.parseInt(s.substring(1), 16) & 0xFFFFFF;
+		} catch (NumberFormatException e) {
+			return null;
+		}
+	}
+
+	/** Stable fallback hue for a guild with no registered color (matches EdenWeb). */
+	public static int hashedRgb(String seed) {
+		int hash = 0;
+		for (int i = 0; i < seed.length(); i++) {
+			hash = hash * 31 + seed.charAt(i);
+		}
+		double h = Math.abs(hash % 360) / 60.0;
+		double s = 0.55;
+		double l = 0.55;
+		double c = (1.0 - Math.abs(2.0 * l - 1.0)) * s;
+		double x = c * (1.0 - Math.abs((h % 2.0) - 1.0));
+		double m = l - c / 2.0;
+		double r;
+		double g;
+		double b;
+		if (h < 1.0) {
+			r = c;
+			g = x;
+			b = 0;
+		} else if (h < 2.0) {
+			r = x;
+			g = c;
+			b = 0;
+		} else if (h < 3.0) {
+			r = 0;
+			g = c;
+			b = x;
+		} else if (h < 4.0) {
+			r = 0;
+			g = x;
+			b = c;
+		} else if (h < 5.0) {
+			r = x;
+			g = 0;
+			b = c;
+		} else {
+			r = c;
+			g = 0;
+			b = x;
+		}
+		int ri = (int) Math.round((r + m) * 255.0);
+		int gi = (int) Math.round((g + m) * 255.0);
+		int bi = (int) Math.round((b + m) * 255.0);
+		return ((ri & 0xFF) << 16) | ((gi & 0xFF) << 8) | (bi & 0xFF);
+	}
+
+	/** Lighten dark colors toward white to clear a perceived-luminance floor of 150. */
+	public static int legibleRgb(int rgb) {
+		int r = (rgb >> 16) & 0xFF;
+		int g = (rgb >> 8) & 0xFF;
+		int b = rgb & 0xFF;
+		double lum = 0.299 * r + 0.587 * g + 0.114 * b;
+		if (lum >= 150.0) {
+			return rgb & 0xFFFFFF;
+		}
+		double t = (150.0 - lum) / (255.0 - lum);
+		int lr = (int) Math.round(r + (255 - r) * t);
+		int lg = (int) Math.round(g + (255 - g) * t);
+		int lb = (int) Math.round(b + (255 - b) * t);
+		return ((lr & 0xFF) << 16) | ((lg & 0xFF) << 8) | (lb & 0xFF);
+	}
+
+	public static int argb(int rgb, int alpha) {
+		return ((alpha & 0xFF) << 24) | (rgb & 0xFFFFFF);
+	}
+
+	/** Uniform-grid spatial index for O(1) point hit-testing on territory rectangles. */
+	public static final class SpatialGrid {
+		private final int cellSize;
+		private final Map<Integer, List<MapTerritory>> cells = new HashMap<>();
+
+		public SpatialGrid(List<MapTerritory> items) {
+			this(items, 128);
+		}
+
+		public SpatialGrid(List<MapTerritory> items, int cellSize) {
+			this.cellSize = cellSize;
+			for (MapTerritory t : items) {
+				int cx0 = Math.floorDiv(t.minX(), cellSize);
+				int cx1 = Math.floorDiv(t.maxX(), cellSize);
+				int cz0 = Math.floorDiv(t.minZ(), cellSize);
+				int cz1 = Math.floorDiv(t.maxZ(), cellSize);
+				for (int cx = cx0; cx <= cx1; cx++) {
+					for (int cz = cz0; cz <= cz1; cz++) {
+						cells.computeIfAbsent(key(cx, cz), k -> new ArrayList<>()).add(t);
+					}
+				}
+			}
+		}
+
+		public MapTerritory at(double x, double z) {
+			int cx = (int) Math.floor(x / cellSize);
+			int cz = (int) Math.floor(z / cellSize);
+			List<MapTerritory> bucket = cells.get(key(cx, cz));
+			if (bucket == null) {
+				return null;
+			}
+			MapTerritory best = null;
+			long bestArea = Long.MAX_VALUE;
+			for (MapTerritory t : bucket) {
+				if (x < t.minX() || x > t.maxX() || z < t.minZ() || z > t.maxZ()) {
+					continue;
+				}
+				long area = (long) (t.maxX() - t.minX()) * (long) (t.maxZ() - t.minZ());
+				if (area < bestArea) {
+					best = t;
+					bestArea = area;
+				}
+			}
+			return best;
+		}
+
+		private static int key(int cx, int cz) {
+			return (cx + 512) * 1024 + (cz + 512);
+		}
+	}
+
+	/** Parse Wynncraft's {@code /v3/guild/list/territory} JSON object with optional Athena guild colors. */
+	public static List<MapTerritory> parseWynnTerritoryList(String json, Map<String, String> guildColors) {
+		if (json == null || json.isBlank()) {
+			return List.of();
+		}
+		JsonObject root;
+		try {
+			JsonElement parsed = JsonParser.parseString(json);
+			if (!parsed.isJsonObject()) {
+				return List.of();
+			}
+			root = parsed.getAsJsonObject();
+		} catch (JsonParseException | IllegalStateException e) {
+			return List.of();
+		}
+
+		List<MapTerritory> territories = new ArrayList<>();
+		for (Map.Entry<String, JsonElement> entry : root.entrySet()) {
+			if (territories.size() >= MAX_TERRITORIES) {
+				break;
+			}
+			String name = sanitizeText(entry.getKey(), MAX_NAME_LEN);
+			if (name.isEmpty() || !entry.getValue().isJsonObject()) {
+				continue;
+			}
+			JsonObject tObj = entry.getValue().getAsJsonObject();
+
+			int[] bounds = parseLocationBounds(tObj);
+			if (bounds == null) {
+				continue;
+			}
+
+			MapGuild guild = parseGuild(tObj, guildColors);
+			long acquired = parseIsoInstantMs(getString(tObj, "acquired", ""));
+			boolean hq = getBool(tObj, "hq");
+
+			Map<ResourceType, MapResource> resources = new EnumMap<>(ResourceType.class);
+			if (tObj.has("resources") && tObj.get("resources").isJsonArray()) {
+				JsonArray resArr = tObj.getAsJsonArray("resources");
+				int cap = Math.min(resArr.size(), MAX_RESOURCES);
+				for (int i = 0; i < cap; i++) {
+					JsonElement rel = resArr.get(i);
+					if (!rel.isJsonObject()) {
+						continue;
+					}
+					JsonObject rObj = rel.getAsJsonObject();
+					ResourceType type = ResourceType.fromWire(getString(rObj, "type", null));
+					if (type == null) {
+						continue;
+					}
+					resources.put(type, new MapResource(getInt(rObj, "baseGeneration", 0), getInt(rObj, "generation", 0), getInt(rObj, "stored", 0), getInt(rObj, "limit", 0)));
+				}
+			}
+
+			List<String> links = new ArrayList<>();
+			if (tObj.has("links") && tObj.get("links").isJsonArray()) {
+				JsonArray linkArr = tObj.getAsJsonArray("links");
+				int cap = Math.min(linkArr.size(), MAX_LINKS);
+				for (int i = 0; i < cap; i++) {
+					JsonElement linkEl = linkArr.get(i);
+					if (linkEl.isJsonPrimitive() && linkEl.getAsJsonPrimitive().isString()) {
+						String link = sanitizeText(linkEl.getAsString(), MAX_NAME_LEN);
+						if (!link.isEmpty()) {
+							links.add(link);
+						}
+					}
+				}
+			}
+
+			String treasury = validTier(getString(tObj, "treasury", null));
+			String defence = validTier(getString(tObj, "defences", null));
+			MapTerritory base = new MapTerritory(name, guild, acquired, hq, bounds[0], bounds[1], bounds[2], bounds[3], Collections.unmodifiableMap(resources), Collections.unmodifiableList(links), treasury, defence, List.of());
+
+			List<ResourceType> produced = new ArrayList<>();
+			for (ResourceType rt : ResourceType.values()) {
+				int lvl = productionLevel(base, rt);
+				for (int i = 0; i < lvl; i++) {
+					produced.add(rt);
+				}
+			}
+			territories.add(new MapTerritory(name, guild, acquired, hq, bounds[0], bounds[1], bounds[2], bounds[3], base.resources(), base.links(), treasury, defence, Collections.unmodifiableList(produced)));
+		}
+		return Collections.unmodifiableList(territories);
+	}
+
+	/** Parse Athena's {@code /cache/get/territoryList} JSON into an immutable guild UUID -> {@code #rrggbb} map. */
+	public static Map<String, String> parseAthenaGuildColors(String json) {
+		if (json == null || json.isBlank()) {
+			return Map.of();
+		}
+		JsonObject root;
+		try {
+			JsonElement parsed = JsonParser.parseString(json);
+			if (!parsed.isJsonObject()) {
+				return Map.of();
+			}
+			root = parsed.getAsJsonObject();
+		} catch (JsonParseException | IllegalStateException e) {
+			return Map.of();
+		}
+
+		Map<String, String> colors = new HashMap<>();
+		int seen = 0;
+		for (Map.Entry<String, JsonElement> entry : root.entrySet()) {
+			if (seen++ >= MAX_TERRITORIES) {
+				break;
+			}
+			if (!entry.getValue().isJsonObject()) {
+				continue;
+			}
+			JsonObject tObj = entry.getValue().getAsJsonObject();
+			if (!tObj.has("guild") || !tObj.get("guild").isJsonObject()) {
+				continue;
+			}
+			JsonObject gObj = tObj.getAsJsonObject("guild");
+			String uuid = sanitizeText(getString(gObj, "uuid", ""), MAX_UUID_LEN);
+			String color = getString(gObj, "color", null);
+			if (!uuid.isEmpty() && parseHexRgb(color) != null) {
+				colors.put(uuid, color.trim());
+			}
+		}
+		return Collections.unmodifiableMap(colors);
+	}
+
+	private static MapGuild parseGuild(JsonObject tObj, Map<String, String> guildColors) {
+		if (!tObj.has("guild") || !tObj.get("guild").isJsonObject()) {
+			return null;
+		}
+		JsonObject gObj = tObj.getAsJsonObject("guild");
+		String uuid = sanitizeText(getString(gObj, "uuid", ""), MAX_UUID_LEN);
+		if (uuid.isEmpty()) {
+			return null;
+		}
+		String gName = sanitizeText(getString(gObj, "name", ""), MAX_NAME_LEN);
+		if (gName.isEmpty()) {
+			gName = "Unknown guild";
+		}
+		String prefix = sanitizeText(getString(gObj, "prefix", ""), MAX_PREFIX_LEN);
+		String rawColor = guildColors != null ? guildColors.get(uuid) : null;
+		Integer parsed = parseHexRgb(rawColor);
+		String colorHex = parsed != null ? rawColor.trim() : null;
+		int rgb = parsed != null ? parsed : hashedRgb(gName);
+		return new MapGuild(uuid, gName, prefix, colorHex, rgb, legibleRgb(rgb));
+	}
+
+	private static int[] parseLocationBounds(JsonObject tObj) {
+		if (!tObj.has("location") || !tObj.get("location").isJsonObject()) {
+			return null;
+		}
+		JsonObject loc = tObj.getAsJsonObject("location");
+		double[] start = parsePoint(loc, "start");
+		double[] end = parsePoint(loc, "end");
+		if (start == null || end == null) {
+			return null;
+		}
+		int minX = (int) Math.round(Math.min(start[0], end[0]));
+		int minZ = (int) Math.round(Math.min(start[1], end[1]));
+		int maxX = (int) Math.round(Math.max(start[0], end[0]));
+		int maxZ = (int) Math.round(Math.max(start[1], end[1]));
+		return new int[]{minX, minZ, maxX, maxZ};
+	}
+
+	private static double[] parsePoint(JsonObject obj, String key) {
+		if (!obj.has(key) || !obj.get(key).isJsonArray()) {
+			return null;
+		}
+		JsonArray arr = obj.getAsJsonArray(key);
+		if (arr.size() < 2) {
+			return null;
+		}
+		Double x = finiteDouble(arr.get(0));
+		Double z = finiteDouble(arr.get(1));
+		if (x == null || z == null) {
+			return null;
+		}
+		return new double[]{x, z};
+	}
+
+	private static Double finiteDouble(JsonElement el) {
+		if (el == null || !el.isJsonPrimitive() || !el.getAsJsonPrimitive().isNumber()) {
+			return null;
+		}
+		try {
+			double v = el.getAsDouble();
+			return Double.isFinite(v) ? v : null;
+		} catch (NumberFormatException e) {
+			return null;
+		}
+	}
+
+	private static long parseIsoInstantMs(String iso) {
+		if (iso == null || iso.isEmpty()) {
+			return 0L;
+		}
+		try {
+			return Instant.parse(iso.trim()).toEpochMilli();
+		} catch (DateTimeParseException | ArithmeticException e) {
+			return 0L;
+		}
+	}
+
+	private static String validTier(String raw) {
+		return raw != null && VALID_TIERS.contains(raw) ? raw : null;
+	}
+
+	/** Strip control characters and trim/truncate untrusted API strings before display or commands. */
+	static String sanitizeText(String raw, int maxLen) {
+		if (raw == null || raw.isEmpty() || maxLen <= 0) {
+			return "";
+		}
+		StringBuilder sb = new StringBuilder(Math.min(raw.length(), maxLen));
+		for (int i = 0; i < raw.length() && sb.length() < maxLen; i++) {
+			char ch = raw.charAt(i);
+			if (ch >= 0x20 && ch != 0x7F) {
+				sb.append(ch);
+			}
+		}
+		return sb.toString().trim();
+	}
+
+	private static String getString(JsonObject obj, String key, String fallback) {
+		if (obj.has(key) && obj.get(key).isJsonPrimitive() && obj.get(key).getAsJsonPrimitive().isString()) {
+			return obj.get(key).getAsString();
+		}
+		return fallback;
+	}
+
+	private static int getInt(JsonObject obj, String key, int fallback) {
+		if (obj.has(key) && obj.get(key).isJsonPrimitive() && obj.get(key).getAsJsonPrimitive().isNumber()) {
+			try {
+				double v = obj.get(key).getAsDouble();
+				return Double.isFinite(v) ? (int) Math.round(v) : fallback;
+			} catch (NumberFormatException ignored) {
+			}
+		}
+		return fallback;
+	}
+
+	private static boolean getBool(JsonObject obj, String key) {
+		return obj.has(key) && obj.get(key).isJsonPrimitive() && obj.get(key).getAsJsonPrimitive().isBoolean() && obj.get(key).getAsBoolean();
+	}
+}

@@ -200,6 +200,7 @@ public final class EdenModClient implements ClientModInitializer {
 	private KeyMapping openConfigKey;
 	private KeyMapping createPartyKey;
 	private KeyMapping openEmotePickerKey;
+	private KeyMapping openTerritoryMapKey;
 	private BridgeWebSocketClient socket;
 	// Mail ids already shown this session; the bot can re-send before our ack lands.
 	private final Set<Long> shownMailIds = java.util.concurrent.ConcurrentHashMap.newKeySet();
@@ -836,6 +837,7 @@ public final class EdenModClient implements ClientModInitializer {
 		openConfigKey = KeyBindingHelper.registerKeyBinding(new KeyMapping("key.edenmod.open_config", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_B, edenCategory));
 		createPartyKey = KeyBindingHelper.registerKeyBinding(new KeyMapping("key.edenmod.open_menu", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_L, edenCategory));
 		openEmotePickerKey = KeyBindingHelper.registerKeyBinding(new KeyMapping("key.edenmod.open_emote_picker", InputConstants.Type.MOUSE, GLFW.GLFW_MOUSE_BUTTON_MIDDLE, edenCategory));
+		openTerritoryMapKey = KeyBindingHelper.registerKeyBinding(new KeyMapping("key.edenmod.open_territory_map", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_J, edenCategory));
 		TerritoryMenuKeybind.register(edenCategory);
 		TerritoryOutlineRenderer.register(edenCategory);
 		tel.eden.mod.render.IrisCompat.register();
@@ -927,7 +929,14 @@ public final class EdenModClient implements ClientModInitializer {
 			}).then(ClientCommandManager.literal("download").executes(ctx -> {
 				updateDownload(ctx.getSource());
 				return 1;
-			}))).then(buildGiftCommand()).then(buildDeductCommand()).then(buildAllyCommand()).then(buildEventCommand()).then(buildCycleCommand()).then(buildWikiCommand()).then(ClientCommandManager.literal("logscan").requires(guildOnly).executes(ctx -> scanLog(ctx.getSource()))).then(ClientCommandManager.literal("dump").requires(guildOnly).then(ClientCommandManager.argument("member", StringArgumentType.word()).suggests(this::suggestMembers).executes(ctx -> dumpEmeralds(ctx.getSource(), StringArgumentType.getString(ctx, "member"))))).then(ClientCommandManager.literal("wars").requires(guildOnly).executes(ctx -> {
+			}))).then(buildGiftCommand()).then(buildDeductCommand()).then(buildAllyCommand()).then(buildEventCommand()).then(buildCycleCommand()).then(buildWikiCommand()).then(ClientCommandManager.literal("map").executes(ctx -> {
+				if (!onWynncraft) {
+					ctx.getSource().sendFeedback(Component.literal("You must be on Wynncraft to open the territory map.").withStyle(net.minecraft.ChatFormatting.RED));
+					return 0;
+				}
+				Minecraft.getInstance().execute(this::openTerritoryMapGui);
+				return 1;
+			})).then(ClientCommandManager.literal("logscan").requires(guildOnly).executes(ctx -> scanLog(ctx.getSource()))).then(ClientCommandManager.literal("dump").requires(guildOnly).then(ClientCommandManager.argument("member", StringArgumentType.word()).suggests(this::suggestMembers).executes(ctx -> dumpEmeralds(ctx.getSource(), StringArgumentType.getString(ctx, "member"))))).then(ClientCommandManager.literal("wars").requires(guildOnly).executes(ctx -> {
 				requestWarCounts(ctx.getSource(), 7);
 				return 1;
 			}).then(ClientCommandManager.argument("days", com.mojang.brigadier.arguments.IntegerArgumentType.integer(1, 365)).executes(ctx -> {
@@ -1034,6 +1043,13 @@ public final class EdenModClient implements ClientModInitializer {
 			// cheap screen/config check and preventing stale queued clicks from replaying.
 			if (shouldOpenEmotePickerFromGameplay(client)) {
 				openCenteredEmotePicker();
+			}
+		}
+		while (openTerritoryMapKey.consumeClick()) {
+			if (onWynncraft) {
+				openTerritoryMapGui();
+			} else {
+				display(() -> Component.literal("You must be on Wynncraft to open the territory map.").withStyle(net.minecraft.ChatFormatting.RED));
 			}
 		}
 		pollCommandKeybinds(client);
@@ -2485,6 +2501,19 @@ public final class EdenModClient implements ClientModInitializer {
 		Minecraft mc = Minecraft.getInstance();
 		mc.execute(() -> mc.setScreen(new CommandKeybindScreen(mc.screen, this)));
 		return 1;
+	}
+
+	public KeyMapping openTerritoryMapKey() {
+		return openTerritoryMapKey;
+	}
+
+	public void openTerritoryMapGui() {
+		Minecraft mc = Minecraft.getInstance();
+		if (mc.screen instanceof tel.eden.mod.map.TerritoryMapScreen) {
+			mc.setScreen(null);
+			return;
+		}
+		mc.setScreen(new tel.eden.mod.map.TerritoryMapScreen(mc.screen, this));
 	}
 
 	private LiteralArgumentBuilder<FabricClientCommandSource> buildCommandCommand() {
