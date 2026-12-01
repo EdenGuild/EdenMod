@@ -57,6 +57,7 @@ public class ClientPacketListenerMixin {
 			ci.cancel();
 			return;
 		}
+		tel.eden.mod.raid.WatchedBeamTracker.onSoundPacket(packet);
 		if (packet.getSound().value().location().getPath().contains("ender_dragon.growl")) {
 			tel.eden.mod.war.AttackMenuScraper.onAttackSound();
 		}

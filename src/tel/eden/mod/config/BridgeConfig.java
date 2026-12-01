@@ -379,6 +379,9 @@ public final class BridgeConfig {
 	/** Witness cooldown HUD timer for Orphion's Nexus of Light Room 2. */
 	public boolean witnessCooldownTracker = true;
 
+	/** TNA obelisk phase: 1, 2, countdown and MOVE alert from the Interceptor's gaze sounds. */
+	public boolean watchedBeamHelper = true;
+
 	/** Raid HUD panel sharing each party Acolyte's Blood Pool. */
 	public boolean bloodPoolTracker = true;
 

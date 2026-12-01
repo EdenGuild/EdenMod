@@ -684,6 +684,7 @@ public final class EdenModClient implements ClientModInitializer {
 		tel.eden.mod.war.eco.TerritoryGuideController.reset();
 		tel.eden.mod.raid.tcc.TccLabyrinthTracker.reset();
 		tel.eden.mod.raid.WitnessCooldownTracker.reset();
+		tel.eden.mod.raid.WatchedBeamTracker.reset();
 		tel.eden.mod.war.WarStartPingTracker.reset();
 	}
 
@@ -853,6 +854,7 @@ public final class EdenModClient implements ClientModInitializer {
 				tel.eden.mod.raid.WitnessCooldownTracker.render(config, graphics);
 				tel.eden.mod.raid.BloodPoolTracker.render(config, graphics);
 				tel.eden.mod.raid.LightTowerHelper.render(config, graphics);
+				tel.eden.mod.raid.WatchedBeamTracker.render(config, graphics);
 			}
 		});
 		// War-suite territory outlines, added to the per-frame gizmo collector during
@@ -885,6 +887,7 @@ public final class EdenModClient implements ClientModInitializer {
 			AttackTimerMenu.onWorldJoin();
 			tel.eden.mod.raid.tcc.TccLabyrinthTracker.reset();
 			tel.eden.mod.raid.WitnessCooldownTracker.reset();
+			tel.eden.mod.raid.WatchedBeamTracker.reset();
 			tel.eden.mod.raid.BloodPoolTracker.reset();
 			tel.eden.mod.raid.BloodPoolTracker.forgetBar();
 			tel.eden.mod.raid.LightTowerHelper.reset();
@@ -998,6 +1001,7 @@ public final class EdenModClient implements ClientModInitializer {
 			tel.eden.mod.raid.BloodPoolTracker.tick(config, socket);
 			tel.eden.mod.raid.LightTowerHelper.tick(config, socket);
 			tel.eden.mod.raid.LightTowerGuide.tick(config, socket);
+			tel.eden.mod.raid.WatchedBeamTracker.tick();
 			PartyHealthTracker.tick();
 			AttackMenuScraper.onTick(client);
 			AllianceMenuScraper.onTick(client);
@@ -3458,6 +3462,7 @@ public final class EdenModClient implements ClientModInitializer {
 		tel.eden.mod.raid.tcc.TccLabyrinthTracker.reset();
 		tel.eden.mod.util.PlayerSkinResolver.reset();
 		tel.eden.mod.raid.WitnessCooldownTracker.reset();
+		tel.eden.mod.raid.WatchedBeamTracker.reset();
 		tel.eden.mod.raid.BloodPoolTracker.reset();
 		tel.eden.mod.raid.LightTowerHelper.reset();
 		tel.eden.mod.raid.LightTowerGuide.reset();
@@ -3577,6 +3582,7 @@ public final class EdenModClient implements ClientModInitializer {
 			guildLogSync.onWorldJoin();
 			territoryDefendedTracker.clear();
 			tel.eden.mod.raid.WitnessCooldownTracker.reset();
+			tel.eden.mod.raid.WatchedBeamTracker.reset();
 			tel.eden.mod.raid.BloodPoolTracker.reset();
 			tel.eden.mod.war.WarStartPingTracker.reset();
 			setInGameWorld(true);
