@@ -166,6 +166,7 @@ public final class TerritoryMapScreen extends Screen {
 			}
 		}
 
+		TerritoryMapService.noteMapUsed();
 		long now = System.currentTimeMillis();
 		if (now - lastPollMs >= 5_000L) {
 			lastPollMs = now;
@@ -1505,6 +1506,13 @@ public final class TerritoryMapScreen extends Screen {
 			return searchBox.charTyped(event);
 		}
 		return super.charTyped(event);
+	}
+
+	@Override
+	public void removed() {
+		super.removed();
+		TerritoryMapService.noteMapUsed();
+		TerritoryMapTexture.scheduleRelease();
 	}
 
 	@Override

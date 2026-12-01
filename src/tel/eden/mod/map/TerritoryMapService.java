@@ -50,6 +50,7 @@ public final class TerritoryMapService {
 	private static final long ATHENA_ERROR_BACKOFF_MS = 60_000L;
 	private static final int MAX_RESPONSE_BYTES = 4 * 1024 * 1024;
 	private static final int MAX_SNAPSHOTS = 8;
+	private static final long WARM_WINDOW_MS = 10L * 60_000L;
 
 	private static final HttpClient HTTP = TlsPolicy.newHttpClientBuilder().connectTimeout(Duration.ofSeconds(10)).followRedirects(HttpClient.Redirect.NORMAL).build();
 
@@ -73,6 +74,7 @@ public final class TerritoryMapService {
 	private static volatile long nextAllowedFetchAtMs = 0L;
 	private static volatile long lastAthenaSuccessAtMs = 0L;
 	private static volatile long nextAllowedAthenaAtMs = 0L;
+	private static volatile long keepWarmUntilMs = 0L;
 
 	public static TerritoryMapSnapshot snapshot() {
 		return snapshot;
@@ -80,6 +82,29 @@ public final class TerritoryMapService {
 
 	public static String error() {
 		return lastError;
+	}
+
+	/** Keep polling in the background for 10 minutes after the map is opened or closed. */
+	public static void noteMapUsed() {
+		keepWarmUntilMs = System.currentTimeMillis() + WARM_WINDOW_MS;
+	}
+
+	/** Stop background polling immediately (e.g. on disconnect). */
+	public static void stopBackground() {
+		keepWarmUntilMs = 0L;
+	}
+
+	/** Refresh live territory state while inside the 10-minute warm window after map use. */
+	public static void tickBackground() {
+		long until = keepWarmUntilMs;
+		if (until == 0L) {
+			return;
+		}
+		if (System.currentTimeMillis() > until) {
+			keepWarmUntilMs = 0L;
+			return;
+		}
+		requestRefresh(false);
 	}
 
 	/** Request an asynchronous refresh if due, coalescing concurrent callers. */

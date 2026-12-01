@@ -1009,6 +1009,7 @@ public final class EdenModClient implements ClientModInitializer {
 			AttackTimerMenu.onTick(socket);
 			tel.eden.mod.emote.EmoteWheel.onTick(client);
 			tel.eden.mod.emote.UnlockedEmoteDetector.onTick(client);
+			tel.eden.mod.map.TerritoryMapService.tickBackground();
 			BridgeWebSocketClient current = socket;
 			if (current != null) {
 				// Flush war reports that were detected while disconnected.
@@ -1027,6 +1028,7 @@ public final class EdenModClient implements ClientModInitializer {
 				}
 			}
 		}
+		tel.eden.mod.map.TerritoryMapTexture.tickRelease();
 		while (openConfigKey.consumeClick()) {
 			client.setScreen(BridgeConfigScreen.create(client.screen, this));
 		}
@@ -3477,6 +3479,8 @@ public final class EdenModClient implements ClientModInitializer {
 		tel.eden.mod.war.eco.TerritoryGuideController.reset();
 		guildAllyManager.requestCancel();
 		territoryDefendedTracker.clear();
+		tel.eden.mod.map.TerritoryMapService.stopBackground();
+		Minecraft.getInstance().execute(tel.eden.mod.map.TerritoryMapTexture::releaseNow);
 		eventRewardsPendingId.set(0);
 		knownLongEventState = null;
 		longEventGeneration.set(0);
