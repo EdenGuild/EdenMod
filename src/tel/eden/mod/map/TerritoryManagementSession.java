@@ -201,6 +201,8 @@ public final class TerritoryManagementSession {
 
 	private boolean hasPrevPage = false;
 	private boolean hasNextPage = false;
+	private boolean hasReceivedServerData = false;
+	private int maxPageLoaded = -1;
 	private ApplyState applyState = ApplyState.NONE;
 	private int currentPage = 0;
 	private int requestedPage = -1;
@@ -296,8 +298,20 @@ public final class TerritoryManagementSession {
 		if (items == null) {
 			return;
 		}
-		updateNavigationState(items);
 		int limit = Math.min(CONTAINER_SLOTS, items.size());
+		boolean anyNonEmpty = false;
+		for (int i = 0; i < limit; i++) {
+			ItemStack stack = items.get(i);
+			if (stack != null && !stack.isEmpty()) {
+				anyNonEmpty = true;
+				break;
+			}
+		}
+		if (!anyNonEmpty && !hasReceivedServerData) {
+			return;
+		}
+		hasReceivedServerData = true;
+		updateNavigationState(items);
 		for (int i = 0; i < limit; i++) {
 			handleSlot(i, items.get(i));
 		}
@@ -308,6 +322,9 @@ public final class TerritoryManagementSession {
 		if (slot < 0 || slot >= CONTAINER_SLOTS) {
 			return;
 		}
+		if (stack != null && !stack.isEmpty()) {
+			hasReceivedServerData = true;
+		}
 		if (slot == SLOT_LOADOUTS_OR_APPLY) {
 			applyState = readApplyState(stack);
 			return;
@@ -317,7 +334,13 @@ public final class TerritoryManagementSession {
 			return;
 		}
 		if (slot == SLOT_NEXT_PAGE) {
-			hasNextPage = matchesNavItem(stack, "next page");
+			boolean next = matchesNavItem(stack, "next page");
+			hasNextPage = next;
+			if (next && currentPage >= maxPageLoaded) {
+				initialLoadFinished = false;
+				long delay = selectionMode ? SELECTION_POLL_DELAY_TICKS : NORMAL_POLL_DELAY_TICKS;
+				nextRequestTick = Math.max(nextRequestTick, currentTick + delay);
+			}
 			return;
 		}
 		handleSlot(slot, stack);
@@ -325,10 +348,15 @@ public final class TerritoryManagementSession {
 
 	/** Package-private test hook for simulating container pages without instantiating Minecraft {@link ItemStack}s. */
 	void setNavigationForTesting(boolean prev, boolean next, ApplyState apply) {
+		this.hasReceivedServerData = true;
 		this.hasPrevPage = prev;
 		this.hasNextPage = next;
 		this.applyState = apply;
-		if (!prev && !next) {
+		if (next && currentPage >= maxPageLoaded) {
+			this.initialLoadFinished = false;
+			long delay = selectionMode ? SELECTION_POLL_DELAY_TICKS : NORMAL_POLL_DELAY_TICKS;
+			this.nextRequestTick = Math.max(this.nextRequestTick, this.currentTick + delay);
+		} else if (!prev && !next && !byKey.isEmpty()) {
 			this.initialLoadFinished = true;
 		}
 	}
@@ -341,6 +369,7 @@ public final class TerritoryManagementSession {
 		if (hoverName == null) {
 			handleParsedSlot(containerSlot, true, null);
 		} else {
+			hasReceivedServerData = true;
 			int absSlot = absoluteSlot(currentPage, containerSlot);
 			handleParsedSlot(containerSlot, false, parseTerritoryItem(absSlot, hoverName, loreLines, selected, null));
 		}
@@ -350,9 +379,6 @@ public final class TerritoryManagementSession {
 		applyState = items.size() > SLOT_LOADOUTS_OR_APPLY ? readApplyState(items.get(SLOT_LOADOUTS_OR_APPLY)) : ApplyState.NONE;
 		hasPrevPage = items.size() > SLOT_PREV_PAGE && matchesNavItem(items.get(SLOT_PREV_PAGE), "previous page");
 		hasNextPage = items.size() > SLOT_NEXT_PAGE && matchesNavItem(items.get(SLOT_NEXT_PAGE), "next page");
-		if (!hasPrevPage && !hasNextPage) {
-			initialLoadFinished = true;
-		}
 	}
 
 	private ApplyState readApplyState(ItemStack stack) {
@@ -399,27 +425,22 @@ public final class TerritoryManagementSession {
 			if (removed != null) {
 				byKey.remove(removed.canonicalKey());
 			}
-			if (!hasNextPage) {
-				initialLoadFinished = true;
-			}
 		} else if (parsed != null) {
 			ManagedTerritory prevAtSlot = byAbsSlot.put(absSlot, parsed);
 			if (prevAtSlot != null && !prevAtSlot.canonicalKey().equals(parsed.canonicalKey())) {
 				byKey.remove(prevAtSlot.canonicalKey());
 			}
 			byKey.put(parsed.canonicalKey(), parsed);
-			if (requestedPage != -1 && currentPage == requestedPage && !hasNextPage) {
-				initialLoadFinished = true;
-			}
 		}
 		lastItemLoadedTick = currentTick;
 		if (loadedItemsOnPage >= ITEMS_PER_PAGE) {
+			maxPageLoaded = Math.max(maxPageLoaded, currentPage);
 			requestedPage = -1;
 			loadedItemsOnPage = 0;
 			nextRequestTick = currentTick + (selectionMode ? SELECTION_POLL_DELAY_TICKS : NORMAL_POLL_DELAY_TICKS);
 			lastItemLoadedTick = Long.MAX_VALUE;
-			if (!hasNextPage) {
-				initialLoadFinished = true;
+			if (hasReceivedServerData) {
+				initialLoadFinished = !hasNextPage;
 			}
 		}
 	}
@@ -455,8 +476,11 @@ public final class TerritoryManagementSession {
 	public void tick(long tickCount, SlotClicker clicker) {
 		this.currentTick = tickCount;
 		if (lastItemLoadedTick != Long.MAX_VALUE && tickCount >= lastItemLoadedTick + TIMEOUT_TICKS) {
-			if (!hasNextPage) {
-				initialLoadFinished = true;
+			if (hasReceivedServerData) {
+				maxPageLoaded = Math.max(maxPageLoaded, currentPage);
+				if (!hasNextPage) {
+					initialLoadFinished = true;
+				}
 			}
 			requestedPage = -1;
 			loadedItemsOnPage = 0;
@@ -472,11 +496,13 @@ public final class TerritoryManagementSession {
 		if (tryStepAction(clicker)) {
 			return;
 		}
-		if (tickCount < nextRequestTick || initialLoadFinished) {
+		if (tickCount < nextRequestTick || initialLoadFinished || !hasReceivedServerData) {
 			return;
 		}
 		if (!hasNextPage && !hasPrevPage) {
-			initialLoadFinished = true;
+			if (loadedItemsOnPage == 0) {
+				initialLoadFinished = true;
+			}
 			return;
 		}
 		if (requestedPage == -1 && hasNextPage) {
@@ -797,6 +823,145 @@ public final class TerritoryManagementSession {
 		return (conn != null ? conn : ConnectionType.CONNECTED).rgb();
 	}
 
+	/** Vivid, mode-aware border colors for a territory rectangle (1+ entries for dual/multi borders). */
+	public static List<Integer> modeBorderColors(ManagedTerritory t, InfoMode mode, ConnectionType conn, boolean selectionMode, boolean pendingToggle) {
+		if (selectionMode) {
+			if (pendingToggle) {
+				return List.of(0xFFFFE044);
+			}
+			if (t.selected()) {
+				return List.of(0xFF3CFF5A);
+			}
+		}
+		if (conn == ConnectionType.DISCONNECTED) {
+			return List.of(0xFFFF2A2A);
+		}
+		if (t.hq() || conn == ConnectionType.HEADQUARTERS) {
+			return List.of(0xFFFFAA00);
+		}
+		return switch (mode) {
+			case DEFENSE -> {
+				int tierColor = vividTierColor(t.defenceTier());
+				if (t.upgrades().getOrDefault("Tower Multi-Attacks", 0) > 0) {
+					yield List.of(tierColor, 0xFF00F0FF);
+				}
+				yield List.of(tierColor);
+			}
+			case PRODUCTION -> {
+				List<Integer> colors = new ArrayList<>();
+				for (ResourceType rt : ResourceType.values()) {
+					if (rt != ResourceType.EMERALD && t.generators().getOrDefault(rt, 0) > 0) {
+						colors.add(vividResourceColor(rt));
+					}
+				}
+				if (colors.isEmpty()) {
+					colors.add(0xFF3CFF8F);
+				}
+				yield colors;
+			}
+			case TREASURY -> {
+				String tresTier = t.treasuryBonusPct() >= 0f ? treasuryTier(t.treasuryBonusPct()) : "VERY_LOW";
+				yield List.of("VERY_HIGH".equals(tresTier) ? 0xFF00F5FF : vividTierColor(tresTier));
+			}
+			case SEEKING -> {
+				List<BonusHighlight> bonuses = bonusHighlights(t);
+				if (bonuses.isEmpty()) {
+					yield List.of(0xFF8C948E);
+				}
+				List<Integer> colors = new ArrayList<>(bonuses.size());
+				for (BonusHighlight bh : bonuses) {
+					colors.add(bh.rgb());
+				}
+				yield colors;
+			}
+		};
+	}
+
+	private static int vividTierColor(String tier) {
+		if (tier == null) {
+			return 0xFF4CFF6A;
+		}
+		return switch (tier) {
+			case "VERY_LOW" -> 0xFF4CFF6A;
+			case "LOW" -> 0xFFB8FF4D;
+			case "MEDIUM" -> 0xFFFFDD33;
+			case "HIGH" -> 0xFFFF7A29;
+			case "VERY_HIGH" -> 0xFFFF3B3B;
+			default -> 0xFFE5E7EB;
+		};
+	}
+
+	private static int vividResourceColor(ResourceType rt) {
+		return switch (rt) {
+			case EMERALD -> 0xFF3CFF8F;
+			case ORE -> 0xFFFF9EB5;
+			case WOOD -> 0xFFE89848;
+			case FISH -> 0xFF4CC9FF;
+			case CROP -> 0xFFFFDF4D;
+		};
+	}
+
+	/** Compact abbreviation matching Wynntils' map labels ("Ragni Outskirts" -> "RO", "Detlas" -> "Det"). */
+	public static String abbreviateName(String name) {
+		if (name == null || name.isBlank()) {
+			return "";
+		}
+		String[] parts = name.trim().split("\\s+");
+		if (parts.length <= 1) {
+			return name.length() <= 3 ? name : name.substring(0, 3);
+		}
+		StringBuilder sb = new StringBuilder(parts.length);
+		for (String part : parts) {
+			if (!part.isEmpty()) {
+				sb.append(part.charAt(0));
+			}
+		}
+		return sb.toString();
+	}
+
+	public ManagedTerritory hqTerritory() {
+		for (ManagedTerritory t : byKey.values()) {
+			if (t.hq()) {
+				return t;
+			}
+		}
+		return null;
+	}
+
+	public int alertTerritoryCount() {
+		int count = 0;
+		for (ManagedTerritory t : byKey.values()) {
+			if (!t.alerts().isEmpty()) {
+				count++;
+			}
+		}
+		return count;
+	}
+
+	public int disconnectedCount(Map<String, ConnectionType> conns) {
+		int count = 0;
+		for (ManagedTerritory t : byKey.values()) {
+			if (conns.get(t.canonicalKey()) == ConnectionType.DISCONNECTED) {
+				count++;
+			}
+		}
+		return count;
+	}
+
+	public static long territoryUsage(ManagedTerritory t, ResourceType type) {
+		if (t == null || type == null) {
+			return 0L;
+		}
+		long sum = 0L;
+		for (Map.Entry<String, Integer> e : t.upgrades().entrySet()) {
+			UpgradeCost cost = UpgradeCost.fromName(e.getKey());
+			if (cost != null && cost.resource() == type) {
+				sum += cost.costForLevel(e.getValue());
+			}
+		}
+		return sum;
+	}
+
 	public long overallProduction(ResourceType type) {
 		long sum = 0L;
 		for (ManagedTerritory t : byKey.values()) {
@@ -808,12 +973,7 @@ public final class TerritoryManagementSession {
 	public long overallUsage(ResourceType type) {
 		long sum = 0L;
 		for (ManagedTerritory t : byKey.values()) {
-			for (Map.Entry<String, Integer> e : t.upgrades().entrySet()) {
-				UpgradeCost cost = UpgradeCost.fromName(e.getKey());
-				if (cost != null && cost.resource() == type) {
-					sum += cost.costForLevel(e.getValue());
-				}
-			}
+			sum += territoryUsage(t, type);
 		}
 		return sum;
 	}

@@ -48,6 +48,7 @@ import tel.eden.mod.war.eco.TerritoryGuideController.GuideStep;
 public final class TerritoryManageMapScreen extends Screen {
 	private static final String WYNNTILS_SCREEN_CLASS = "com.wynntils.screens.territorymanagement.TerritoryManagementScreen";
 	private static final long SHIFT_BYPASS_WINDOW_MS = 1_500L;
+	private static final float DEFAULT_HQ_ZOOM = 0.70f;
 	private static final float DETAIL_ZOOM = 1.35f;
 
 	@FunctionalInterface
@@ -76,6 +77,7 @@ public final class TerritoryManageMapScreen extends Screen {
 	private static TierFilter defenseFilter = TierFilter.OFF;
 	private static TierFilter treasuryFilter = TierFilter.OFF;
 	private static InfoMode infoMode = InfoMode.DEFENSE;
+	private static boolean economyOpen = true;
 	private static long lastShiftClickMs = 0L;
 
 	public static void noteShiftClick() {
@@ -88,6 +90,7 @@ public final class TerritoryManageMapScreen extends Screen {
 		defenseFilter = TierFilter.OFF;
 		treasuryFilter = TierFilter.OFF;
 		infoMode = InfoMode.DEFENSE;
+		economyOpen = true;
 		lastShiftClickMs = 0L;
 	}
 
@@ -144,9 +147,11 @@ public final class TerritoryManageMapScreen extends Screen {
 
 	private float camX;
 	private float camZ;
-	private float camScale = 0.1f;
+	private float camScale = DEFAULT_HQ_ZOOM;
 	private boolean fitted = false;
-	private boolean saveCameraOnClose = false;
+	private boolean centeredOnHq = false;
+	private boolean userMovedCamera = false;
+	private boolean keepSavedCameraOnClose = false;
 
 	private boolean flying = false;
 	private float flyFromCx;
@@ -159,7 +164,6 @@ public final class TerritoryManageMapScreen extends Screen {
 	private long flyDurationNs;
 
 	private boolean showRoutes = true;
-	private boolean economyOpen = false;
 	private boolean appliedConfirmed = false;
 	private long tickCounter = 0L;
 	private String hoveredKey = null;
@@ -201,12 +205,26 @@ public final class TerritoryManageMapScreen extends Screen {
 		this.strippedTitle = stripped != null ? stripped.trim() : raw;
 		this.mod = mod;
 		this.session = new TerritoryManagementSession(this.strippedTitle);
-		if (menu != null) {
+		if (menu != null && hasAnyContainerItem(menu.getItems())) {
 			this.session.onContainerContent(menu.getItems());
 		}
 		if (TerritoryMapService.snapshot() == null) {
 			TerritoryMapService.requestRefresh(false);
 		}
+	}
+
+	private static boolean hasAnyContainerItem(List<ItemStack> items) {
+		if (items == null) {
+			return false;
+		}
+		int limit = Math.min(TerritoryManagementSession.CONTAINER_SLOTS, items.size());
+		for (int i = 0; i < limit; i++) {
+			ItemStack st = items.get(i);
+			if (st != null && !st.isEmpty()) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	public void onContainerContent(int containerId, List<ItemStack> items) {
@@ -270,9 +288,21 @@ public final class TerritoryManageMapScreen extends Screen {
 			polyByKey.clear();
 			for (MapTerritory t : latest.territories()) {
 				polyByKey.put(TerritoryManagementSession.normalizeKey(t.name()), t);
+				polyByKey.put(t.name().trim().toLowerCase(Locale.ROOT), t);
 			}
 			invalidateConnections();
 		}
+	}
+
+	private MapTerritory findPoly(ManagedTerritory mt) {
+		if (mt == null) {
+			return null;
+		}
+		MapTerritory poly = polyByKey.get(mt.canonicalKey());
+		if (poly != null) {
+			return poly;
+		}
+		return polyByKey.get(mt.name().trim().toLowerCase(Locale.ROOT));
 	}
 
 	private Map<String, ConnectionType> connections() {
@@ -287,40 +317,69 @@ public final class TerritoryManageMapScreen extends Screen {
 	}
 
 	private void tryInitialFit() {
-		if (fitted || this.width <= 0 || this.height <= 0 || polyByKey.isEmpty()) {
+		if (this.width <= 0 || this.height <= 0 || polyByKey.isEmpty()) {
 			return;
 		}
-		Minecraft mc = Minecraft.getInstance();
-		java.util.UUID account = mc.player != null ? mc.player.getUUID() : null;
-		if (hasSavedCamera && account != null && account.equals(savedCameraAccount)) {
-			setCenter(savedCenterX, savedCenterZ, TerritoryMapScreen.clamp(savedScale, TerritoryMapScreen.MIN_SCALE, TerritoryMapScreen.MAX_SCALE));
+		if (!fitted) {
+			Minecraft mc = Minecraft.getInstance();
+			java.util.UUID account = mc.player != null ? mc.player.getUUID() : null;
+			if (hasSavedCamera && account != null && account.equals(savedCameraAccount)) {
+				setCenter(savedCenterX, savedCenterZ, TerritoryMapScreen.clamp(savedScale, TerritoryMapScreen.MIN_SCALE, TerritoryMapScreen.MAX_SCALE));
+				hasSavedCamera = false;
+				fitted = true;
+				centeredOnHq = true;
+				userMovedCamera = true;
+				return;
+			}
+		}
+		if (userMovedCamera || centeredOnHq) {
+			return;
+		}
+		ManagedTerritory hq = session.hqTerritory();
+		MapTerritory hqPoly = findPoly(hq);
+		if (hqPoly != null) {
+			setCenter(hqPoly.centerX(), hqPoly.centerZ(), DEFAULT_HQ_ZOOM);
 			fitted = true;
-			saveCameraOnClose = true;
+			centeredOnHq = true;
 			return;
 		}
-		if (!session.isInitialLoadFinished() && session.territories().isEmpty()) {
+		if (session.isInitialLoadFinished()) {
+			fitGuildTerritories(false);
+			centeredOnHq = true;
 			return;
 		}
-		// Focus HQ if known once initial load completes (or fit all loaded territories).
-		fitGuildTerritories(false);
+		if (!fitted) {
+			for (ManagedTerritory mt : session.territories()) {
+				MapTerritory poly = findPoly(mt);
+				if (poly != null) {
+					setCenter(poly.centerX(), poly.centerZ(), DEFAULT_HQ_ZOOM);
+					fitted = true;
+					return;
+				}
+			}
+		}
+	}
+
+	private void centerOnHq(boolean animate) {
+		MapTerritory hqPoly = findPoly(session.hqTerritory());
+		if (hqPoly != null) {
+			flyTo(hqPoly.centerX(), hqPoly.centerZ(), DEFAULT_HQ_ZOOM, animate, 320L);
+			centeredOnHq = true;
+			fitted = true;
+		} else {
+			fitGuildTerritories(animate);
+		}
 	}
 
 	private void fitGuildTerritories(boolean animate) {
-		if (animate) {
-			saveCameraOnClose = true;
-		}
 		int minX = Integer.MAX_VALUE;
 		int minZ = Integer.MAX_VALUE;
 		int maxX = Integer.MIN_VALUE;
 		int maxZ = Integer.MIN_VALUE;
-		MapTerritory hqPoly = null;
 		for (ManagedTerritory mt : session.territories()) {
-			MapTerritory poly = polyByKey.get(mt.canonicalKey());
+			MapTerritory poly = findPoly(mt);
 			if (poly == null) {
 				continue;
-			}
-			if (mt.hq()) {
-				hqPoly = poly;
 			}
 			minX = Math.min(minX, poly.minX());
 			minZ = Math.min(minZ, poly.minZ());
@@ -332,9 +391,7 @@ public final class TerritoryManageMapScreen extends Screen {
 			return;
 		}
 		float fitScale = TerritoryMapScreen.clamp(Math.min((mapWidth() - 96f) / Math.max(1, maxX - minX), (mapHeight() - 96f) / Math.max(1, maxZ - minZ)), TerritoryMapScreen.MIN_SCALE, TerritoryMapScreen.MAX_SCALE);
-		float cx = hqPoly != null ? hqPoly.centerX() : (minX + maxX) / 2f;
-		float cz = hqPoly != null ? hqPoly.centerZ() : (minZ + maxZ) / 2f;
-		flyTo(cx, cz, fitScale, animate, 380L);
+		flyTo((minX + maxX) / 2f, (minZ + maxZ) / 2f, fitScale, animate, 380L);
 		fitted = true;
 	}
 
@@ -416,13 +473,7 @@ public final class TerritoryManageMapScreen extends Screen {
 		TerritoryMapScreen.drawTerrainLayers(g, camX, camZ, camScale, fitScale, viewLeft, viewTop, viewRight, viewBottom);
 
 		String searchFilter = searchBox != null ? searchBox.getValue().trim().toLowerCase(Locale.ROOT) : "";
-		List<RenderPair> pairs = new ArrayList<>();
-		for (ManagedTerritory mtItem : session.territories()) {
-			MapTerritory poly = polyByKey.get(mtItem.canonicalKey());
-			if (poly != null) {
-				pairs.add(new RenderPair(mtItem, poly));
-			}
-		}
+		List<RenderPair> pairs = currentPairs();
 
 		// Trade routes only between managed territories
 		if (showRoutes && !pairs.isEmpty()) {
@@ -473,7 +524,10 @@ public final class TerritoryManageMapScreen extends Screen {
 			int y2 = Math.round(sy + sh);
 
 			boolean matches = matchesFilters(terr, poly, searchFilter);
-			int borderColor = session.borderColor(terr, conns.get(terr.canonicalKey()));
+			ConnectionType conn = conns.get(terr.canonicalKey());
+			boolean pendingSel = session.isPendingToggle(terr.name());
+			List<Integer> borderColors = TerritoryManagementSession.modeBorderColors(terr, infoMode, conn, session.isSelectionMode(), pendingSel);
+			int primaryBorder = borderColors.get(0);
 			if (!matches) {
 				TerritoryMapScreen.drawRectOutline(g, x1, y1, x2, y2, 1, 0x24FFFFFF);
 				continue;
@@ -483,18 +537,23 @@ public final class TerritoryManageMapScreen extends Screen {
 			if (!bonuses.isEmpty()) {
 				drawStripedFill(g, x1, y1, x2, y2, bonuses);
 			} else {
-				g.fill(x1, y1, x2, y2, TerritoryMapData.argb(borderColor, 72));
+				g.fill(x1, y1, x2, y2, darkenArgb(primaryBorder, 0.38f, 152));
 			}
 
 			boolean isHovered = terr.canonicalKey().equals(hoveredKey);
-			int thickness = (terr.hq() || isHovered || (session.isSelectionMode() && (terr.selected() || session.isPendingToggle(terr.name())))) ? 2 : 1;
-			TerritoryMapScreen.drawRectOutline(g, x1, y1, x2, y2, thickness, isHovered ? 0xFFFFFFFF : borderColor);
+			boolean important = terr.hq() || isHovered || !terr.alerts().isEmpty() || conn == ConnectionType.DISCONNECTED || (session.isSelectionMode() && (terr.selected() || pendingSel));
+			int thickness = important ? 3 : 2;
+			if (isHovered) {
+				TerritoryMapScreen.drawRectOutline(g, x1, y1, x2, y2, thickness, 0xFFFFFFFF);
+			} else {
+				drawMultiColorBorder(g, x1, y1, x2, y2, thickness, borderColors);
+			}
 
 			if (!guideTargets.isEmpty() && matchesGuideTarget(guideTargets, terr.name())) {
 				TerritoryUpgradeGuideOverlay.renderTargetPulse(g, x1, y1, Math.max(4, x2 - x1), Math.max(4, y2 - y1));
 			}
 
-			drawTerritoryLabel(g, terr, poly, sx, sy, sw, sh, detail, borderColor);
+			drawTerritoryLabel(g, terr, poly, conn, sx, sy, sw, sh, detail, primaryBorder);
 		}
 
 		TerritoryMapScreen.drawPlayerCursor(g, camX, camZ, camScale, ml, mt, mr, mb);
@@ -531,6 +590,41 @@ public final class TerritoryManageMapScreen extends Screen {
 		}
 	}
 
+	private static int darkenArgb(int argb, float factor, int alpha) {
+		int r = Math.min(255, Math.round(((argb >> 16) & 0xFF) * factor));
+		int gg = Math.min(255, Math.round(((argb >> 8) & 0xFF) * factor));
+		int b = Math.min(255, Math.round((argb & 0xFF) * factor));
+		return ((alpha & 0xFF) << 24) | (r << 16) | (gg << 8) | b;
+	}
+
+	private static void drawMultiColorBorder(GuiGraphics g, int x1, int y1, int x2, int y2, int t, List<Integer> colors) {
+		if (x2 <= x1 || y2 <= y1 || colors.isEmpty()) {
+			return;
+		}
+		if (colors.size() == 1) {
+			TerritoryMapScreen.drawRectOutline(g, x1, y1, x2, y2, t, colors.get(0));
+			return;
+		}
+		int n = colors.size();
+		int w = x2 - x1;
+		int h = Math.max(0, (y2 - t) - (y1 + t));
+		for (int i = 0; i < n; i++) {
+			int color = colors.get(i);
+			int sx1 = x1 + (w * i) / n;
+			int sx2 = i == n - 1 ? x2 : x1 + (w * (i + 1)) / n;
+			if (sx2 > sx1) {
+				g.fill(sx1, y1, sx2, y1 + t, color);
+				g.fill(sx1, y2 - t, sx2, y2, color);
+			}
+			int sy1 = (y1 + t) + (h * i) / n;
+			int sy2 = i == n - 1 ? (y2 - t) : (y1 + t) + (h * (i + 1)) / n;
+			if (sy2 > sy1) {
+				g.fill(x1, sy1, x1 + t, sy2, color);
+				g.fill(x2 - t, sy1, x2, sy2, color);
+			}
+		}
+	}
+
 	private void drawStripedFill(GuiGraphics g, int x1, int y1, int x2, int y2, List<BonusHighlight> bonuses) {
 		int n = bonuses.size();
 		int totalW = Math.max(1, x2 - x1);
@@ -538,67 +632,15 @@ public final class TerritoryManageMapScreen extends Screen {
 			int sx1 = x1 + (totalW * i) / n;
 			int sx2 = i == n - 1 ? x2 : x1 + (totalW * (i + 1)) / n;
 			if (sx2 > sx1) {
-				g.fill(sx1, y1, sx2, y2, TerritoryMapData.argb(bonuses.get(i).rgb(), 110));
+				g.fill(sx1, y1, sx2, y2, darkenArgb(bonuses.get(i).rgb(), 0.50f, 156));
 			}
 		}
 	}
 
-	private void drawTerritoryLabel(GuiGraphics g, ManagedTerritory terr, MapTerritory poly, float sx, float sy, float sw, float sh, boolean detail, int borderColor) {
+	private void drawTerritoryLabel(GuiGraphics g, ManagedTerritory terr, MapTerritory poly, ConnectionType conn, float sx, float sy, float sw, float sh, boolean detail, int borderColor) {
 		float cx = sx + sw / 2f;
 		float cy = sy + sh / 2f;
-		if (terr.hq() && sw >= 10f && sh >= 10f) {
-			int hqY = detail && sh >= 26f ? Math.round(sy + 2) : Math.round(cy - 5);
-			g.blit(RenderPipelines.GUI_TEXTURED, TerritoryMapScreen.HQ_ICON, Math.round(cx - 5), hqY, 0f, 0f, 10, 10, 10, 10);
-		}
-		if (!detail && !terr.hq() && (!session.isSelectionMode() || (!terr.selected() && !session.isPendingToggle(terr.name())))) {
-			return;
-		}
-		String primary = null;
-		int primaryColor = borderColor;
-		switch (infoMode) {
-			case DEFENSE -> {
-				primary = shortTier(terr.defenceTier());
-				primaryColor = TerritoryMapData.defenceColorRgb(terr.defenceTier());
-			}
-			case PRODUCTION -> {
-				List<ResourceType> icons = poly.producedIcons();
-				if (!icons.isEmpty() && icons.size() * 11 <= sw - 2f && sh >= 12f) {
-					int rowW = icons.size() * 10 + (icons.size() - 1) * 2;
-					float ix = cx - rowW / 2f;
-					int iy = Math.round(cy - 5);
-					for (ResourceType rt : icons) {
-						g.blit(RenderPipelines.GUI_TEXTURED, rt.icon(), Math.round(ix), iy, 0f, 0f, 10, 10, 10, 10);
-						ix += 12;
-					}
-					return;
-				}
-				int em = terr.generators().getOrDefault(ResourceType.EMERALD, 0);
-				if (em > 0) {
-					primary = "+" + TerritoryMapData.formatCompact(em);
-					primaryColor = TerritoryMapData.argb(ResourceType.EMERALD.rgb(), 255);
-				}
-			}
-			case TREASURY -> {
-				if (terr.treasuryBonusPct() >= 0f) {
-					primary = String.format(Locale.ROOT, "%.0f%%", terr.treasuryBonusPct());
-					primaryColor = TerritoryMapData.treasuryColorRgb(TerritoryManagementSession.treasuryTier(terr.treasuryBonusPct()));
-				}
-			}
-			case SEEKING -> {
-				List<BonusHighlight> bonuses = TerritoryManagementSession.bonusHighlights(terr);
-				if (!bonuses.isEmpty()) {
-					StringBuilder sb = new StringBuilder();
-					for (BonusHighlight bh : bonuses) {
-						if (!sb.isEmpty()) {
-							sb.append(' ');
-						}
-						sb.append(bh.code()).append(terr.upgrades().getOrDefault(bh.canonicalUpgrade(), 0));
-					}
-					primary = sb.toString();
-					primaryColor = bonuses.get(0).rgb();
-				}
-			}
-		}
+		boolean hasAlert = !terr.alerts().isEmpty() || conn == ConnectionType.DISCONNECTED;
 
 		if (session.isSelectionMode() && (terr.selected() || session.isPendingToggle(terr.name()))) {
 			String mark = session.isPendingToggle(terr.name()) ? "\u2026" : "\u2714";
@@ -606,14 +648,111 @@ public final class TerritoryManageMapScreen extends Screen {
 			if (sw >= 12f && sh >= 12f) {
 				g.drawString(this.font, mark, Math.round(sx + sw - 9), Math.round(sy + 2), markColor, true);
 			}
+		} else if (hasAlert && sw >= 14f && sh >= 12f) {
+			g.drawString(this.font, "!", Math.round(sx + sw - 7), Math.round(sy + 2), 0xFFFF3B3B, true);
 		}
-		if (primary != null && !primary.isEmpty()) {
-			int w = this.font.width(primary);
-			if (w <= sw - 3f && sh >= 12f) {
-				int ty = Math.round(terr.hq() && sh >= 26f ? cy + 1 : cy - 4);
-				g.drawString(this.font, primary, Math.round(cx - w / 2f), ty, primaryColor, true);
+
+		// Always try to show compact name/abbr + icons + mode info when box size allows
+		String nameLine = null;
+		if (sw >= 18f && sh >= 14f) {
+			if (this.font.width(terr.name()) <= sw - 6f) {
+				nameLine = terr.name();
+			} else {
+				String abbr = TerritoryManagementSession.abbreviateName(terr.name());
+				if (this.font.width(abbr) <= sw - 4f) {
+					nameLine = abbr;
+				}
 			}
 		}
+
+		String modeText = modeInfoText(terr, poly);
+		int modeColor = borderColor;
+		List<ResourceType> icons = (infoMode == InfoMode.PRODUCTION || detail) ? poly.producedIcons() : List.of();
+		boolean showIcons = !icons.isEmpty() && icons.size() * 11 <= sw - 4f;
+		boolean showMode = modeText != null && !modeText.isEmpty() && this.font.width(modeText) <= sw - 4f;
+		boolean showHq = terr.hq() && sw >= 12f && sh >= 12f;
+
+		float room = sh - 4f;
+		if (showHq && room < 24f && (nameLine != null || showMode || showIcons)) {
+			// Tiny HQ box: draw HQ icon centered cleanly
+			g.blit(RenderPipelines.GUI_TEXTURED, TerritoryMapScreen.HQ_ICON, Math.round(cx - 5), Math.round(cy - 5), 0f, 0f, 10, 10, 10, 10);
+			return;
+		}
+		if (showHq) {
+			room -= 11f;
+		}
+		boolean drawName = nameLine != null && room >= 9f;
+		if (drawName) {
+			room -= 9f;
+		}
+		boolean drawMode = showMode && room >= 9f;
+		if (drawMode) {
+			room -= 9f;
+		}
+		boolean drawIcons = showIcons && room >= 11f;
+
+		float totalH = (showHq ? 11f : 0f) + (drawName ? 9f : 0f) + (drawMode ? 9f : 0f) + (drawIcons ? 11f : 0f);
+		if (totalH <= 0f) {
+			return;
+		}
+		float y = cy - totalH / 2f;
+		if (showHq) {
+			g.blit(RenderPipelines.GUI_TEXTURED, TerritoryMapScreen.HQ_ICON, Math.round(cx - 5), Math.round(y), 0f, 0f, 10, 10, 10, 10);
+			y += 11f;
+		}
+		if (drawName) {
+			int w = this.font.width(nameLine);
+			g.drawString(this.font, nameLine, Math.round(cx - w / 2f), Math.round(y), 0xFFF4F6F4, true);
+			y += 9f;
+		}
+		if (drawMode) {
+			int w = this.font.width(modeText);
+			g.drawString(this.font, modeText, Math.round(cx - w / 2f), Math.round(y), modeColor, true);
+			y += 9f;
+		}
+		if (drawIcons) {
+			int rowW = icons.size() * 10 + (icons.size() - 1) * 2;
+			float ix = cx - rowW / 2f;
+			int iy = Math.round(y + 1);
+			for (ResourceType rt : icons) {
+				g.blit(RenderPipelines.GUI_TEXTURED, rt.icon(), Math.round(ix), iy, 0f, 0f, 10, 10, 10, 10);
+				if (TerritoryMapData.productionLevel(poly, rt) == 2) {
+					g.drawString(this.font, "2", Math.round(ix + 6), iy + 4, 0xFFFFFFFF, true);
+				}
+				ix += 12;
+			}
+		}
+	}
+
+	private static String modeInfoText(ManagedTerritory terr, MapTerritory poly) {
+		return switch (infoMode) {
+			case DEFENSE -> {
+				String base = shortTier(terr.defenceTier());
+				if (terr.upgrades().getOrDefault("Tower Multi-Attacks", 0) > 0) {
+					yield base.isEmpty() ? "MA" : base + " MA";
+				}
+				yield base;
+			}
+			case PRODUCTION -> {
+				int em = terr.generators().getOrDefault(ResourceType.EMERALD, 0);
+				yield em > 0 ? "+" + TerritoryMapData.formatCompact(em) : "";
+			}
+			case TREASURY -> terr.treasuryBonusPct() >= 0f ? String.format(Locale.ROOT, "%.0f%%", terr.treasuryBonusPct()) : "";
+			case SEEKING -> {
+				List<BonusHighlight> bonuses = TerritoryManagementSession.bonusHighlights(terr);
+				if (bonuses.isEmpty()) {
+					yield "";
+				}
+				StringBuilder sb = new StringBuilder();
+				for (BonusHighlight bh : bonuses) {
+					if (!sb.isEmpty()) {
+						sb.append(' ');
+					}
+					sb.append(bh.code()).append(terr.upgrades().getOrDefault(bh.canonicalUpgrade(), 0));
+				}
+				yield sb.toString();
+			}
+		};
 	}
 
 	private boolean matchesFilters(ManagedTerritory terr, MapTerritory poly, String searchFilter) {
@@ -637,24 +776,28 @@ public final class TerritoryManageMapScreen extends Screen {
 		int y = presetsOn ? Math.max(mapTop() + TerritoryMapScreen.TOOLBAR_PAD, 32) : mapTop() + TerritoryMapScreen.TOOLBAR_PAD;
 		toolbarBottomY = y + TerritoryMapScreen.TOOLBAR_H;
 
-		String infoLabel = "Info: " + infoMode.label();
-		String defLabel = defenseFilter.buttonText("Def");
-		String tresLabel = treasuryFilter.buttonText("Tres");
+		String defLabel = defenseFilter.buttonText("D");
+		String tresLabel = treasuryFilter.buttonText("T");
 		boolean legendOn = mod == null || mod.config() == null || mod.config().territoryManagementLegend;
 		String actionLabel = session.isSelectionMode() ? applyButtonLabel() : "Loadouts";
 
-		int backW = this.font.width("Back") + 14;
-		int infoW = this.font.width(infoLabel) + 12;
+		int backW = this.font.width("Back") + 12;
+		int modeDefW = this.font.width("Def") + 10;
+		int modeProdW = this.font.width("Prod") + 10;
+		int modeTresW = this.font.width("Tres") + 10;
+		int modeSeekW = this.font.width("Seek") + 10;
+		int modesW = modeDefW + 2 + modeProdW + 2 + modeTresW + 2 + modeSeekW;
 		int defW = this.font.width(defLabel) + 12;
 		int tresW = this.font.width(tresLabel) + 12;
 		int routesW = this.font.width("Routes") + 12;
 		int legendW = this.font.width("Legend") + 12;
+		int hqW = this.font.width("HQ") + 12;
 		int fitW = this.font.width("Fit") + 12;
-		int actionW = this.font.width(actionLabel) + 14;
+		int actionW = this.font.width(actionLabel) + 12;
 
-		int fixedW = 4 + backW + 5 + 6 + infoW + 5 + defW + 5 + tresW + 5 + routesW + 5 + legendW + 5 + fitW + 5 + actionW + 4;
-		int availW = Math.max(260, mapWidth() - TerritoryMapScreen.TOOLBAR_PAD * 2);
-		int searchW = Math.max(70, Math.min(130, availW - fixedW));
+		int fixedW = 4 + backW + 4 + 5 + modesW + 5 + defW + 4 + tresW + 4 + routesW + 4 + legendW + 4 + hqW + 4 + fitW + 4 + actionW + 4;
+		int availW = Math.max(300, mapWidth() - TerritoryMapScreen.TOOLBAR_PAD * 2);
+		int searchW = Math.max(54, Math.min(115, availW - fixedW));
 		int totalW = Math.min(mapWidth() - TerritoryMapScreen.TOOLBAR_PAD * 2, fixedW + searchW);
 
 		g.fill(x, y, x + totalW, y + TerritoryMapScreen.TOOLBAR_H, TerritoryMapScreen.PANEL_BG);
@@ -672,28 +815,38 @@ public final class TerritoryManageMapScreen extends Screen {
 		searchBox.render(g, mouseX, mouseY, 0f);
 		bx += searchW + 5;
 
-		bx = addButton(g, bx, by, infoW, 18, infoLabel, true, 0xFF60AAD6, mouseX, mouseY, (btn, s, c) -> infoMode = infoMode.step(btn != GLFW.GLFW_MOUSE_BUTTON_RIGHT));
+		bx = addModePill(g, bx, by, modeDefW, "Def", InfoMode.DEFENSE, mouseX, mouseY);
+		bx = addModePill(g, bx, by, modeProdW, "Prod", InfoMode.PRODUCTION, mouseX, mouseY);
+		bx = addModePill(g, bx, by, modeTresW, "Tres", InfoMode.TREASURY, mouseX, mouseY);
+		bx = addModePill(g, bx, by, modeSeekW, "Seek", InfoMode.SEEKING, mouseX, mouseY) + 3;
 
 		int defAccent = defenseFilter.enabled() ? TerritoryMapData.defenceColorRgb(defenseFilter.level().name()) : 0xFF60AAD6;
 		if (mouseX >= bx && mouseX <= bx + defW && mouseY >= by && mouseY <= by + 18) {
 			setTooltip(bx, toolbarBottomY + 4, "Defense Filter", 0xFF60AAD6, defenseFilter.statusText(), defenseFilter.enabled() ? defAccent : 0xFFB0B8B3);
 		}
-		bx = addButton(g, bx, by, defW, 18, defLabel, defenseFilter.enabled(), defAccent, mouseX, mouseY, (btn, s, c) -> defenseFilter = defenseFilter.cycle(btn == GLFW.GLFW_MOUSE_BUTTON_LEFT, btn == GLFW.GLFW_MOUSE_BUTTON_MIDDLE, s, c));
+		bx = addButton(g, bx, by, defW, 18, defLabel, defenseFilter.enabled(), defAccent, mouseX, mouseY, (btn, s, c) -> defenseFilter = defenseFilter.cycle(btn == GLFW.GLFW_MOUSE_BUTTON_LEFT, btn == GLFW.GLFW_MOUSE_BUTTON_MIDDLE, s, c)) - 1;
 
 		int tresAccent = treasuryFilter.enabled() ? TerritoryMapData.treasuryColorRgb(treasuryFilter.level().name()) : TerritoryMapScreen.GOLD_COLOR;
 		if (mouseX >= bx && mouseX <= bx + tresW && mouseY >= by && mouseY <= by + 18) {
 			setTooltip(bx, toolbarBottomY + 4, "Treasury Filter", TerritoryMapScreen.GOLD_COLOR, treasuryFilter.statusText(), treasuryFilter.enabled() ? tresAccent : 0xFFB0B8B3);
 		}
-		bx = addButton(g, bx, by, tresW, 18, tresLabel, treasuryFilter.enabled(), tresAccent, mouseX, mouseY, (btn, s, c) -> treasuryFilter = treasuryFilter.cycle(btn == GLFW.GLFW_MOUSE_BUTTON_LEFT, btn == GLFW.GLFW_MOUSE_BUTTON_MIDDLE, s, c));
+		bx = addButton(g, bx, by, tresW, 18, tresLabel, treasuryFilter.enabled(), tresAccent, mouseX, mouseY, (btn, s, c) -> treasuryFilter = treasuryFilter.cycle(btn == GLFW.GLFW_MOUSE_BUTTON_LEFT, btn == GLFW.GLFW_MOUSE_BUTTON_MIDDLE, s, c)) - 1;
 
-		bx = addButton(g, bx, by, routesW, 18, "Routes", showRoutes, TerritoryMapScreen.BRAND_GREEN, mouseX, mouseY, (btn, s, c) -> showRoutes = !showRoutes);
+		bx = addButton(g, bx, by, routesW, 18, "Routes", showRoutes, TerritoryMapScreen.BRAND_GREEN, mouseX, mouseY, (btn, s, c) -> showRoutes = !showRoutes) - 1;
 		bx = addButton(g, bx, by, legendW, 18, "Legend", legendOn, TerritoryMapScreen.BRAND_GREEN, mouseX, mouseY, (btn, s, c) -> {
 			if (mod != null && mod.config() != null) {
 				mod.config().territoryManagementLegend = !mod.config().territoryManagementLegend;
 				mod.config().save();
 			}
-		});
-		bx = addButton(g, bx, by, fitW, 18, "Fit", false, TerritoryMapScreen.BRAND_GREEN, mouseX, mouseY, (btn, s, c) -> fitGuildTerritories(true));
+		}) - 1;
+		bx = addButton(g, bx, by, hqW, 18, "HQ", false, TerritoryManagementSession.COLOR_HQ, mouseX, mouseY, (btn, s, c) -> {
+			userMovedCamera = true;
+			centerOnHq(true);
+		}) - 1;
+		bx = addButton(g, bx, by, fitW, 18, "Fit", false, TerritoryMapScreen.BRAND_GREEN, mouseX, mouseY, (btn, s, c) -> {
+			userMovedCamera = true;
+			fitGuildTerritories(true);
+		}) - 1;
 
 		actionBtnX = bx;
 		actionBtnY = by;
@@ -710,6 +863,10 @@ public final class TerritoryManageMapScreen extends Screen {
 				g.drawString(this.font, msg, Math.min(actionBtnX, mapRight() - this.font.width(msg) - 4), toolbarBottomY + 4, 0xFF55FF55, true);
 			}
 		}
+	}
+
+	private int addModePill(GuiGraphics g, int x, int y, int w, String label, InfoMode targetMode, int mouseX, int mouseY) {
+		return addButton(g, x, y, w, 18, label, infoMode == targetMode, 0xFF60AAD6, mouseX, mouseY, (btn, s, c) -> infoMode = targetMode) - 3;
 	}
 
 	private String applyButtonLabel() {
@@ -744,6 +901,9 @@ public final class TerritoryManageMapScreen extends Screen {
 	private void renderEconomyPanel(GuiGraphics g, int mouseX, int mouseY) {
 		int x = mapLeft() + 6;
 		int bottom = mapBottom() - 6;
+		Map<String, ConnectionType> conns = connections();
+		int alerts = session.alertTerritoryCount();
+		int disconn = session.disconnectedCount(conns);
 		if (!economyOpen) {
 			long netEm = session.overallProduction(ResourceType.EMERALD) - session.overallUsage(ResourceType.EMERALD);
 			String label = "Economy (" + session.territories().size() + ") " + (netEm >= 0 ? "+" : "") + TerritoryMapData.formatCompact(netEm) + " E/h \u25B2";
@@ -762,7 +922,7 @@ public final class TerritoryManageMapScreen extends Screen {
 			return;
 		}
 
-		int w = Math.min(258, mapWidth() - 12);
+		int w = Math.min(296, mapWidth() - 12);
 		int headerH = 18;
 		int rowH = 14;
 		int h = headerH + 6 + ResourceType.values().length * rowH + 14;
@@ -774,8 +934,12 @@ public final class TerritoryManageMapScreen extends Screen {
 
 		g.fill(x, y, x + w, bottom, 0xF00B100D);
 		TerritoryMapScreen.drawRectOutline(g, x, y, x + w, bottom, 1, TerritoryMapScreen.PANEL_BORDER);
-		String title = "Guild Economy (" + session.territories().size() + " terr)";
+		String title = "Guild Economy (" + session.territories().size() + ")";
 		g.drawString(this.font, title, x + 7, y + 5, 0xFFE8ECE9, false);
+		if (alerts > 0 || disconn > 0) {
+			String warn = (alerts > 0 ? alerts + "!" : "") + (alerts > 0 && disconn > 0 ? " " : "") + (disconn > 0 ? disconn + " no-route" : "");
+			g.drawString(this.font, warn, x + 12 + this.font.width(title), y + 5, 0xFFFF5A5A, false);
+		}
 		String collapse = "\u25BC";
 		boolean hHover = mouseX >= x && mouseX <= x + w && mouseY >= y && mouseY <= y + headerH;
 		g.drawString(this.font, collapse, x + w - 13, y + 5, hHover ? 0xFFFFFFFF : 0xFFB0B8B3, false);
@@ -784,17 +948,18 @@ public final class TerritoryManageMapScreen extends Screen {
 
 		int ry = y + headerH + 4;
 		g.drawString(this.font, "STORAGE", x + 7, ry, 0xFF707A74, false);
-		g.drawString(this.font, "PROD / USE", x + w - 7 - this.font.width("PROD / USE"), ry, 0xFF707A74, false);
+		g.drawString(this.font, "OUT / COST [NET]", x + w - 7 - this.font.width("OUT / COST [NET]"), ry, 0xFF707A74, false);
 		ry += 11;
 		for (ResourceType rt : ResourceType.values()) {
 			long prod = session.overallProduction(rt);
 			long use = session.overallUsage(rt);
+			long net = prod - use;
 			long[] st = session.overallStorage(rt);
 			int resColor = TerritoryMapData.argb(rt.rgb(), 255);
 			g.blit(RenderPipelines.GUI_TEXTURED, rt.icon(), x + 7, ry - 1, 0f, 0f, 10, 10, 10, 10);
 
-			int barX = x + 20;
-			int barW = 46;
+			int barX = x + 19;
+			int barW = 36;
 			g.fill(barX, ry + 2, barX + barW, ry + 6, 0xFF232B26);
 			float ratio = st[1] > 0 ? TerritoryMapScreen.clamp((float) st[0] / (float) st[1], 0f, 1f) : 0f;
 			int fillW = st[0] > 0 ? Math.max(2, Math.round(barW * ratio)) : 0;
@@ -802,11 +967,19 @@ public final class TerritoryManageMapScreen extends Screen {
 				g.fill(barX, ry + 2, barX + fillW, ry + 6, resColor);
 			}
 			String storeText = TerritoryMapData.formatCompact(st[0]) + "/" + TerritoryMapData.formatCompact(st[1]);
-			g.drawString(this.font, storeText, barX + barW + 5, ry, 0xFFD0D8D3, false);
+			g.drawString(this.font, storeText, barX + barW + 4, ry, 0xFFD0D8D3, false);
 
-			String rateText = "+" + TerritoryMapData.formatCompact(prod) + " / -" + TerritoryMapData.formatCompact(use);
-			int rateColor = prod >= use ? TerritoryMapScreen.BRAND_GREEN : TerritoryMapScreen.ATTACK_RED;
-			g.drawString(this.font, rateText, x + w - 7 - this.font.width(rateText), ry, rateColor, false);
+			String netStr = " [" + (net >= 0 ? "+" : "") + TerritoryMapData.formatCompact(net) + "]";
+			String pctStr = prod > 0 ? String.format(Locale.ROOT, " (%d%%)", Math.round((100.0 * use) / prod)) : (use > 0 ? " (--)" : "");
+			String useStr = "-" + TerritoryMapData.formatCompact(use) + pctStr;
+			String prodStr = "+" + TerritoryMapData.formatCompact(prod) + " ";
+			int netW = this.font.width(netStr);
+			int useW = this.font.width(useStr);
+			int prodW = this.font.width(prodStr);
+			int rx = x + w - 7;
+			g.drawString(this.font, netStr, rx - netW, ry, net >= 0 ? TerritoryMapScreen.BRAND_GREEN : TerritoryMapScreen.ATTACK_RED, false);
+			g.drawString(this.font, useStr, rx - netW - useW, ry, 0xFFAEB6B1, false);
+			g.drawString(this.font, prodStr, rx - netW - useW - prodW, ry, resColor, false);
 			ry += rowH;
 		}
 	}
@@ -823,6 +996,16 @@ public final class TerritoryManageMapScreen extends Screen {
 		}
 
 		List<Object[]> entries = new ArrayList<>();
+		if (session.isSelectionMode()) {
+			int selCount = session.liveSelectedNames().size();
+			int pendCount = session.pendingSelectionKeys().size();
+			if (selCount > 0) {
+				entries.add(new Object[]{0xFF3CFF5A, "Selected", selCount});
+			}
+			if (pendCount > 0) {
+				entries.add(new Object[]{0xFFFFE044, "Pending", pendCount});
+			}
+		}
 		for (ConnectionType ct : ConnectionType.values()) {
 			if (connCounts[ct.ordinal()] > 0) {
 				entries.add(new Object[]{ct.rgb(), ct.label(), connCounts[ct.ordinal()]});
@@ -866,16 +1049,29 @@ public final class TerritoryManageMapScreen extends Screen {
 	private void renderHoverTooltip(GuiGraphics g, int mouseX, int mouseY, ManagedTerritory terr, MapTerritory poly, ConnectionType conn) {
 		List<ResourceType> resList = new ArrayList<>();
 		for (ResourceType rt : ResourceType.values()) {
-			if (terr.storage().containsKey(rt) || terr.generators().containsKey(rt)) {
+			long use = TerritoryManagementSession.territoryUsage(terr, rt);
+			if (terr.storage().containsKey(rt) || terr.generators().containsKey(rt) || use > 0L) {
 				resList.add(rt);
 			}
 		}
-		List<Map.Entry<String, Integer>> upEntries = new ArrayList<>(terr.upgrades().entrySet());
-		int maxUpgrades = Math.min(8, upEntries.size());
-		int alertRows = Math.min(3, terr.alerts().size());
+		int dmg = terr.loadout().damage();
+		int atk = terr.loadout().attack();
+		int hp = terr.loadout().health();
+		int def = terr.loadout().defence();
+		boolean hasTowerStats = dmg > 0 || atk > 0 || hp > 0 || def > 0;
+		List<Map.Entry<String, Integer>> bonusEntries = new ArrayList<>();
+		for (Map.Entry<String, Integer> e : terr.upgrades().entrySet()) {
+			String k = e.getKey();
+			if (!k.equals("Damage") && !k.equals("Attack") && !k.equals("Health") && !k.equals("Defence")) {
+				bonusEntries.add(e);
+			}
+		}
+		int upRows = (hasTowerStats ? 1 : 0) + bonusEntries.size();
+		int alertRows = terr.alerts().size();
+		boolean hasHeld = poly.acquiredMs() > 0L;
 
-		int cardW = 214;
-		int cardH = 56 + (resList.isEmpty() ? 0 : 14 + resList.size() * 12) + (maxUpgrades > 0 ? 14 + maxUpgrades * 11 : 0) + (alertRows > 0 ? 14 + alertRows * 11 : 0) + 14;
+		int cardW = 244;
+		int cardH = 58 + (hasHeld ? 11 : 0) + (resList.isEmpty() ? 0 : 14 + resList.size() * 12) + (upRows > 0 ? 14 + upRows * 11 : 0) + (alertRows > 0 ? 14 + alertRows * 11 : 0) + 14;
 		int left = mouseX + 14;
 		int top = mouseY + 14;
 		if (left + cardW > this.width - 8) {
@@ -886,7 +1082,7 @@ public final class TerritoryManageMapScreen extends Screen {
 		}
 		left = Math.max(8, left);
 
-		g.fill(left, top, left + cardW, top + cardH, 0xF00B100D);
+		g.fill(left, top, left + cardW, top + cardH, 0xF20B100D);
 		TerritoryMapScreen.drawRectOutline(g, left, top, left + cardW, top + cardH, 1, TerritoryMapScreen.PANEL_BORDER);
 
 		String title = this.font.plainSubstrByWidth(terr.name(), cardW - (terr.hq() ? 26 : 14));
@@ -896,8 +1092,19 @@ public final class TerritoryManageMapScreen extends Screen {
 		}
 		ConnectionType ct = conn != null ? conn : ConnectionType.CONNECTED;
 		g.drawString(this.font, ct.label(), left + 7, top + 17, ct.rgb(), false);
+		String routeText = poly.links().size() + " routes";
+		g.drawString(this.font, routeText, left + cardW - 7 - this.font.width(routeText), top + 17, 0xFF8C948E, false);
 
 		int ry = top + 30;
+		if (hasHeld) {
+			long now = System.currentTimeMillis();
+			long cdMs = TerritoryMapData.cooldownLeftMs(poly.acquiredMs(), now);
+			String heldStr = "Held " + TerritoryMapData.formatHeld(now - poly.acquiredMs());
+			String cdStr = cdMs > 0L ? TerritoryMapData.formatCountdown(cdMs) : "Ready";
+			g.drawString(this.font, heldStr, left + 7, ry, 0xFF8C948E, false);
+			g.drawString(this.font, cdStr, left + cardW - 7 - this.font.width(cdStr), ry, cdMs > 0L ? 0xFFE9C15E : 0xFF46C67E, false);
+			ry += 11;
+		}
 		g.drawString(this.font, "Defence", left + 7, ry, 0xFF8C948E, false);
 		String defVal = TerritoryMapData.formatTier(terr.defenceTier());
 		g.drawString(this.font, defVal, left + cardW - 7 - this.font.width(defVal), ry, TerritoryMapData.defenceColorRgb(terr.defenceTier()), false);
@@ -919,12 +1126,15 @@ public final class TerritoryManageMapScreen extends Screen {
 			for (ResourceType rt : resList) {
 				int[] st = terr.storage().getOrDefault(rt, new int[]{0, 0});
 				int gen = terr.generators().getOrDefault(rt, 0);
+				long use = TerritoryManagementSession.territoryUsage(terr, rt);
 				int resColor = TerritoryMapData.argb(rt.rgb(), 255);
 				g.blit(RenderPipelines.GUI_TEXTURED, rt.icon(), left + 7, ry - 1, 0f, 0f, 10, 10, 10, 10);
 				int rightEdge = left + 7 + innerW;
-				int storageRight = rightEdge - 42;
-				int barX = left + 21;
-				int barW = Math.max(22, storageRight - 58 - barX);
+				String gStr = use > 0L ? "+" + TerritoryMapData.formatCompact(gen) + " / -" + TerritoryMapData.formatCompact(use) : (gen > 0 ? "+" + TerritoryMapData.formatCompact(gen) : "\u2014");
+				int gW = this.font.width(gStr);
+				int storageRight = rightEdge - Math.max(40, gW + 6);
+				int barX = left + 20;
+				int barW = Math.max(18, storageRight - 56 - barX);
 				g.fill(barX, ry + 2, barX + barW, ry + 6, 0xFF232B26);
 				float ratio = st[1] > 0 ? TerritoryMapScreen.clamp((float) st[0] / (float) st[1], 0f, 1f) : 0f;
 				int fillW = st[0] > 0 ? Math.max(2, Math.round(barW * ratio)) : 0;
@@ -935,19 +1145,23 @@ public final class TerritoryManageMapScreen extends Screen {
 				String mStr = "/" + TerritoryMapData.formatCompact(st[1]);
 				g.drawString(this.font, sStr, storageRight - this.font.width(mStr) - this.font.width(sStr), ry, 0xFFE8ECE9, false);
 				g.drawString(this.font, mStr, storageRight - this.font.width(mStr), ry, 0xFF707A74, false);
-				String gStr = gen > 0 ? "+" + TerritoryMapData.formatCompact(gen) : "\u2014";
-				g.drawString(this.font, gStr, rightEdge - this.font.width(gStr), ry, gen > 0 ? resColor : 0xFF555E59, false);
+				int rateColor = use > 0L && use > gen ? TerritoryMapScreen.ATTACK_RED : (gen > 0 ? resColor : 0xFF555E59);
+				g.drawString(this.font, gStr, rightEdge - gW, ry, rateColor, false);
 				ry += 12;
 			}
 		}
 
-		if (maxUpgrades > 0) {
+		if (upRows > 0) {
 			g.fill(left + 7, ry, left + cardW - 7, ry + 1, TerritoryMapScreen.PANEL_BORDER);
 			ry += 4;
 			g.drawString(this.font, "UPGRADES", left + 7, ry, 0xFF707A74, false);
 			ry += 10;
-			for (int i = 0; i < maxUpgrades; i++) {
-				Map.Entry<String, Integer> e = upEntries.get(i);
+			if (hasTowerStats) {
+				String towerStr = "Dmg " + dmg + "  Atk " + atk + "  HP " + hp + "  Def " + def;
+				g.drawString(this.font, towerStr, left + 7, ry, 0xFFE9C15E, false);
+				ry += 11;
+			}
+			for (Map.Entry<String, Integer> e : bonusEntries) {
 				g.drawString(this.font, this.font.plainSubstrByWidth(e.getKey(), cardW - 44), left + 7, ry, 0xFFD0D8D3, false);
 				String lv = "Lv." + e.getValue();
 				g.drawString(this.font, lv, left + cardW - 7 - this.font.width(lv), ry, 0xFFE9C15E, false);
@@ -960,8 +1174,8 @@ public final class TerritoryManageMapScreen extends Screen {
 			ry += 4;
 			g.drawString(this.font, "ALERTS", left + 7, ry, 0xFFFF5A5A, false);
 			ry += 10;
-			for (int i = 0; i < alertRows; i++) {
-				g.drawString(this.font, this.font.plainSubstrByWidth("! " + terr.alerts().get(i), cardW - 14), left + 7, ry, 0xFFFF8A8A, false);
+			for (String alert : terr.alerts()) {
+				g.drawString(this.font, this.font.plainSubstrByWidth("! " + alert, cardW - 14), left + 7, ry, 0xFFFF8A8A, false);
 				ry += 11;
 			}
 		}
@@ -999,7 +1213,8 @@ public final class TerritoryManageMapScreen extends Screen {
 		if (session.isSelectionMode()) {
 			TerritoryGuideController.clearPendingBatch();
 		}
-		saveCameraNow();
+		hasSavedCamera = false;
+		keepSavedCameraOnClose = false;
 		clickSlot(TerritoryManagementSession.SLOT_BACK);
 	}
 
@@ -1012,6 +1227,7 @@ public final class TerritoryManageMapScreen extends Screen {
 			clickSlot(TerritoryManagementSession.SLOT_LOADOUTS_OR_APPLY);
 			return;
 		}
+		keepSavedCameraOnClose = true;
 		saveCameraNow();
 		clickSlot(TerritoryManagementSession.SLOT_LOADOUTS_OR_APPLY);
 	}
@@ -1062,7 +1278,7 @@ public final class TerritoryManageMapScreen extends Screen {
 	private List<RenderPair> currentPairs() {
 		List<RenderPair> list = new ArrayList<>();
 		for (ManagedTerritory mt : session.territories()) {
-			MapTerritory poly = polyByKey.get(mt.canonicalKey());
+			MapTerritory poly = findPoly(mt);
 			if (poly != null) {
 				list.add(new RenderPair(mt, poly));
 			}
@@ -1129,7 +1345,7 @@ public final class TerritoryManageMapScreen extends Screen {
 				dragMoved = true;
 			}
 			if (dragMoved) {
-				saveCameraOnClose = true;
+				userMovedCamera = true;
 				float cx = camX + viewCenterX() / camScale - (float) (mx - lastDragX) / camScale;
 				float cz = camZ + viewCenterY() / camScale - (float) (my - lastDragY) / camScale;
 				setCenter(cx, cz, camScale);
@@ -1149,8 +1365,9 @@ public final class TerritoryManageMapScreen extends Screen {
 				RenderPair hit = findPairAtScreen(event.x(), event.y(), currentPairs());
 				if (hit != null) {
 					TerritoryMapScreen.playClickSound();
-					saveCameraNow();
 					if (!session.isSelectionMode()) {
+						keepSavedCameraOnClose = true;
+						saveCameraNow();
 						TerritoryGuideController.setLastSelectedTerritory(hit.managed().name());
 					}
 					session.requestTerritoryClick(hit.managed().name(), this::clickSlot);
@@ -1167,7 +1384,7 @@ public final class TerritoryManageMapScreen extends Screen {
 			return false;
 		}
 		flying = false;
-		saveCameraOnClose = true;
+		userMovedCamera = true;
 		float nextScale = TerritoryMapScreen.clamp(camScale * (float) Math.exp(dy * 0.16), TerritoryMapScreen.MIN_SCALE, TerritoryMapScreen.MAX_SCALE);
 		float wx = camX + (float) mouseX / camScale;
 		float wz = camZ + (float) mouseY / camScale;
@@ -1238,13 +1455,14 @@ public final class TerritoryManageMapScreen extends Screen {
 		}
 		matches.sort(Comparator.comparingInt(p -> p.managed().name().length()));
 		if (!matches.isEmpty()) {
+			userMovedCamera = true;
 			MapTerritory poly = matches.get(0).poly();
 			flyToRect(poly.minX(), poly.minZ(), poly.maxX(), poly.maxZ(), 2.4f, true);
 		}
 	}
 
 	private void zoomBy(float factor) {
-		saveCameraOnClose = true;
+		userMovedCamera = true;
 		float cx = camX + viewCenterX() / camScale;
 		float cz = camZ + viewCenterY() / camScale;
 		flyTo(cx, cz, TerritoryMapScreen.clamp(camScale * factor, TerritoryMapScreen.MIN_SCALE, TerritoryMapScreen.MAX_SCALE), true, 220L);
@@ -1311,11 +1529,12 @@ public final class TerritoryManageMapScreen extends Screen {
 			savedCameraAccount = mc.player.getUUID();
 		}
 		hasSavedCamera = true;
-		saveCameraOnClose = true;
 	}
 
 	@Override
 	public void onClose() {
+		hasSavedCamera = false;
+		keepSavedCameraOnClose = false;
 		Minecraft mc = this.minecraft != null ? this.minecraft : Minecraft.getInstance();
 		if (mc.player != null && menu != null && mc.player.containerMenu == menu) {
 			mc.player.closeContainer();
@@ -1329,7 +1548,7 @@ public final class TerritoryManageMapScreen extends Screen {
 		super.removed();
 		TerritoryMapScreen.syncMovementKeyHolds();
 		TerritoryMenuPanel.closeDropdown();
-		if (saveCameraOnClose) {
+		if (keepSavedCameraOnClose) {
 			saveCameraNow();
 		}
 		if (session.isSelectionMode() && !appliedConfirmed) {

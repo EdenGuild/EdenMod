@@ -3,9 +3,11 @@ package tel.eden.mod.map;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -13,6 +15,7 @@ import org.junit.jupiter.api.Test;
 import tel.eden.mod.map.TerritoryManagementSession.ApplyState;
 import tel.eden.mod.map.TerritoryManagementSession.BonusHighlight;
 import tel.eden.mod.map.TerritoryManagementSession.ConnectionType;
+import tel.eden.mod.map.TerritoryManagementSession.InfoMode;
 import tel.eden.mod.map.TerritoryManagementSession.ManagedTerritory;
 import tel.eden.mod.map.TerritoryManagementSession.UpgradeCost;
 import tel.eden.mod.map.TerritoryMapData.ResourceType;
@@ -186,5 +189,77 @@ class TerritoryManagementSessionTest {
 		select.tick(25L, selClicks::add);
 		assertEquals(List.of(3, TerritoryManagementSession.SLOT_PREV_PAGE), selClicks);
 		assertEquals(0, select.currentPage());
+	}
+
+	@Test
+	void testEmptyInitialContentAndLateNextPageAdvancesToPage2() {
+		TerritoryManagementSession session = new TerritoryManagementSession("Eden: Territories");
+		// Empty initial snapshot before server sends items must NOT finish initial load.
+		session.onContainerContent(Collections.nCopies(TerritoryManagementSession.CONTAINER_SLOTS, null));
+		assertFalse(session.isInitialLoadFinished());
+
+		List<Integer> clicks = new ArrayList<>();
+		session.tick(0L, clicks::add);
+		assertTrue(clicks.isEmpty());
+		assertFalse(session.isInitialLoadFinished());
+
+		// Server streams page 0 items (trailing empty slots must not finish load prematurely either)
+		for (int slot = 0; slot < TerritoryManagementSession.CONTAINER_SLOTS; slot++) {
+			if (!TerritoryManagementSession.isTerritoryGridSlot(slot)) {
+				continue;
+			}
+			session.ingestSlotForTesting(slot, slot < 20 ? "Terr-" + slot : null, List.of(), false);
+		}
+		// Late Next Page indicator arrives at slot 27 (after grid items)
+		session.setNavigationForTesting(false, true, ApplyState.NONE);
+		assertFalse(session.isInitialLoadFinished());
+
+		for (long t = 1L; t <= TerritoryManagementSession.NORMAL_POLL_DELAY_TICKS + 1L; t++) {
+			session.tick(t, clicks::add);
+		}
+		assertEquals(List.of(TerritoryManagementSession.SLOT_NEXT_PAGE), clicks);
+		assertEquals(1, session.currentPage());
+
+		// Page 1 arrives with HQ and no Next Page -> initial load finishes cleanly
+		session.setNavigationForTesting(true, false, ApplyState.NONE);
+		for (int slot = 0; slot < TerritoryManagementSession.CONTAINER_SLOTS; slot++) {
+			if (TerritoryManagementSession.isTerritoryGridSlot(slot)) {
+				session.ingestSlotForTesting(slot, slot == 2 ? "Cinfras (HQ)" : null, List.of(), false);
+			}
+		}
+		assertTrue(session.isInitialLoadFinished());
+		assertNotNull(session.hqTerritory());
+		assertEquals("Cinfras", session.hqTerritory().name());
+	}
+
+	@Test
+	void testAbbreviateUsageHqAndModeBorders() {
+		assertEquals("RO", TerritoryManagementSession.abbreviateName("Ragni Outskirts"));
+		assertEquals("Det", TerritoryManagementSession.abbreviateName("Detlas"));
+		assertEquals("", TerritoryManagementSession.abbreviateName("  "));
+
+		List<String> lore = List.of("\u24b7 +3600 Ore per Hour", "\u24b8 +1800 Wood per Hour", "- Damage [Lv. 5]", "- Tower Multi-Attacks [Lv. 1]", "- Emerald Seeking [Lv. 2]", "Territory Defences: High");
+		ManagedTerritory regular = TerritoryManagementSession.parseTerritoryItem(5, "Almuj City", lore, true, null);
+		assertEquals(2400L, TerritoryManagementSession.territoryUsage(regular, ResourceType.ORE));
+		assertEquals(4800L, TerritoryManagementSession.territoryUsage(regular, ResourceType.FISH));
+		assertEquals(800L, TerritoryManagementSession.territoryUsage(regular, ResourceType.WOOD));
+
+		// Defense mode with Multi-Attacks gets dual border [High orange, Multi-Attack cyan]
+		List<Integer> defBorders = TerritoryManagementSession.modeBorderColors(regular, InfoMode.DEFENSE, ConnectionType.CONNECTED, false, false);
+		assertEquals(List.of(0xFFFF7A29, 0xFF00F0FF), defBorders);
+
+		// Production mode gets dual border [Ore, Wood]
+		List<Integer> prodBorders = TerritoryManagementSession.modeBorderColors(regular, InfoMode.PRODUCTION, ConnectionType.CONNECTED, false, false);
+		assertEquals(List.of(0xFFFF9EB5, 0xFFE89848), prodBorders);
+
+		// Selection mode selected overrides to neon green; pending overrides to bright gold
+		assertEquals(List.of(0xFF3CFF5A), TerritoryManagementSession.modeBorderColors(regular, InfoMode.DEFENSE, ConnectionType.CONNECTED, true, false));
+		assertEquals(List.of(0xFFFFE044), TerritoryManagementSession.modeBorderColors(regular, InfoMode.DEFENSE, ConnectionType.CONNECTED, true, true));
+
+		// Disconnected overrides non-selected non-HQ border to vivid red
+		assertEquals(List.of(0xFFFF2A2A), TerritoryManagementSession.modeBorderColors(regular, InfoMode.TREASURY, ConnectionType.DISCONNECTED, false, false));
+
+		TerritoryManagementSession empty = new TerritoryManagementSession("Eden: Territories");
+		assertNull(empty.hqTerritory());
 	}
 }
