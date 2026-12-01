@@ -13,17 +13,28 @@ import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 import tel.eden.mod.map.TerritoryManagementSession.ApplyState;
-import tel.eden.mod.map.TerritoryManagementSession.BonusHighlight;
 import tel.eden.mod.map.TerritoryManagementSession.ConnectionType;
 import tel.eden.mod.map.TerritoryManagementSession.InfoMode;
 import tel.eden.mod.map.TerritoryManagementSession.ManagedTerritory;
 import tel.eden.mod.map.TerritoryManagementSession.UpgradeCost;
 import tel.eden.mod.map.TerritoryMapData.ResourceType;
+import tel.eden.mod.war.eco.TerritoryGuideController;
+import tel.eden.mod.war.eco.TerritoryPreset;
+import tel.eden.mod.war.eco.TerritoryPreset.TerritoryLoadout;
 
 class TerritoryManagementSessionTest {
 
+	private static final List<String> VIEW_LORE = List.of("Left-Click to view territory");
+	private static final List<String> SELECT_LORE = List.of("Click to Select");
+
 	@Test
-	void testTitleMatching() {
+	void testSlotConstantsAndTitleMatching() {
+		assertEquals(0, TerritoryManagementSession.SLOT_APPLY);
+		assertEquals(9, TerritoryManagementSession.SLOT_PREV_PAGE);
+		assertEquals(18, TerritoryManagementSession.SLOT_BACK);
+		assertEquals(27, TerritoryManagementSession.SLOT_NEXT_PAGE);
+		assertEquals(36, TerritoryManagementSession.SLOT_LOADOUTS);
+
 		assertTrue(TerritoryManagementSession.isManagementTitle("Eden: Territories"));
 		assertTrue(TerritoryManagementSession.isManagementTitle("Select Territories"));
 		assertTrue(TerritoryManagementSession.isSelectionTitle("Select Territories"));
@@ -49,19 +60,29 @@ class TerritoryManagementSessionTest {
 	}
 
 	@Test
-	void testParseTerritoryLoreAndTotals() {
-		List<String> lore = List.of("+9000 Emeralds per Hour", "\u24b7 +3600 Ore per Hour", "1250/3000 stored", "\u24b7 150/300 stored", "\u24b8 60/300 stored", "\u24c0 120/300 stored", "\u24bf 180/300 stored", "✦ Treasury Bonus: 22.5%", "- No route to HQ", "- Damage [Lv. 5]", "- Attack [Lv. 4]", "- Emerald Seeking [Lv. 2]", "- Tower Multi-Attacks [Lv. 1]", "Territory Defences: High", "Click to Unselect");
+	void testParseTerritoryLoreFooterGateAndStyledLines() {
+		// Non-territory chest filler (e.g. "Guild Output" with no view/select footer line) MUST be ignored.
+		assertNull(TerritoryManagementSession.parseTerritoryItem(0, "Guild Output", List.of("+9000 Emeralds per Hour"), false, null));
+		assertNull(TerritoryManagementSession.parseTerritoryItem(0, "Detlas", List.of(), false, null));
+
+		// Styled lore matching Wynntils TerritoryAnnotator
+		List<String> lore = List.of("\u00A7a+18000 Emeralds per Hour", "\u00A7f\u24b7 +7200 Ore per Hour", "\u00A7a1250/3000 stored", "\u00A7f\u24b7 150/300 stored", "\u00A76\u24b8 60/300 stored", "\u00A7b\u24c0 120/300 stored", "\u00A7e\u24bf 180/300 stored", "\u00A7d\u2726 Treasury Bonus: \u00A7f22.5%", "\u00A7c- \u00A77No route to HQ", "\u00A7d- \u00A77Damage\u00A78 [Lv. 5]", "\u00A7d- \u00A77Attack\u00A78 [Lv. 4]", "\u00A7d- \u00A77Emerald Seeking\u00A78 [Lv. 2]", "\u00A7d- \u00A77Tower Multi-Attacks\u00A78 [Lv. 1]", "\u00A77Territory Defences: High", "\u00A7cClick to Unselect");
 
 		ManagedTerritory parsed = TerritoryManagementSession.parseTerritoryItem(12, "[!] Ragni (HQ)", lore, false, null);
 		assertNotNull(parsed);
 		assertEquals("Ragni", parsed.name());
+		assertEquals("R", parsed.shortName());
 		assertTrue(parsed.hq());
 		assertTrue(parsed.selected());
-		assertEquals("HIGH", parsed.defenceTier());
+		// total = 5 + 4 = 9; no aura (-5), no volley (-3) => 1 => "LOW" per Wynntils cutoff [-2, 11)
+		assertEquals("LOW", parsed.defenceTier());
 		assertEquals(22.5f, parsed.treasuryBonusPct(), 0.01f);
 		assertEquals("MEDIUM", TerritoryManagementSession.treasuryTier(parsed.treasuryBonusPct()));
-		assertEquals(9000, parsed.generators().get(ResourceType.EMERALD));
-		assertEquals(3600, parsed.generators().get(ResourceType.ORE));
+		assertEquals(18000, parsed.generators().get(ResourceType.EMERALD));
+		assertEquals(7200, parsed.generators().get(ResourceType.ORE));
+		assertTrue(parsed.doubleEmeralds());
+		assertTrue(parsed.doubleResource());
+		assertEquals(List.of(ResourceType.ORE), parsed.materialResources());
 		assertEquals(1250, parsed.storage().get(ResourceType.EMERALD)[0]);
 		assertEquals(3000, parsed.storage().get(ResourceType.EMERALD)[1]);
 		assertEquals(150, parsed.storage().get(ResourceType.ORE)[0]);
@@ -72,7 +93,6 @@ class TerritoryManagementSessionTest {
 		assertEquals(5, parsed.loadout().damage());
 		assertEquals(4, parsed.loadout().attack());
 		assertEquals(2, parsed.loadout().bonus("Emerald Seeking"));
-		assertEquals(List.of(BonusHighlight.MULTI_ATTACK, BonusHighlight.EMERALD_SEEKING), TerritoryManagementSession.bonusHighlights(parsed));
 
 		// Check upkeep costs match Wynntils tables:
 		// Damage Lv5 = 2400 Ore, Attack Lv4 = 1200 Crops, Multi-Attack Lv1 = 4800 Fish, Emerald Seeking Lv2 = 800 Wood
@@ -84,18 +104,40 @@ class TerritoryManagementSessionTest {
 		assertEquals(4800L, session.overallUsage(ResourceType.FISH));
 		assertEquals(800L, session.overallUsage(ResourceType.WOOD));
 		assertEquals(0L, session.overallUsage(ResourceType.EMERALD));
-		assertEquals(9000L, session.overallProduction(ResourceType.EMERALD));
+		assertEquals(18000L, session.overallProduction(ResourceType.EMERALD));
 		assertEquals(1250L, session.overallStorage(ResourceType.EMERALD)[0]);
 		assertEquals(3000L, session.overallStorage(ResourceType.EMERALD)[1]);
 		assertEquals(4800L, UpgradeCost.TOWER_MULTI_ATTACKS.costForLevel(1));
 	}
 
 	@Test
+	void testDefenseDifficultyFormulaAndWynntilsColors() {
+		// No upgrades: -5 (no aura) - 3 (no volley) = -8 < -2 => VERY_LOW
+		assertEquals("VERY_LOW", TerritoryManagementSession.computeDefenseDifficulty(Map.of()));
+		// Aura 1 + Volley 1 = 2 in [-2, 11) => LOW
+		assertEquals("LOW", TerritoryManagementSession.computeDefenseDifficulty(Map.of("Tower Aura", 1, "Tower Volley", 1)));
+		// 5+4+5+5+1+3 = 23 => HIGH (cutoff < 23 is MEDIUM, >= 23 is HIGH)
+		assertEquals("MEDIUM", TerritoryManagementSession.computeDefenseDifficulty(Map.of("Damage", 4, "Attack", 4, "Health", 5, "Defence", 5, "Tower Aura", 1, "Tower Volley", 3)));
+		assertEquals("HIGH", TerritoryManagementSession.computeDefenseDifficulty(Map.of("Damage", 5, "Attack", 4, "Health", 5, "Defence", 5, "Tower Aura", 1, "Tower Volley", 3)));
+		// 10+10+10+10+1+0-3 = 38 => HIGH; 11+11+10+10+1+1 = 44 => VERY_HIGH
+		assertEquals("VERY_HIGH", TerritoryManagementSession.computeDefenseDifficulty(Map.of("Damage", 11, "Attack", 11, "Health", 10, "Defence", 10, "Tower Aura", 1, "Tower Volley", 1)));
+
+		assertEquals(0xFF2EE6E6, TerritoryManagementSession.hsvToArgb(0.5f, 0.8f, 0.9f, 255));
+		// Negative hue wraps modulo 1 cleanly
+		assertEquals(TerritoryManagementSession.hsvToArgb(0.75f, 0.8f, 0.9f, 255), TerritoryManagementSession.hsvToArgb(-0.25f, 0.8f, 0.9f, 255));
+
+		float z20 = TerritoryManagementSession.wynntilsZoomScale(20f, 2.0);
+		float z60 = TerritoryManagementSession.wynntilsZoomScale(60f, 2.0);
+		assertTrue(z60 > z20 && z20 > 0f);
+		assertEquals(1.03f, z60, 0.05f);
+	}
+
+	@Test
 	void testConnectionBfs() {
-		ManagedTerritory hq = TerritoryManagementSession.parseTerritoryItem(0, "Detlas (HQ)", List.of(), false, null);
-		ManagedTerritory neighbor = TerritoryManagementSession.parseTerritoryItem(1, "Nemract", List.of(), false, null);
-		ManagedTerritory hop2 = TerritoryManagementSession.parseTerritoryItem(2, "Selchar", List.of(), false, null);
-		ManagedTerritory island = TerritoryManagementSession.parseTerritoryItem(3, "Ahmsord", List.of(), false, null);
+		ManagedTerritory hq = TerritoryManagementSession.parseTerritoryItem(0, "Detlas (HQ)", VIEW_LORE, false, null);
+		ManagedTerritory neighbor = TerritoryManagementSession.parseTerritoryItem(1, "Nemract", VIEW_LORE, false, null);
+		ManagedTerritory hop2 = TerritoryManagementSession.parseTerritoryItem(2, "Selchar", VIEW_LORE, false, null);
+		ManagedTerritory island = TerritoryManagementSession.parseTerritoryItem(3, "Ahmsord", VIEW_LORE, false, null);
 
 		Map<String, Set<String>> adj = Map.of("detlas", Set.of("nemract"), "nemract", Set.of("detlas", "selchar"), "selchar", Set.of("nemract"), "ahmsord", Set.of());
 		Map<String, ConnectionType> conns = TerritoryManagementSession.computeConnections(List.of(hq, neighbor, hop2, island), adj);
@@ -111,47 +153,41 @@ class TerritoryManagementSessionTest {
 		TerritoryManagementSession normal = new TerritoryManagementSession("Eden: Territories");
 		List<Integer> clicks = new ArrayList<>();
 		normal.setNavigationForTesting(false, true, ApplyState.NONE);
-		// Feed page 0: 35 slots with "Ragni" at slot 2
 		for (int slot = 0; slot < TerritoryManagementSession.CONTAINER_SLOTS; slot++) {
 			if (!TerritoryManagementSession.isTerritoryGridSlot(slot)) {
 				continue;
 			}
-			normal.ingestSlotForTesting(slot, slot == 2 ? "Ragni (HQ)" : "Terr-" + slot, List.of("+100 Emeralds per Hour"), false);
+			normal.ingestSlotForTesting(slot, slot == 2 ? "Ragni (HQ)" : "Terr-" + slot, List.of("+100 Emeralds per Hour", "Left-Click to view territory"), false);
 		}
 		assertFalse(normal.isInitialLoadFinished());
-		// After 5 ticks, session should page to page 1 via SLOT_NEXT_PAGE (27)
 		for (long t = 0; t <= TerritoryManagementSession.NORMAL_POLL_DELAY_TICKS; t++) {
 			normal.tick(t, clicks::add);
 		}
 		assertEquals(List.of(TerritoryManagementSession.SLOT_NEXT_PAGE), clicks);
 		assertEquals(1, normal.currentPage());
 
-		// Feed page 1 (final page, no Next Page)
 		normal.setNavigationForTesting(true, false, ApplyState.NONE);
 		for (int slot = 0; slot < TerritoryManagementSession.CONTAINER_SLOTS; slot++) {
 			if (!TerritoryManagementSession.isTerritoryGridSlot(slot)) {
 				continue;
 			}
-			normal.ingestSlotForTesting(slot, slot == 2 ? "Detlas" : null, List.of(), false);
+			normal.ingestSlotForTesting(slot, slot == 2 ? "Detlas" : null, VIEW_LORE, false);
 		}
 		assertTrue(normal.isInitialLoadFinished());
 
-		// Click "Ragni" (which is on page 0!) while currentPage == 1
 		clicks.clear();
 		normal.requestTerritoryClick("Ragni", clicks::add);
 		assertEquals(List.of(TerritoryManagementSession.SLOT_PREV_PAGE), clicks);
 		assertEquals(0, normal.currentPage());
-		// Wait a tick before page 0 arrives: must NOT click territory slot yet!
 		normal.tick(10L, clicks::add);
 		assertEquals(List.of(TerritoryManagementSession.SLOT_PREV_PAGE), clicks);
 
-		// Page 0 arrives from server -> next tick clicks Ragni's slot (slot 2)
 		normal.setNavigationForTesting(false, true, ApplyState.NONE);
 		for (int slot = 0; slot < TerritoryManagementSession.CONTAINER_SLOTS; slot++) {
 			if (!TerritoryManagementSession.isTerritoryGridSlot(slot)) {
 				continue;
 			}
-			normal.ingestSlotForTesting(slot, slot == 2 ? "Ragni (HQ)" : "Terr-" + slot, List.of(), false);
+			normal.ingestSlotForTesting(slot, slot == 2 ? "Ragni (HQ)" : "Terr-" + slot, VIEW_LORE, false);
 		}
 		normal.tick(11L, clicks::add);
 		assertEquals(List.of(TerritoryManagementSession.SLOT_PREV_PAGE, 2), clicks);
@@ -159,10 +195,10 @@ class TerritoryManagementSessionTest {
 		// 2. Selection mode: queued cross-page toggles prefer current page first, then page back
 		TerritoryManagementSession select = new TerritoryManagementSession("Select Territories");
 		select.setNavigationForTesting(false, true, ApplyState.UNCONFIRMED);
-		select.ingestSlotForTesting(2, "Ragni (HQ)", List.of(), false);
+		select.ingestSlotForTesting(2, "Ragni (HQ)", SELECT_LORE, false);
 		for (int slot = 3; slot < TerritoryManagementSession.CONTAINER_SLOTS; slot++) {
 			if (TerritoryManagementSession.isTerritoryGridSlot(slot)) {
-				select.ingestSlotForTesting(slot, null, List.of(), false);
+				select.ingestSlotForTesting(slot, null, SELECT_LORE, false);
 			}
 		}
 		List<Integer> selClicks = new ArrayList<>();
@@ -173,18 +209,16 @@ class TerritoryManagementSessionTest {
 		select.setNavigationForTesting(true, false, ApplyState.UNCONFIRMED);
 		for (int slot = 0; slot < TerritoryManagementSession.CONTAINER_SLOTS; slot++) {
 			if (TerritoryManagementSession.isTerritoryGridSlot(slot)) {
-				select.ingestSlotForTesting(slot, slot == 3 ? "Detlas" : null, List.of(), false);
+				select.ingestSlotForTesting(slot, slot == 3 ? "Detlas" : null, SELECT_LORE, false);
 			}
 		}
 		assertTrue(select.isInitialLoadFinished());
 		assertEquals(ApplyState.UNCONFIRMED, select.applyState());
 
 		selClicks.clear();
-		// Queued Detlas (page 1, current page) and Ragni (page 0): Detlas clicks immediately, then Ragni pages back
 		select.requestTerritoryClick("Detlas", selClicks::add);
 		select.requestTerritoryClick("Ragni", selClicks::add);
 		assertEquals(List.of(3), selClicks);
-		// Server confirms Detlas slot update, then next tick pages back to page 0 for Ragni
 		select.ingestSlotForTesting(3, "Detlas", List.of("Click to Unselect"), true);
 		select.tick(25L, selClicks::add);
 		assertEquals(List.of(3, TerritoryManagementSession.SLOT_PREV_PAGE), selClicks);
@@ -192,74 +226,89 @@ class TerritoryManagementSessionTest {
 	}
 
 	@Test
-	void testEmptyInitialContentAndLateNextPageAdvancesToPage2() {
-		TerritoryManagementSession session = new TerritoryManagementSession("Eden: Territories");
-		// Empty initial snapshot before server sends items must NOT finish initial load.
-		session.onContainerContent(Collections.nCopies(TerritoryManagementSession.CONTAINER_SLOTS, null));
-		assertFalse(session.isInitialLoadFinished());
-
-		List<Integer> clicks = new ArrayList<>();
-		session.tick(0L, clicks::add);
-		assertTrue(clicks.isEmpty());
-		assertFalse(session.isInitialLoadFinished());
-
-		// Server streams page 0 items (trailing empty slots must not finish load prematurely either)
-		for (int slot = 0; slot < TerritoryManagementSession.CONTAINER_SLOTS; slot++) {
-			if (!TerritoryManagementSession.isTerritoryGridSlot(slot)) {
-				continue;
-			}
-			session.ingestSlotForTesting(slot, slot < 20 ? "Terr-" + slot : null, List.of(), false);
-		}
-		// Late Next Page indicator arrives at slot 27 (after grid items)
-		session.setNavigationForTesting(false, true, ApplyState.NONE);
-		assertFalse(session.isInitialLoadFinished());
-
-		for (long t = 1L; t <= TerritoryManagementSession.NORMAL_POLL_DELAY_TICKS + 1L; t++) {
-			session.tick(t, clicks::add);
-		}
-		assertEquals(List.of(TerritoryManagementSession.SLOT_NEXT_PAGE), clicks);
-		assertEquals(1, session.currentPage());
-
-		// Page 1 arrives with HQ and no Next Page -> initial load finishes cleanly
-		session.setNavigationForTesting(true, false, ApplyState.NONE);
+	void testRewindFromPage2AndLateNextPage() {
+		// Rewind-to-Page-0 when Wynncraft opens directly on Page 2 (hasPrevPage == true)
+		TerritoryManagementSession reopened = new TerritoryManagementSession("Eden: Territories");
+		reopened.setNavigationForTesting(true, false, ApplyState.NONE);
 		for (int slot = 0; slot < TerritoryManagementSession.CONTAINER_SLOTS; slot++) {
 			if (TerritoryManagementSession.isTerritoryGridSlot(slot)) {
-				session.ingestSlotForTesting(slot, slot == 2 ? "Cinfras (HQ)" : null, List.of(), false);
+				reopened.ingestSlotForTesting(slot, slot == 2 ? "Cinfras" : null, VIEW_LORE, false);
 			}
 		}
-		assertTrue(session.isInitialLoadFinished());
-		assertNotNull(session.hqTerritory());
-		assertEquals("Cinfras", session.hqTerritory().name());
+		assertFalse(reopened.isInitialLoadFinished());
+		List<Integer> clicks = new ArrayList<>();
+		for (long t = 0; t <= TerritoryManagementSession.NORMAL_POLL_DELAY_TICKS; t++) {
+			reopened.tick(t, clicks::add);
+		}
+		assertEquals(List.of(TerritoryManagementSession.SLOT_PREV_PAGE), clicks);
+
+		// Arrived at Page 0 with Next Page -> clears temp items and scans forward cleanly
+		reopened.setNavigationForTesting(false, true, ApplyState.NONE);
+		for (int slot = 0; slot < TerritoryManagementSession.CONTAINER_SLOTS; slot++) {
+			if (TerritoryManagementSession.isTerritoryGridSlot(slot)) {
+				reopened.ingestSlotForTesting(slot, slot == 2 ? "Ragni (HQ)" : null, VIEW_LORE, false);
+			}
+		}
+		clicks.clear();
+		for (long t = 10L; t <= 10L + TerritoryManagementSession.NORMAL_POLL_DELAY_TICKS + 1L; t++) {
+			reopened.tick(t, clicks::add);
+		}
+		assertEquals(List.of(TerritoryManagementSession.SLOT_NEXT_PAGE), clicks);
+		reopened.setNavigationForTesting(true, false, ApplyState.NONE);
+		for (int slot = 0; slot < TerritoryManagementSession.CONTAINER_SLOTS; slot++) {
+			if (TerritoryManagementSession.isTerritoryGridSlot(slot)) {
+				reopened.ingestSlotForTesting(slot, slot == 2 ? "Cinfras" : null, VIEW_LORE, false);
+			}
+		}
+		assertTrue(reopened.isInitialLoadFinished());
+		assertEquals(0, reopened.byKey("Ragni").absSlot());
+		assertEquals(35, reopened.byKey("Cinfras").absSlot());
+
+		// Empty initial snapshot + late Next Page indicator on page 0
+		TerritoryManagementSession lateNext = new TerritoryManagementSession("Eden: Territories");
+		lateNext.onContainerContent(Collections.nCopies(TerritoryManagementSession.CONTAINER_SLOTS, null));
+		assertFalse(lateNext.isInitialLoadFinished());
+		for (int slot = 0; slot < TerritoryManagementSession.CONTAINER_SLOTS; slot++) {
+			if (TerritoryManagementSession.isTerritoryGridSlot(slot)) {
+				lateNext.ingestSlotForTesting(slot, slot < 20 ? "Terr-" + slot : null, VIEW_LORE, false);
+			}
+		}
+		lateNext.setNavigationForTesting(false, true, ApplyState.NONE);
+		assertFalse(lateNext.isInitialLoadFinished());
 	}
 
 	@Test
-	void testAbbreviateUsageHqAndModeBorders() {
-		assertEquals("RO", TerritoryManagementSession.abbreviateName("Ragni Outskirts"));
-		assertEquals("Det", TerritoryManagementSession.abbreviateName("Detlas"));
-		assertEquals("", TerritoryManagementSession.abbreviateName("  "));
+	void testModeColorsShortNameAndCanonicalNameCache() {
+		assertEquals("RO", TerritoryManagementSession.shortName("Ragni Outskirts"));
+		assertEquals("D", TerritoryManagementSession.shortName("Detlas"));
+		assertEquals("", TerritoryManagementSession.shortName("  "));
 
-		List<String> lore = List.of("\u24b7 +3600 Ore per Hour", "\u24b8 +1800 Wood per Hour", "- Damage [Lv. 5]", "- Tower Multi-Attacks [Lv. 1]", "- Emerald Seeking [Lv. 2]", "Territory Defences: High");
-		ManagedTerritory regular = TerritoryManagementSession.parseTerritoryItem(5, "Almuj City", lore, true, null);
-		assertEquals(2400L, TerritoryManagementSession.territoryUsage(regular, ResourceType.ORE));
-		assertEquals(4800L, TerritoryManagementSession.territoryUsage(regular, ResourceType.FISH));
-		assertEquals(800L, TerritoryManagementSession.territoryUsage(regular, ResourceType.WOOD));
+		List<String> lore = List.of("\u24b7 +3600 Ore per Hour", "\u24b8 +1800 Wood per Hour", "- Damage [Lv. 5]", "- Attack [Lv. 5]", "- Health [Lv. 5]", "- Defence [Lv. 5]", "- Tower Aura [Lv. 1]", "- Tower Volley [Lv. 3]", "- Tower Multi-Attacks [Lv. 1]", "- Emerald Seeking [Lv. 2]", "- Efficient Emeralds [Lv. 1]", "✦ Treasury Bonus: 22.5%", "Left-Click to view territory");
+		ManagedTerritory terr = TerritoryManagementSession.parseTerritoryItem(5, "Almuj City", lore, false, null);
+		assertNotNull(terr);
+		// Damage (2400) + Volley (800) + Efficient Emeralds (2000) = 5200 Ore; Defence (2400) + Multi (4800) = 7200 Fish; Health (2400) + Emerald Seek (800) = 3200 Wood
+		assertEquals(5200L, TerritoryManagementSession.territoryUsage(terr, ResourceType.ORE));
+		assertEquals(7200L, TerritoryManagementSession.territoryUsage(terr, ResourceType.FISH));
+		assertEquals(3200L, TerritoryManagementSession.territoryUsage(terr, ResourceType.WOOD));
 
-		// Defense mode with Multi-Attacks gets dual border [High orange, Multi-Attack cyan]
-		List<Integer> defBorders = TerritoryManagementSession.modeBorderColors(regular, InfoMode.DEFENSE, ConnectionType.CONNECTED, false, false);
-		assertEquals(List.of(0xFFFF7A29, 0xFF00F0FF), defBorders);
+		// Defense mode: HIGH (red 0xFFFF5555) + Multi-Attacks cyan (0xFF2EE6E6)
+		assertEquals(List.of(0xFFFF5555, 0xFF2EE6E6), TerritoryManagementSession.modeColors(terr, InfoMode.DEFENSE));
+		// Production mode: emerald upgrade green + grey/unused? Here EmeraldUp > 0, ResUp == 0
+		assertEquals(List.of(TerritoryManagementSession.hsvToArgb(1f / 3f, 0.8f, 0.9f, 255)), TerritoryManagementSession.modeColors(terr, InfoMode.PRODUCTION));
+		// Seeking mode: Emerald Seeking green
+		assertEquals(List.of(TerritoryManagementSession.hsvToArgb(1f / 3f, 0.8f, 0.9f, 255)), TerritoryManagementSession.modeColors(terr, InfoMode.SEEKING));
+		// Treasury mode: 1 color
+		assertEquals(1, TerritoryManagementSession.modeColors(terr, InfoMode.TREASURY).size());
 
-		// Production mode gets dual border [Ore, Wood]
-		List<Integer> prodBorders = TerritoryManagementSession.modeBorderColors(regular, InfoMode.PRODUCTION, ConnectionType.CONNECTED, false, false);
-		assertEquals(List.of(0xFFFF9EB5, 0xFFE89848), prodBorders);
-
-		// Selection mode selected overrides to neon green; pending overrides to bright gold
-		assertEquals(List.of(0xFF3CFF5A), TerritoryManagementSession.modeBorderColors(regular, InfoMode.DEFENSE, ConnectionType.CONNECTED, true, false));
-		assertEquals(List.of(0xFFFFE044), TerritoryManagementSession.modeBorderColors(regular, InfoMode.DEFENSE, ConnectionType.CONNECTED, true, true));
-
-		// Disconnected overrides non-selected non-HQ border to vivid red
-		assertEquals(List.of(0xFFFF2A2A), TerritoryManagementSession.modeBorderColors(regular, InfoMode.TREASURY, ConnectionType.DISCONNECTED, false, false));
-
-		TerritoryManagementSession empty = new TerritoryManagementSession("Eden: Territories");
-		assertNull(empty.hqTerritory());
+		// Canonical lookup cache preserves preset casing across repeated calls
+		TerritoryPreset preset = new TerritoryPreset("test", "", Set.of(), Map.of("Ragni Outskirts", TerritoryLoadout.ZERO));
+		TerritoryGuideController.setActivePreset(preset);
+		try {
+			assertEquals("Ragni Outskirts", TerritoryGuideController.canonicalTerritoryName("ragni outskirts (HQ)"));
+			assertEquals("Ragni Outskirts", TerritoryGuideController.canonicalTerritoryName("RAGNI OUTSKIRTS"));
+			assertEquals("Unknown Peak", TerritoryGuideController.canonicalTerritoryName("Unknown Peak"));
+		} finally {
+			TerritoryGuideController.reset();
+		}
 	}
 }

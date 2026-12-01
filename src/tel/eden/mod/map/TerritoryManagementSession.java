@@ -12,13 +12,18 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.FormattedText;
+import net.minecraft.network.chat.Style;
+import net.minecraft.network.chat.TextColor;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.ItemLore;
 import tel.eden.mod.map.TerritoryMapData.MapTerritory;
 import tel.eden.mod.map.TerritoryMapData.ResourceType;
@@ -28,16 +33,17 @@ import tel.eden.mod.war.eco.TerritoryGuideController;
 import tel.eden.mod.war.eco.TerritoryPreset.TerritoryLoadout;
 
 /**
- * Pure container protocol state, lore parser, upgrade-cost table, and highlight
- * logic for {@link TerritoryManageMapScreen} (matches Wynntils' server protocol).
+ * Container protocol state, Wynntils-matching item/lore parser, upgrade-cost table,
+ * and color/connection calculations for {@link TerritoryManageMapScreen}.
  */
 public final class TerritoryManagementSession {
 	public static final int CONTAINER_SLOTS = 45;
 	public static final int ITEMS_PER_PAGE = 35;
-	public static final int SLOT_LOADOUTS_OR_APPLY = 0;
+	public static final int SLOT_APPLY = 0;
 	public static final int SLOT_PREV_PAGE = 9;
+	public static final int SLOT_BACK = 18;
 	public static final int SLOT_NEXT_PAGE = 27;
-	public static final int SLOT_BACK = 36;
+	public static final int SLOT_LOADOUTS = 36;
 
 	public static final int APPLY_DISABLED_DAMAGE = 17;
 	public static final int APPLY_UNCONFIRMED_DAMAGE = 19;
@@ -48,25 +54,44 @@ public final class TerritoryManagementSession {
 	public static final long TIMEOUT_TICKS = 20L;
 
 	// Wynntils palette
-	public static final int COLOR_HQ = 0xFFFF9800;
-	public static final int COLOR_DIRECT_HQ = 0xFFFFEB3B;
-	public static final int COLOR_DISCONNECTED = 0xFFFF5252;
+	public static final int COLOR_HQ = 0xFFFFAA00;
+	public static final int COLOR_DIRECT_HQ = 0xFFFFFF55;
+	public static final int COLOR_DISCONNECTED = 0xFFFF5555;
 	public static final int COLOR_CONNECTED = 0xFF46C67E;
 	public static final int COLOR_SELECTED = 0xFF55FF55;
-	public static final int COLOR_PENDING = 0xFFFFD54F;
+	public static final int COLOR_PENDING = 0xFFFFFF55;
+	public static final int COLOR_GRAY = 0xFFAAAAAA;
+
+	public static final Set<String> DEFENSE_UPGRADES = Set.of("Damage", "Attack", "Health", "Defence", "Stronger Minions", "Tower Multi-Attacks", "Tower Aura", "Tower Volley");
+
+	private static final float[] RATE_MODIFIERS = {1f, 4f / 3f, 2f, 4f};
+	private static final float[] RESOURCE_MODIFIERS = {1.0f, 1.5f, 2.0f, 2.5f, 3.0f, 3.5f, 4.0f};
+	private static final float[] EMERALD_MODIFIERS = {1.0f, 1.35f, 2.0f, 4.0f};
+
+	private static final Map<Integer, Character> COLOR_TO_CODE = new HashMap<>();
+	static {
+		for (ChatFormatting cf : ChatFormatting.values()) {
+			if (cf.isColor() && cf.getColor() != null) {
+				COLOR_TO_CODE.put(cf.getColor(), cf.getChar());
+			}
+		}
+	}
 
 	private static final Pattern MANAGE_TITLE_PATTERN = Pattern.compile("^.+: Territories$");
 	private static final String SELECT_TITLE = "Select Territories";
 	private static final Pattern NAME_PREFIX_ALERT_PATTERN = Pattern.compile("^\\[!\\]\\s*");
+	private static final Pattern LAST_LINE_PATTERN = Pattern.compile("^(Left-Click to view territory|Click to Select|Click to Unselect)$");
 	private static final Pattern GENERATOR_PATTERN = Pattern.compile("^\\s*(?:[\\u24b7\\u24b8\\u24bf\\u24c0✦]\\s+)?\\+([0-9]+)\\s+(Emeralds|Ore|Wood|Fish|Crops)\\s+per\\s+Hour\\s*$", Pattern.CASE_INSENSITIVE);
 	private static final Pattern STORAGE_PATTERN = Pattern.compile("^\\s*(?:([\\u24b7\\u24b8\\u24bf\\u24c0])\\s+)?([0-9]+)\\s*/\\s*([0-9]+)\\s+stored\\s*$", Pattern.CASE_INSENSITIVE);
 	private static final Pattern TREASURY_PATTERN = Pattern.compile("^\\s*(?:✦\\s+)?Treasury\\s+Bonus:\\s*([\\d.]+)%\\s*$", Pattern.CASE_INSENSITIVE);
+	private static final Pattern STYLED_UPGRADE_PATTERN = Pattern.compile("^§d(?:§[0-9a-flmnor])*\\s*-\\s*(?:§[0-9a-flmnor])*\\s*(.+?)\\s*(?:§[0-9a-flmnor])*\\[Lv\\.\\s*(\\d+)\\]\\s*$", Pattern.CASE_INSENSITIVE);
 	private static final Pattern UPGRADE_LINE_PATTERN = Pattern.compile("^\\s*-\\s*(.+?)\\s*\\[Lv\\.\\s*(\\d+)\\]\\s*$", Pattern.CASE_INSENSITIVE);
+	private static final Pattern STYLED_ALERT_PATTERN = Pattern.compile("^§c(?:§[0-9a-flmnor])*\\s*-\\s*(?:§[0-9a-flmnor])*\\s*(.+?)\\s*$");
 	private static final Pattern ALERT_LINE_PATTERN = Pattern.compile("^\\s*-\\s+(.+?)\\s*$");
 	private static final Pattern DEFENCE_LINE_PATTERN = Pattern.compile("^\\s*Territory\\s+Defences?:\\s*(Very\\s+Low|Low|Medium|High|Very\\s+High)\\s*$", Pattern.CASE_INSENSITIVE);
 
 	public enum InfoMode {
-		DEFENSE("Defense"), PRODUCTION("Production"), TREASURY("Treasury"), SEEKING("Seeking");
+		DEFENSE("Defense Level"), PRODUCTION("Production Upgrades"), TREASURY("Treasury Bonus"), SEEKING("Seekings");
 
 		private final String label;
 
@@ -77,16 +102,10 @@ public final class TerritoryManagementSession {
 		public String label() {
 			return label;
 		}
-
-		public InfoMode step(boolean forward) {
-			InfoMode[] vals = values();
-			int idx = (ordinal() + (forward ? 1 : vals.length - 1)) % vals.length;
-			return vals[idx];
-		}
 	}
 
 	public enum ConnectionType {
-		HEADQUARTERS("Headquarters", COLOR_HQ), DIRECT_HQ("HQ Link", COLOR_DIRECT_HQ), CONNECTED("Connected", COLOR_CONNECTED), DISCONNECTED("No Route", COLOR_DISCONNECTED);
+		HEADQUARTERS("HQ Territory", COLOR_HQ), DIRECT_HQ("HQ Connection", COLOR_DIRECT_HQ), CONNECTED("Connected", COLOR_CONNECTED), DISCONNECTED("Unconnected", COLOR_DISCONNECTED);
 
 		private final String label;
 		private final int rgb;
@@ -107,38 +126,6 @@ public final class TerritoryManagementSession {
 
 	public enum ApplyState {
 		NONE, DISABLED, UNCONFIRMED, CONFIRMED
-	}
-
-	public enum BonusHighlight {
-		MULTI_ATTACK("Tower Multi-Attacks", "Multi-Attack", "MA", 0xFF55FFFF), EMERALD_SEEKING("Emerald Seeking", "Emerald Seek", "ES", 0xFF55FF55), TOME_SEEKING("Tome Seeking", "Tome Seek", "TS", 0xFF5555FF), MOB_EXPERIENCE("Mob Experience", "Mob XP", "MX", 0xFFFFFF55), MOB_DAMAGE("Mob Damage", "Mob Dmg", "MD", 0xFFFF5555), GATHERING_EXPERIENCE("Gathering Experience", "Gather XP", "GX", 0xFFFF55FF);
-
-		private final String canonicalUpgrade;
-		private final String shortName;
-		private final String code;
-		private final int rgb;
-
-		BonusHighlight(String canonicalUpgrade, String shortName, String code, int rgb) {
-			this.canonicalUpgrade = canonicalUpgrade;
-			this.shortName = shortName;
-			this.code = code;
-			this.rgb = rgb;
-		}
-
-		public String canonicalUpgrade() {
-			return canonicalUpgrade;
-		}
-
-		public String shortName() {
-			return shortName;
-		}
-
-		public String code() {
-			return code;
-		}
-
-		public int rgb() {
-			return rgb;
-		}
 	}
 
 	/** Exact hourly upkeep costs across all 21 Wynncraft territory upgrades. */
@@ -186,7 +173,7 @@ public final class TerritoryManagementSession {
 		}
 	}
 
-	public record ManagedTerritory(int absSlot, String name, String canonicalKey, boolean hq, boolean selected, String defenceTier, float treasuryBonusPct, Map<ResourceType, Integer> generators, Map<ResourceType, int[]> storage, Map<String, Integer> upgrades, List<String> alerts, List<String> rawLore, TerritoryLoadout loadout, ItemStack stack) {
+	public record ManagedTerritory(int absSlot, String name, String shortName, String canonicalKey, boolean hq, boolean selected, String defenceTier, float treasuryBonusPct, boolean doubleEmeralds, boolean doubleResource, List<ResourceType> materialResources, List<Integer> defenseColors, List<Integer> productionColors, List<Integer> seekingColors, List<Integer> treasuryColors, Map<ResourceType, Integer> generators, Map<ResourceType, int[]> storage, Map<String, Integer> upgrades, List<String> alerts, List<String> rawLore, TerritoryLoadout loadout, ItemStack stack) {
 	}
 
 	@FunctionalInterface
@@ -202,6 +189,8 @@ public final class TerritoryManagementSession {
 	private boolean hasPrevPage = false;
 	private boolean hasNextPage = false;
 	private boolean hasReceivedServerData = false;
+	private boolean hasReachedPageZero = false;
+	private boolean rewindingToPageZero = false;
 	private int maxPageLoaded = -1;
 	private ApplyState applyState = ApplyState.NONE;
 	private int currentPage = 0;
@@ -214,6 +203,13 @@ public final class TerritoryManagementSession {
 	private int inFlightClickAbsSlot = -1;
 	private long lastClickTick = Long.MAX_VALUE;
 	private long currentTick = 0L;
+
+	private int dataVersion = 0;
+	private int cachedTotalsVersion = -1;
+	private final long[] cachedProd = new long[ResourceType.values().length];
+	private final long[] cachedUse = new long[ResourceType.values().length];
+	private final long[] cachedStoreCur = new long[ResourceType.values().length];
+	private final long[] cachedStoreMax = new long[ResourceType.values().length];
 
 	public TerritoryManagementSession(String rawTitle) {
 		this.selectionMode = isSelectionTitle(rawTitle);
@@ -274,6 +270,10 @@ public final class TerritoryManagementSession {
 		return hasNextPage;
 	}
 
+	public int dataVersion() {
+		return dataVersion;
+	}
+
 	public Collection<ManagedTerritory> territories() {
 		return Collections.unmodifiableCollection(byKey.values());
 	}
@@ -315,6 +315,7 @@ public final class TerritoryManagementSession {
 		for (int i = 0; i < limit; i++) {
 			handleSlot(i, items.get(i));
 		}
+		dataVersion++;
 	}
 
 	/** Apply a single container slot update. */
@@ -325,22 +326,19 @@ public final class TerritoryManagementSession {
 		if (stack != null && !stack.isEmpty()) {
 			hasReceivedServerData = true;
 		}
-		if (slot == SLOT_LOADOUTS_OR_APPLY) {
+		if (slot == SLOT_APPLY) {
 			applyState = readApplyState(stack);
+			dataVersion++;
 			return;
 		}
 		if (slot == SLOT_PREV_PAGE) {
-			hasPrevPage = matchesNavItem(stack, "previous page");
+			onPrevPageFlagUpdated(matchesNavItem(stack, "previous page"));
+			dataVersion++;
 			return;
 		}
 		if (slot == SLOT_NEXT_PAGE) {
-			boolean next = matchesNavItem(stack, "next page");
-			hasNextPage = next;
-			if (next && currentPage >= maxPageLoaded) {
-				initialLoadFinished = false;
-				long delay = selectionMode ? SELECTION_POLL_DELAY_TICKS : NORMAL_POLL_DELAY_TICKS;
-				nextRequestTick = Math.max(nextRequestTick, currentTick + delay);
-			}
+			onNextPageFlagUpdated(matchesNavItem(stack, "next page"));
+			dataVersion++;
 			return;
 		}
 		handleSlot(slot, stack);
@@ -349,16 +347,13 @@ public final class TerritoryManagementSession {
 	/** Package-private test hook for simulating container pages without instantiating Minecraft {@link ItemStack}s. */
 	void setNavigationForTesting(boolean prev, boolean next, ApplyState apply) {
 		this.hasReceivedServerData = true;
-		this.hasPrevPage = prev;
-		this.hasNextPage = next;
 		this.applyState = apply;
-		if (next && currentPage >= maxPageLoaded) {
-			this.initialLoadFinished = false;
-			long delay = selectionMode ? SELECTION_POLL_DELAY_TICKS : NORMAL_POLL_DELAY_TICKS;
-			this.nextRequestTick = Math.max(this.nextRequestTick, this.currentTick + delay);
-		} else if (!prev && !next && !byKey.isEmpty()) {
+		onPrevPageFlagUpdated(prev);
+		onNextPageFlagUpdated(next);
+		if (!prev && !next && !byKey.isEmpty() && loadedItemsOnPage == 0) {
 			this.initialLoadFinished = true;
 		}
+		this.dataVersion++;
 	}
 
 	/** Package-private test hook for feeding parsed territory slots directly in unit tests. */
@@ -376,9 +371,32 @@ public final class TerritoryManagementSession {
 	}
 
 	private void updateNavigationState(List<ItemStack> items) {
-		applyState = items.size() > SLOT_LOADOUTS_OR_APPLY ? readApplyState(items.get(SLOT_LOADOUTS_OR_APPLY)) : ApplyState.NONE;
-		hasPrevPage = items.size() > SLOT_PREV_PAGE && matchesNavItem(items.get(SLOT_PREV_PAGE), "previous page");
-		hasNextPage = items.size() > SLOT_NEXT_PAGE && matchesNavItem(items.get(SLOT_NEXT_PAGE), "next page");
+		applyState = items.size() > SLOT_APPLY ? readApplyState(items.get(SLOT_APPLY)) : ApplyState.NONE;
+		onPrevPageFlagUpdated(items.size() > SLOT_PREV_PAGE && matchesNavItem(items.get(SLOT_PREV_PAGE), "previous page"));
+		onNextPageFlagUpdated(items.size() > SLOT_NEXT_PAGE && matchesNavItem(items.get(SLOT_NEXT_PAGE), "next page"));
+	}
+
+	private void onPrevPageFlagUpdated(boolean prev) {
+		this.hasPrevPage = prev;
+		if (!prev && currentPage == 0) {
+			hasReachedPageZero = true;
+			rewindingToPageZero = false;
+		} else if (prev && !hasReachedPageZero && currentPage == 0) {
+			// Server opened the menu on Page 2+ (e.g. after Back); rewind to Page 0 first.
+			rewindingToPageZero = true;
+			initialLoadFinished = false;
+			long delay = selectionMode ? SELECTION_POLL_DELAY_TICKS : NORMAL_POLL_DELAY_TICKS;
+			nextRequestTick = Math.max(nextRequestTick, currentTick + delay);
+		}
+	}
+
+	private void onNextPageFlagUpdated(boolean next) {
+		this.hasNextPage = next;
+		if (next && !rewindingToPageZero && currentPage >= maxPageLoaded) {
+			initialLoadFinished = false;
+			long delay = selectionMode ? SELECTION_POLL_DELAY_TICKS : NORMAL_POLL_DELAY_TICKS;
+			nextRequestTick = Math.max(nextRequestTick, currentTick + delay);
+		}
 	}
 
 	private ApplyState readApplyState(ItemStack stack) {
@@ -420,27 +438,31 @@ public final class TerritoryManagementSession {
 			inFlightClickAbsSlot = -1;
 			lastClickTick = Long.MAX_VALUE;
 		}
-		if (isEmpty) {
-			ManagedTerritory removed = byAbsSlot.remove(absSlot);
-			if (removed != null) {
-				byKey.remove(removed.canonicalKey());
+		if (!rewindingToPageZero) {
+			if (isEmpty) {
+				ManagedTerritory removed = byAbsSlot.remove(absSlot);
+				if (removed != null) {
+					byKey.remove(removed.canonicalKey());
+					dataVersion++;
+				}
+			} else if (parsed != null) {
+				ManagedTerritory prevAtSlot = byAbsSlot.put(absSlot, parsed);
+				if (prevAtSlot != null && !prevAtSlot.canonicalKey().equals(parsed.canonicalKey())) {
+					byKey.remove(prevAtSlot.canonicalKey());
+				}
+				byKey.put(parsed.canonicalKey(), parsed);
+				dataVersion++;
 			}
-		} else if (parsed != null) {
-			ManagedTerritory prevAtSlot = byAbsSlot.put(absSlot, parsed);
-			if (prevAtSlot != null && !prevAtSlot.canonicalKey().equals(parsed.canonicalKey())) {
-				byKey.remove(prevAtSlot.canonicalKey());
-			}
-			byKey.put(parsed.canonicalKey(), parsed);
 		}
 		lastItemLoadedTick = currentTick;
 		if (loadedItemsOnPage >= ITEMS_PER_PAGE) {
-			maxPageLoaded = Math.max(maxPageLoaded, currentPage);
 			requestedPage = -1;
 			loadedItemsOnPage = 0;
 			nextRequestTick = currentTick + (selectionMode ? SELECTION_POLL_DELAY_TICKS : NORMAL_POLL_DELAY_TICKS);
 			lastItemLoadedTick = Long.MAX_VALUE;
-			if (hasReceivedServerData) {
-				initialLoadFinished = !hasNextPage;
+			if (!rewindingToPageZero && hasReceivedServerData) {
+				maxPageLoaded = Math.max(maxPageLoaded, currentPage);
+				initialLoadFinished = hasReachedPageZero && !hasNextPage;
 			}
 		}
 	}
@@ -456,17 +478,18 @@ public final class TerritoryManagementSession {
 			if (!pendingSelectionToggles.add(key)) {
 				pendingSelectionToggles.remove(key);
 			}
+			dataVersion++;
 			tryStepAction(clicker);
 			return;
 		}
 		pendingManageKey = target.canonicalKey();
 		int targetPage = pageOfAbsoluteSlot(target.absSlot());
-		if (currentPage == targetPage && requestedPage == -1) {
+		if (currentPage == targetPage && requestedPage == -1 && !rewindingToPageZero) {
 			clicker.clickSlot(relativeSlot(currentPage, target.absSlot()));
 			pendingManageKey = null;
 			return;
 		}
-		if (requestedPage == -1) {
+		if (requestedPage == -1 && !rewindingToPageZero) {
 			requestedPage = targetPage;
 			stepPageTowardTarget(clicker);
 		}
@@ -476,9 +499,9 @@ public final class TerritoryManagementSession {
 	public void tick(long tickCount, SlotClicker clicker) {
 		this.currentTick = tickCount;
 		if (lastItemLoadedTick != Long.MAX_VALUE && tickCount >= lastItemLoadedTick + TIMEOUT_TICKS) {
-			if (hasReceivedServerData) {
+			if (hasReceivedServerData && !rewindingToPageZero) {
 				maxPageLoaded = Math.max(maxPageLoaded, currentPage);
-				if (!hasNextPage) {
+				if (hasReachedPageZero && !hasNextPage) {
 					initialLoadFinished = true;
 				}
 			}
@@ -490,6 +513,21 @@ public final class TerritoryManagementSession {
 		if (lastClickTick != Long.MAX_VALUE && tickCount >= lastClickTick + TIMEOUT_TICKS) {
 			inFlightClickAbsSlot = -1;
 			lastClickTick = Long.MAX_VALUE;
+		}
+
+		// Rewind to Page 0 first if Wynncraft opened the chest on Page 2+ so absSlot numbering stays 0-based.
+		if (rewindingToPageZero && hasPrevPage) {
+			if (tickCount < nextRequestTick) {
+				return;
+			}
+			byAbsSlot.clear();
+			byKey.clear();
+			loadedItemsOnPage = 0;
+			lastItemLoadedTick = tickCount;
+			nextRequestTick = Long.MAX_VALUE;
+			dataVersion++;
+			clicker.clickSlot(SLOT_PREV_PAGE);
+			return;
 		}
 
 		// Execute pending user action first so clicks never wait behind background polling.
@@ -567,6 +605,7 @@ public final class TerritoryManagementSession {
 				inFlightClickAbsSlot = candidate.absSlot();
 				lastClickTick = currentTick;
 				pendingSelectionToggles.remove(candidate.canonicalKey());
+				dataVersion++;
 				clicker.clickSlot(relativeSlot(currentPage, candidate.absSlot()));
 			}
 			return true;
@@ -600,26 +639,73 @@ public final class TerritoryManagementSession {
 		clicker.clickSlot(SLOT_PREV_PAGE);
 	}
 
+	/** Convert a Minecraft {@link Component} into a legacy §-coded string matching Wynntils' {@code StyledText}. */
+	static String toLegacyStyled(Component component) {
+		if (component == null) {
+			return "";
+		}
+		StringBuilder sb = new StringBuilder();
+		component.visit(new FormattedText.StyledContentConsumer<Void>() {
+			@Override
+			public Optional<Void> accept(Style style, String text) {
+				if (text == null || text.isEmpty()) {
+					return Optional.empty();
+				}
+				TextColor tc = style.getColor();
+				if (tc != null) {
+					Character code = COLOR_TO_CODE.get(tc.getValue());
+					if (code != null) {
+						sb.append('\u00A7').append(code);
+					}
+				}
+				if (style.isBold()) {
+					sb.append("\u00A7l");
+				}
+				sb.append(text);
+				return Optional.empty();
+			}
+		}, Style.EMPTY);
+		return sb.toString();
+	}
+
 	public static ManagedTerritory parseItemStack(int absSlot, ItemStack stack) {
+		if (stack == null || stack.isEmpty()) {
+			return null;
+		}
 		String hoverName = stack.getHoverName().getString();
 		List<String> loreLines = new ArrayList<>();
 		ItemLore itemLore = stack.get(DataComponents.LORE);
 		if (itemLore != null) {
 			for (Component c : itemLore.lines()) {
-				loreLines.add(c.getString());
+				loreLines.add(toLegacyStyled(c));
 			}
 		} else {
 			loreLines.addAll(TerritoryContainerScanner.getLoreLines(stack));
 		}
-		boolean selected = TerritoryContainerScanner.isTerritorySelected(stack);
+		boolean selected = stack.is(Items.GOLDEN_SHOVEL) && stack.getDamageValue() == 20;
 		return parseTerritoryItem(absSlot, hoverName, loreLines, selected, stack);
 	}
 
-	/** Parse one server territory item from its hover name and lore lines (testable off-client). */
+	/** Parse one server territory item matching Wynntils' {@code TerritoryAnnotator} and {@code TerritoryItem}. */
 	public static ManagedTerritory parseTerritoryItem(int absSlot, String hoverName, List<String> rawLoreLines, boolean selectedByItem, ItemStack stack) {
 		if (hoverName == null || hoverName.isBlank()) {
 			return null;
 		}
+		if (rawLoreLines == null || rawLoreLines.isEmpty()) {
+			return null;
+		}
+		String lastLine = null;
+		for (int i = rawLoreLines.size() - 1; i >= 0; i--) {
+			String s = stripFormatting(rawLoreLines.get(i)).trim();
+			if (!s.isEmpty()) {
+				lastLine = s;
+				break;
+			}
+		}
+		if (lastLine == null || !LAST_LINE_PATTERN.matcher(lastLine).matches()) {
+			return null;
+		}
+
 		String cleanTitle = NAME_PREFIX_ALERT_PATTERN.matcher(stripFormatting(hoverName).trim()).replaceFirst("").trim();
 		boolean hq = cleanTitle.endsWith("(HQ)");
 		String name = hq ? cleanTitle.substring(0, cleanTitle.length() - 4).trim() : cleanTitle;
@@ -634,15 +720,16 @@ public final class TerritoryManagementSession {
 		List<String> strippedLore = new ArrayList<>();
 		float treasuryPct = -1.0f;
 		String explicitDefence = null;
-		boolean selected = selectedByItem;
+		boolean selected = selectedByItem || "Click to Unselect".equals(lastLine);
 
-		for (String rawLine : rawLoreLines != null ? rawLoreLines : List.<String>of()) {
-			String line = stripFormatting(rawLine).trim();
+		for (String rawLine : rawLoreLines) {
+			String raw = rawLine != null ? rawLine.trim() : "";
+			String line = stripFormatting(raw).trim();
 			strippedLore.add(line);
 			if (line.isEmpty()) {
 				continue;
 			}
-			if (line.contains("Click to Unselect") || line.contains("Click to unselect")) {
+			if (line.equalsIgnoreCase("Click to Unselect")) {
 				selected = true;
 			}
 			Matcher gm = GENERATOR_PATTERN.matcher(line);
@@ -675,17 +762,27 @@ public final class TerritoryManagementSession {
 				explicitDefence = normalizeDefenceTier(dm.group(1));
 				continue;
 			}
-			Matcher um = UPGRADE_LINE_PATTERN.matcher(line);
-			if (um.matches()) {
+			Matcher styledUp = STYLED_UPGRADE_PATTERN.matcher(raw);
+			Matcher plainUp = UPGRADE_LINE_PATTERN.matcher(line);
+			if (styledUp.matches() || plainUp.matches()) {
+				Matcher um = styledUp.matches() ? styledUp : plainUp;
 				String upName = um.group(1).trim();
 				int lv = parseIntSafe(um.group(2), 0);
 				String canonical = TerritoryContainerScanner.canonicalUpgradeName(upName);
 				upgrades.put(canonical != null ? canonical : upName, lv);
 				continue;
 			}
-			Matcher am = ALERT_LINE_PATTERN.matcher(line);
-			if (am.matches()) {
-				alerts.add(am.group(1).trim());
+			boolean hasFormatting = raw.indexOf('\u00A7') >= 0;
+			if (hasFormatting) {
+				Matcher styledAlert = STYLED_ALERT_PATTERN.matcher(raw);
+				if (styledAlert.matches()) {
+					alerts.add(stripFormatting(styledAlert.group(1)).trim());
+				}
+			} else {
+				Matcher am = ALERT_LINE_PATTERN.matcher(line);
+				if (am.matches()) {
+					alerts.add(am.group(1).trim());
+				}
 			}
 		}
 
@@ -701,29 +798,236 @@ public final class TerritoryManagementSession {
 			}
 		}
 		TerritoryLoadout loadout = new TerritoryLoadout(dmg, atk, hp, def, bonuses);
-		String defenceTier = explicitDefence != null ? explicitDefence : estimateDefenceTier(upgrades, alerts);
-		return new ManagedTerritory(absSlot, name, normalizeKey(name), hq, selected, defenceTier, treasuryPct, Collections.unmodifiableMap(generators), Collections.unmodifiableMap(storage), Collections.unmodifiableMap(upgrades), Collections.unmodifiableList(alerts), Collections.unmodifiableList(strippedLore), loadout, stack);
+		String defenceTier = !upgrades.isEmpty() || explicitDefence == null ? computeDefenseDifficulty(upgrades) : explicitDefence;
+
+		boolean doubleEmeralds = computeDoubleEmeralds(generators, upgrades);
+		boolean doubleResource = computeDoubleResource(generators, upgrades);
+		List<ResourceType> materialResources = computeMaterialResources(generators);
+		List<Integer> defenseColors = computeDefenseColors(defenceTier, upgrades);
+		List<Integer> productionColors = computeProductionColors(upgrades);
+		List<Integer> seekingColors = computeSeekingColors(upgrades);
+		List<Integer> treasuryColors = List.of(computeTreasuryColor(treasuryPct));
+
+		return new ManagedTerritory(absSlot, name, shortName(name), normalizeKey(name), hq, selected, defenceTier, treasuryPct, doubleEmeralds, doubleResource, materialResources, defenseColors, productionColors, seekingColors, treasuryColors, Collections.unmodifiableMap(generators), Collections.unmodifiableMap(storage), Collections.unmodifiableMap(upgrades), Collections.unmodifiableList(alerts), Collections.unmodifiableList(strippedLore), loadout, stack);
 	}
 
-	private static String estimateDefenceTier(Map<String, Integer> upgrades, List<String> alerts) {
-		int score = upgrades.getOrDefault("Damage", 0) + upgrades.getOrDefault("Attack", 0) + upgrades.getOrDefault("Health", 0) + upgrades.getOrDefault("Defence", 0);
-		score += upgrades.getOrDefault("Tower Aura", 0) * 2;
-		score += upgrades.getOrDefault("Tower Volley", 0) * 2;
-		score += upgrades.getOrDefault("Tower Multi-Attacks", 0) * 5;
-		score += upgrades.getOrDefault("Stronger Minions", 0);
-		if (score >= 40) {
-			return "VERY_HIGH";
+	/** Exact Wynntils {@code TerritoryItem.getDefenseDifficulty} formula. */
+	public static String computeDefenseDifficulty(Map<String, Integer> upgrades) {
+		if (upgrades == null) {
+			return "VERY_LOW";
 		}
-		if (score >= 28) {
-			return "HIGH";
+		int total = upgrades.getOrDefault("Damage", 0) + upgrades.getOrDefault("Attack", 0) + upgrades.getOrDefault("Health", 0) + upgrades.getOrDefault("Defence", 0) + upgrades.getOrDefault("Tower Aura", 0) + upgrades.getOrDefault("Tower Volley", 0);
+		if (upgrades.getOrDefault("Tower Aura", 0) == 0) {
+			total -= 5;
 		}
-		if (score >= 16) {
+		if (upgrades.getOrDefault("Tower Volley", 0) == 0) {
+			total -= 3;
+		}
+		if (total < -2) {
+			return "VERY_LOW";
+		}
+		if (total < 11) {
+			return "LOW";
+		}
+		if (total < 23) {
 			return "MEDIUM";
 		}
-		if (score >= 6 || !upgrades.isEmpty() || alerts.stream().noneMatch(a -> a.toLowerCase(Locale.ROOT).contains("low"))) {
-			return score >= 6 ? "LOW" : "VERY_LOW";
+		if (total < 41) {
+			return "HIGH";
 		}
-		return "VERY_LOW";
+		return "VERY_HIGH";
+	}
+
+	public static int defenseDifficultyColor(String tier) {
+		if (tier == null) {
+			return 0xFFFFFFFF;
+		}
+		return switch (tier) {
+			case "VERY_LOW" -> 0xFF00AA00;
+			case "LOW" -> 0xFF55FF55;
+			case "MEDIUM" -> 0xFFFFFF55;
+			case "HIGH" -> 0xFFFF5555;
+			case "VERY_HIGH" -> 0xFFAA0000;
+			default -> 0xFFFFFFFF;
+		};
+	}
+
+	public static int treasuryTierColor(String tier) {
+		if ("VERY_HIGH".equals(tier)) {
+			return 0xFF55FFFF;
+		}
+		return defenseDifficultyColor(tier);
+	}
+
+	private static boolean computeDoubleEmeralds(Map<ResourceType, Integer> generators, Map<String, Integer> upgrades) {
+		int effEm = Math.min(EMERALD_MODIFIERS.length - 1, Math.max(0, upgrades.getOrDefault("Efficient Emeralds", 0)));
+		int emRate = Math.min(RATE_MODIFIERS.length - 1, Math.max(0, upgrades.getOrDefault("Emerald Rate", 0)));
+		double expected = 9000.0 * EMERALD_MODIFIERS[effEm] * RATE_MODIFIERS[emRate];
+		return generators.getOrDefault(ResourceType.EMERALD, 0) > expected * 1.5f;
+	}
+
+	private static boolean computeDoubleResource(Map<ResourceType, Integer> generators, Map<String, Integer> upgrades) {
+		int primary = 0;
+		for (Map.Entry<ResourceType, Integer> e : generators.entrySet()) {
+			if (e.getKey() != ResourceType.EMERALD && e.getValue() != null && e.getValue() > primary) {
+				primary = e.getValue();
+			}
+		}
+		if (primary <= 0) {
+			return false;
+		}
+		int effRes = Math.min(RESOURCE_MODIFIERS.length - 1, Math.max(0, upgrades.getOrDefault("Efficient Resources", 0)));
+		int resRate = Math.min(RATE_MODIFIERS.length - 1, Math.max(0, upgrades.getOrDefault("Resource Rate", 0)));
+		double expected = 3600.0 * RESOURCE_MODIFIERS[effRes] * RATE_MODIFIERS[resRate];
+		return primary > expected * 1.5f;
+	}
+
+	private static List<ResourceType> computeMaterialResources(Map<ResourceType, Integer> generators) {
+		List<ResourceType> list = new ArrayList<>();
+		for (ResourceType rt : ResourceType.values()) {
+			if (rt != ResourceType.EMERALD && generators.getOrDefault(rt, 0) > 0) {
+				list.add(rt);
+			}
+		}
+		return List.copyOf(list);
+	}
+
+	private static List<Integer> computeDefenseColors(String defenceTier, Map<String, Integer> upgrades) {
+		List<Integer> list = new ArrayList<>(2);
+		list.add(defenseDifficultyColor(defenceTier));
+		if (upgrades.getOrDefault("Tower Multi-Attacks", 0) > 0) {
+			list.add(hsvToArgb(0.5f, 0.8f, 0.9f, 255));
+		}
+		return List.copyOf(list);
+	}
+
+	private static List<Integer> computeProductionColors(Map<String, Integer> upgrades) {
+		List<Integer> list = new ArrayList<>(2);
+		int emeraldUp = upgrades.getOrDefault("Emerald Rate", 0) + upgrades.getOrDefault("Efficient Emeralds", 0);
+		int resUp = upgrades.getOrDefault("Resource Rate", 0) + upgrades.getOrDefault("Efficient Resources", 0);
+		if (emeraldUp > 0) {
+			list.add(hsvToArgb(1f / 3f, 0.8f, 0.9f, 255));
+		}
+		if (resUp > 6) {
+			list.add(hsvToArgb(1f / 10f, 0.9f, 0.9f, 255));
+		} else if (resUp == 6) {
+			list.add(hsvToArgb(1f / 6f, 0.8f, 0.9f, 255));
+		} else if (resUp > 0) {
+			list.add(hsvToArgb(1f / 6f, 0.5f, 0.8f, 255));
+		}
+		if (list.isEmpty()) {
+			list.add(hsvToArgb(0f, 0f, 0.6f, 255));
+		}
+		return List.copyOf(list);
+	}
+
+	private static List<Integer> computeSeekingColors(Map<String, Integer> upgrades) {
+		List<Integer> list = new ArrayList<>(2);
+		if (upgrades.getOrDefault("Tome Seeking", 0) > 0) {
+			list.add(hsvToArgb(0.5f, 0.8f, 0.9f, 255));
+		}
+		if (upgrades.getOrDefault("Emerald Seeking", 0) > 0) {
+			list.add(hsvToArgb(1f / 3f, 0.8f, 0.9f, 255));
+		}
+		if (list.isEmpty()) {
+			list.add(hsvToArgb(0f, 0f, 0.6f, 255));
+		}
+		return List.copyOf(list);
+	}
+
+	private static int computeTreasuryColor(float treasuryBonus) {
+		float tb = Math.max(0f, treasuryBonus);
+		float h = Math.max(tb / 15f - 1f, 0f) * (-1f / 3f) + 5f / 6f;
+		float s = Math.min(tb / 18.75f, 0.8f);
+		float v = Math.min(tb / 15f, 1f) * 0.3f + 0.6f;
+		return hsvToArgb(h, s, v, 255);
+	}
+
+	/** Convert HSV in Wynntils' {@code [0,1)} range (wrapping hue modulo 1) to ARGB. */
+	public static int hsvToArgb(float h, float s, float v, int alpha) {
+		float hue = h - (float) Math.floor(h);
+		float sat = Math.max(0f, Math.min(1f, s));
+		float val = Math.max(0f, Math.min(1f, v));
+		float sector = hue * 6f;
+		int i = ((int) Math.floor(sector)) % 6;
+		float f = sector - (float) Math.floor(sector);
+		int p = Math.round(val * (1f - sat) * 255f);
+		int q = Math.round(val * (1f - sat * f) * 255f);
+		int t = Math.round(val * (1f - sat * (1f - f)) * 255f);
+		int bv = Math.round(val * 255f);
+		int r;
+		int g;
+		int b;
+		switch (i) {
+			case 0 -> {
+				r = bv;
+				g = t;
+				b = p;
+			}
+			case 1 -> {
+				r = q;
+				g = bv;
+				b = p;
+			}
+			case 2 -> {
+				r = p;
+				g = bv;
+				b = t;
+			}
+			case 3 -> {
+				r = p;
+				g = q;
+				b = bv;
+			}
+			case 4 -> {
+				r = t;
+				g = p;
+				b = bv;
+			}
+			default -> {
+				r = bv;
+				g = p;
+				b = q;
+			}
+		}
+		return ((alpha & 0xFF) << 24) | ((r & 0xFF) << 16) | ((g & 0xFF) << 8) | (b & 0xFF);
+	}
+
+	/** Exact Wynntils POI label abbreviation: first letter of each space-separated word. */
+	public static String shortName(String name) {
+		if (name == null || name.isBlank()) {
+			return "";
+		}
+		String[] parts = name.trim().split("\\s+");
+		StringBuilder sb = new StringBuilder(parts.length);
+		for (String part : parts) {
+			if (!part.isEmpty()) {
+				sb.append(part.charAt(0));
+			}
+		}
+		return sb.toString();
+	}
+
+	/** Exact Wynntils {@code MapRenderer.getZoomRenderScaleFromLevel} scale curve. */
+	public static float wynntilsZoomScale(float zoomLevel, double guiScale) {
+		double clampedLevel = Math.max(1.0, Math.min(100.0, zoomLevel));
+		double logGui = Math.log(Math.max(1.0, guiScale));
+		double logMin = Math.log(0.2) - logGui;
+		double logMax = Math.log(10.0) - logGui;
+		return (float) Math.exp(logMin + (logMax - logMin) * (clampedLevel - 1.0) / 99.0);
+	}
+
+	/** Precomputed mode colors for a territory matching {@code ManageTerritoryPoi.renderAt}. */
+	public static List<Integer> modeColors(ManagedTerritory t, InfoMode mode) {
+		if (t == null) {
+			return List.of(0xFFFFFFFF);
+		}
+		return switch (mode) {
+			case DEFENSE -> t.defenseColors();
+			case PRODUCTION -> t.productionColors();
+			case SEEKING -> t.seekingColors();
+			case TREASURY -> t.treasuryColors();
+		};
 	}
 
 	public static String treasuryTier(float treasuryPct) {
@@ -743,7 +1047,7 @@ public final class TerritoryManagementSession {
 	}
 
 	/** BFS from HQ over the trade-route graph constrained to managed territories. */
-	public static Map<String, ConnectionType> computeConnections(Collection<ManagedTerritory> managed, TerritoryMapSnapshot snapshot) {
+	public static Map<String, ConnectionType> computeConnections(Collection<ManagedTerritory> managed, TerritoryMapSnapshot snapshot, boolean initialLoadFinished) {
 		if (managed == null || managed.isEmpty()) {
 			return Map.of();
 		}
@@ -759,10 +1063,14 @@ public final class TerritoryManagementSession {
 				}
 			}
 		}
-		return computeConnections(managed, adj);
+		return computeConnections(managed, adj, initialLoadFinished);
 	}
 
 	static Map<String, ConnectionType> computeConnections(Collection<ManagedTerritory> managed, Map<String, Set<String>> tradeAdj) {
+		return computeConnections(managed, tradeAdj, true);
+	}
+
+	static Map<String, ConnectionType> computeConnections(Collection<ManagedTerritory> managed, Map<String, Set<String>> tradeAdj, boolean initialLoadFinished) {
 		Map<String, ManagedTerritory> byKeyMap = new LinkedHashMap<>();
 		ManagedTerritory hq = null;
 		for (ManagedTerritory t : managed) {
@@ -773,8 +1081,9 @@ public final class TerritoryManagementSession {
 		}
 		Map<String, ConnectionType> result = new HashMap<>();
 		if (hq == null) {
+			ConnectionType fallback = initialLoadFinished ? ConnectionType.DISCONNECTED : ConnectionType.CONNECTED;
 			for (ManagedTerritory t : managed) {
-				result.put(t.canonicalKey(), ConnectionType.CONNECTED);
+				result.put(t.canonicalKey(), fallback);
 			}
 			return result;
 		}
@@ -798,127 +1107,6 @@ public final class TerritoryManagementSession {
 		return result;
 	}
 
-	public static List<BonusHighlight> bonusHighlights(ManagedTerritory t) {
-		if (t == null || t.upgrades().isEmpty()) {
-			return List.of();
-		}
-		List<BonusHighlight> list = new ArrayList<>();
-		for (BonusHighlight bh : BonusHighlight.values()) {
-			if (t.upgrades().getOrDefault(bh.canonicalUpgrade(), 0) > 0) {
-				list.add(bh);
-			}
-		}
-		return list;
-	}
-
-	public int borderColor(ManagedTerritory t, ConnectionType conn) {
-		if (selectionMode) {
-			if (isPendingToggle(t.name())) {
-				return COLOR_PENDING;
-			}
-			if (t.selected()) {
-				return COLOR_SELECTED;
-			}
-		}
-		return (conn != null ? conn : ConnectionType.CONNECTED).rgb();
-	}
-
-	/** Vivid, mode-aware border colors for a territory rectangle (1+ entries for dual/multi borders). */
-	public static List<Integer> modeBorderColors(ManagedTerritory t, InfoMode mode, ConnectionType conn, boolean selectionMode, boolean pendingToggle) {
-		if (selectionMode) {
-			if (pendingToggle) {
-				return List.of(0xFFFFE044);
-			}
-			if (t.selected()) {
-				return List.of(0xFF3CFF5A);
-			}
-		}
-		if (conn == ConnectionType.DISCONNECTED) {
-			return List.of(0xFFFF2A2A);
-		}
-		if (t.hq() || conn == ConnectionType.HEADQUARTERS) {
-			return List.of(0xFFFFAA00);
-		}
-		return switch (mode) {
-			case DEFENSE -> {
-				int tierColor = vividTierColor(t.defenceTier());
-				if (t.upgrades().getOrDefault("Tower Multi-Attacks", 0) > 0) {
-					yield List.of(tierColor, 0xFF00F0FF);
-				}
-				yield List.of(tierColor);
-			}
-			case PRODUCTION -> {
-				List<Integer> colors = new ArrayList<>();
-				for (ResourceType rt : ResourceType.values()) {
-					if (rt != ResourceType.EMERALD && t.generators().getOrDefault(rt, 0) > 0) {
-						colors.add(vividResourceColor(rt));
-					}
-				}
-				if (colors.isEmpty()) {
-					colors.add(0xFF3CFF8F);
-				}
-				yield colors;
-			}
-			case TREASURY -> {
-				String tresTier = t.treasuryBonusPct() >= 0f ? treasuryTier(t.treasuryBonusPct()) : "VERY_LOW";
-				yield List.of("VERY_HIGH".equals(tresTier) ? 0xFF00F5FF : vividTierColor(tresTier));
-			}
-			case SEEKING -> {
-				List<BonusHighlight> bonuses = bonusHighlights(t);
-				if (bonuses.isEmpty()) {
-					yield List.of(0xFF8C948E);
-				}
-				List<Integer> colors = new ArrayList<>(bonuses.size());
-				for (BonusHighlight bh : bonuses) {
-					colors.add(bh.rgb());
-				}
-				yield colors;
-			}
-		};
-	}
-
-	private static int vividTierColor(String tier) {
-		if (tier == null) {
-			return 0xFF4CFF6A;
-		}
-		return switch (tier) {
-			case "VERY_LOW" -> 0xFF4CFF6A;
-			case "LOW" -> 0xFFB8FF4D;
-			case "MEDIUM" -> 0xFFFFDD33;
-			case "HIGH" -> 0xFFFF7A29;
-			case "VERY_HIGH" -> 0xFFFF3B3B;
-			default -> 0xFFE5E7EB;
-		};
-	}
-
-	private static int vividResourceColor(ResourceType rt) {
-		return switch (rt) {
-			case EMERALD -> 0xFF3CFF8F;
-			case ORE -> 0xFFFF9EB5;
-			case WOOD -> 0xFFE89848;
-			case FISH -> 0xFF4CC9FF;
-			case CROP -> 0xFFFFDF4D;
-		};
-	}
-
-	/** Compact abbreviation matching Wynntils' map labels ("Ragni Outskirts" -> "RO", "Detlas" -> "Det"). */
-	public static String abbreviateName(String name) {
-		if (name == null || name.isBlank()) {
-			return "";
-		}
-		String[] parts = name.trim().split("\\s+");
-		if (parts.length <= 1) {
-			return name.length() <= 3 ? name : name.substring(0, 3);
-		}
-		StringBuilder sb = new StringBuilder(parts.length);
-		for (String part : parts) {
-			if (!part.isEmpty()) {
-				sb.append(part.charAt(0));
-			}
-		}
-		return sb.toString();
-	}
-
 	public ManagedTerritory hqTerritory() {
 		for (ManagedTerritory t : byKey.values()) {
 			if (t.hq()) {
@@ -926,26 +1114,6 @@ public final class TerritoryManagementSession {
 			}
 		}
 		return null;
-	}
-
-	public int alertTerritoryCount() {
-		int count = 0;
-		for (ManagedTerritory t : byKey.values()) {
-			if (!t.alerts().isEmpty()) {
-				count++;
-			}
-		}
-		return count;
-	}
-
-	public int disconnectedCount(Map<String, ConnectionType> conns) {
-		int count = 0;
-		for (ManagedTerritory t : byKey.values()) {
-			if (conns.get(t.canonicalKey()) == ConnectionType.DISCONNECTED) {
-				count++;
-			}
-		}
-		return count;
 	}
 
 	public static long territoryUsage(ManagedTerritory t, ResourceType type) {
@@ -962,33 +1130,53 @@ public final class TerritoryManagementSession {
 		return sum;
 	}
 
-	public long overallProduction(ResourceType type) {
-		long sum = 0L;
-		for (ManagedTerritory t : byKey.values()) {
-			sum += t.generators().getOrDefault(type, 0);
+	private void ensureTotalsCached() {
+		if (cachedTotalsVersion == dataVersion) {
+			return;
 		}
-		return sum;
+		cachedTotalsVersion = dataVersion;
+		int len = ResourceType.values().length;
+		for (int i = 0; i < len; i++) {
+			cachedProd[i] = 0L;
+			cachedUse[i] = 0L;
+			cachedStoreCur[i] = 0L;
+			cachedStoreMax[i] = 0L;
+		}
+		for (ManagedTerritory t : byKey.values()) {
+			for (Map.Entry<ResourceType, Integer> e : t.generators().entrySet()) {
+				if (e.getKey() != null && e.getValue() != null) {
+					cachedProd[e.getKey().ordinal()] += e.getValue();
+				}
+			}
+			for (Map.Entry<ResourceType, int[]> e : t.storage().entrySet()) {
+				if (e.getKey() != null && e.getValue() != null) {
+					cachedStoreCur[e.getKey().ordinal()] += e.getValue()[0];
+					cachedStoreMax[e.getKey().ordinal()] += e.getValue()[1];
+				}
+			}
+			for (Map.Entry<String, Integer> e : t.upgrades().entrySet()) {
+				UpgradeCost cost = UpgradeCost.fromName(e.getKey());
+				if (cost != null && cost.resource() != null) {
+					cachedUse[cost.resource().ordinal()] += cost.costForLevel(e.getValue());
+				}
+			}
+		}
+	}
+
+	public long overallProduction(ResourceType type) {
+		ensureTotalsCached();
+		return cachedProd[type.ordinal()];
 	}
 
 	public long overallUsage(ResourceType type) {
-		long sum = 0L;
-		for (ManagedTerritory t : byKey.values()) {
-			sum += territoryUsage(t, type);
-		}
-		return sum;
+		ensureTotalsCached();
+		return cachedUse[type.ordinal()];
 	}
 
 	public long[] overallStorage(ResourceType type) {
-		long cur = 0L;
-		long max = 0L;
-		for (ManagedTerritory t : byKey.values()) {
-			int[] s = t.storage().get(type);
-			if (s != null) {
-				cur += s[0];
-				max += s[1];
-			}
-		}
-		return new long[]{cur, max};
+		ensureTotalsCached();
+		int idx = type.ordinal();
+		return new long[]{cachedStoreCur[idx], cachedStoreMax[idx]};
 	}
 
 	public Map<String, TerritoryLoadout> currentLoadouts() {
