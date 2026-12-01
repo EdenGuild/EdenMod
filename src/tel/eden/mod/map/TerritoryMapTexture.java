@@ -80,7 +80,7 @@ public final class TerritoryMapTexture {
 		return null;
 	}
 
-	/** Schedule GPU texture release 60s after the map closes so quick reopens avoid re-decoding. */
+	/** Schedule GPU texture release 10m after the map closes so quick reopens avoid re-decoding. */
 	public static void scheduleRelease() {
 		if (state == State.READY || state == State.LOADING || PENDING_IMAGE.get() != null) {
 			releaseAfterMs = System.currentTimeMillis() + IDLE_RELEASE_MS;
@@ -207,7 +207,7 @@ public final class TerritoryMapTexture {
 						prev.close();
 					}
 				}
-			} catch (IOException | RuntimeException e) {
+			} catch (Throwable e) {
 				if (decoded != null) {
 					decoded.close();
 				}

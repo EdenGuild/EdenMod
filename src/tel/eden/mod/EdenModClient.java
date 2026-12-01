@@ -3481,7 +3481,7 @@ public final class EdenModClient implements ClientModInitializer {
 		guildAllyManager.requestCancel();
 		territoryDefendedTracker.clear();
 		tel.eden.mod.map.TerritoryMapService.stopBackground();
-		tel.eden.mod.map.TerritoryMapScreen.resetSavedCamera();
+		tel.eden.mod.map.TerritoryMapScreen.resetSavedFilters();
 		Minecraft.getInstance().execute(tel.eden.mod.map.TerritoryMapTexture::releaseNow);
 		eventRewardsPendingId.set(0);
 		knownLongEventState = null;

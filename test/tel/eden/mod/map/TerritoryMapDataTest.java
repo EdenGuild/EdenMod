@@ -202,4 +202,21 @@ class TerritoryMapDataTest {
 		// Middle click resets OFF
 		assertEquals(TierFilter.OFF, filter.cycle(true, true, false, false));
 	}
+
+	@Test
+	void dropsTerritoriesWithOutOfRangeCoordinates() {
+		String json = """
+					{
+					  "Absurd": {
+					    "location": {"start": [-10000000, -10000000], "end": [10000000, 10000000]}
+					  },
+					  "Detlas": {
+					    "location": {"start": [400, -1650], "end": [520, -1520]}
+					  }
+					}
+					""";
+		List<MapTerritory> list = TerritoryMapData.parseWynnTerritoryList(json, Map.of());
+		assertEquals(1, list.size());
+		assertEquals("Detlas", list.get(0).name());
+	}
 }

@@ -644,6 +644,9 @@ public final class TerritoryMapData {
 		int minZ = (int) Math.round(Math.min(start[1], end[1]));
 		int maxX = (int) Math.round(Math.max(start[0], end[0]));
 		int maxZ = (int) Math.round(Math.max(start[1], end[1]));
+		if (minX < -100_000 || maxX > 100_000 || minZ < -100_000 || maxZ > 100_000) {
+			return null;
+		}
 		return new int[]{minX, minZ, maxX, maxZ};
 	}
 

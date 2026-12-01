@@ -166,7 +166,7 @@ public final class AttackTimerMenu {
 	}
 
 	/** Read-only active war snapshot for rendering attack markers on the territory map. */
-	public record ActiveAttack(String territory, String timeText, String defense, String queuerName, List<String> goingNames) {
+	public record ActiveAttack(String territory, String timeText, String defense) {
 	}
 
 	/** Territories with an active queued attack right now, soonest first (from the
@@ -179,20 +179,12 @@ public final class AttackTimerMenu {
 		return out;
 	}
 
-	/** Active attacks enriched with scraped/chat defense, queuer, and who's-going info. */
+	/** Active attacks enriched with scraped/chat defense info. */
 	public static List<ActiveAttack> activeAttackOverlays() {
 		List<ActiveAttack> out = new ArrayList<>();
 		for (Upcoming attack : currentAttacks()) {
 			String territory = attack.territory();
-			String defense = plainDefense(territory);
-			WarQueuer queuer = queuers.get(territory);
-			String queuerName = queuer != null ? queuer.name() : "";
-			List<WarGoer> goers = going.getOrDefault(territory, List.of());
-			List<String> goingNames = new ArrayList<>(goers.size());
-			for (WarGoer g : goers) {
-				goingNames.add(g.inside() ? g.name() + " (there)" : g.name());
-			}
-			out.add(new ActiveAttack(territory, attack.time(), defense, queuerName, List.copyOf(goingNames)));
+			out.add(new ActiveAttack(territory, attack.time(), plainDefense(territory)));
 		}
 		return out;
 	}

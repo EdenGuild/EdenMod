@@ -46,6 +46,7 @@ public final class TerritoryMapScreen extends Screen {
 	private static final float MIN_SCALE = 0.04f;
 	private static final float MAX_SCALE = 6.0f;
 	private static final float DETAIL_ZOOM = 1.5f;
+	private static final float DEFAULT_PLAYER_ZOOM = 0.75f;
 	private static final double TAP_SLOP_PX = 6.0;
 	private static final long DOUBLE_TAP_MS = 300L;
 	private static final long POLL_INTERVAL_MS = 15_000L;
@@ -100,16 +101,11 @@ public final class TerritoryMapScreen extends Screen {
 	private float camScale = 0.1f;
 	private boolean fitted = false;
 
-	private static boolean hasSavedCamera = false;
-	private static float savedCenterX;
-	private static float savedCenterZ;
-	private static float savedScale;
 	private static TierFilter defenseFilter = TierFilter.OFF;
 	private static TierFilter treasuryFilter = TierFilter.OFF;
 
-	/** Forget persisted camera pan/zoom and filters (e.g. on disconnect). */
-	public static void resetSavedCamera() {
-		hasSavedCamera = false;
+	/** Forget persisted map filters (e.g. on disconnect). */
+	public static void resetSavedFilters() {
 		defenseFilter = TierFilter.OFF;
 		treasuryFilter = TierFilter.OFF;
 	}
@@ -186,12 +182,12 @@ public final class TerritoryMapScreen extends Screen {
 		});
 		this.addWidget(searchBox);
 
+		if (!fitted && centerOnPlayerImmediate()) {
+			fitted = true;
+		}
 		syncSnapshotFromClient();
 		if (!fitted) {
-			if (hasSavedCamera) {
-				setCenter(savedCenterX, savedCenterZ, clamp(savedScale, MIN_SCALE, MAX_SCALE));
-				fitted = true;
-			} else if (snapshot != null && !snapshot.territories().isEmpty()) {
+			if (snapshot != null && !snapshot.territories().isEmpty()) {
 				fitAll(false);
 			} else {
 				flyToRect(boundsMinX, boundsMinZ, boundsMaxX, boundsMaxZ, MAX_SCALE, false);
@@ -901,9 +897,16 @@ public final class TerritoryMapScreen extends Screen {
 	}
 
 	private void renderHoverCard(GuiGraphics g, int mouseX, int mouseY, MapTerritory t, long now, ActiveAttack atk) {
-		int cardW = 166;
+		List<ResourceType> storageTypes = new ArrayList<>();
+		for (ResourceType rt : ResourceType.values()) {
+			if (t.resources().get(rt) != null) {
+				storageTypes.add(rt);
+			}
+		}
+		int storageRows = storageTypes.size();
+		int cardW = storageRows > 0 ? 196 : 166;
 		List<String[]> rows = buildStatRows(t, now, atk);
-		int cardH = 34 + rows.size() * 12;
+		int cardH = 34 + rows.size() * 12 + (storageRows > 0 ? 16 + storageRows * 12 : 0);
 		int left = mouseX + 14;
 		int top = mouseY + 14;
 		if (left + cardW > this.width - 8) {
@@ -935,6 +938,42 @@ public final class TerritoryMapScreen extends Screen {
 			int color = Integer.parseInt(row[2]);
 			g.drawString(this.font, row[1], left + cardW - 7 - vw, ry, color, false);
 			ry += 12;
+		}
+
+		if (storageRows > 0) {
+			g.fill(left + 7, ry + 1, left + cardW - 7, ry + 2, PANEL_BORDER);
+			ry += 5;
+			g.drawString(this.font, "STORAGE", left + 7, ry, 0xFF707A74, false);
+			g.drawString(this.font, "PER HOUR", left + cardW - 7 - this.font.width("PER HOUR"), ry, 0xFF707A74, false);
+			ry += 11;
+			int barX = left + 21;
+			int barW = 38;
+			int storageRight = left + cardW - 57;
+			for (ResourceType rt : storageTypes) {
+				MapResource mr = t.resources().get(rt);
+				int resColor = TerritoryMapData.argb(rt.rgb(), 255);
+				g.blit(RenderPipelines.GUI_TEXTURED, rt.icon(), left + 7, ry - 1, 0f, 0f, 10, 10, 10, 10);
+
+				int barY = ry + 2;
+				g.fill(barX, barY, barX + barW, barY + 4, 0xFF232B26);
+				float ratio = mr.limit() > 0 ? clamp((float) mr.stored() / (float) mr.limit(), 0f, 1f) : 0f;
+				int fillW = mr.stored() > 0 ? Math.max(2, Math.round(barW * ratio)) : 0;
+				if (fillW > 0) {
+					g.fill(barX, barY, barX + fillW, barY + 4, resColor);
+				}
+
+				String storedStr = TerritoryMapData.formatCompact(mr.stored());
+				String limitStr = "/" + TerritoryMapData.formatCompact(mr.limit());
+				int limitW = this.font.width(limitStr);
+				int storedW = this.font.width(storedStr);
+				g.drawString(this.font, storedStr, storageRight - limitW - storedW, ry, 0xFFE8ECE9, false);
+				g.drawString(this.font, limitStr, storageRight - limitW, ry, 0xFF707A74, false);
+
+				String genStr = mr.generation() > 0 ? "+" + TerritoryMapData.formatCompact(mr.generation()) : "\u2014";
+				int genColor = mr.generation() > 0 ? resColor : 0xFF555E59;
+				g.drawString(this.font, genStr, left + cardW - 7 - this.font.width(genStr), ry, genColor, false);
+				ry += 12;
+			}
 		}
 	}
 
@@ -1121,8 +1160,7 @@ public final class TerritoryMapScreen extends Screen {
 	private List<String[]> buildStatRows(MapTerritory t, long now, ActiveAttack atk) {
 		List<String[]> rows = new ArrayList<>();
 		if (atk != null) {
-			String info = atk.timeText() + (atk.queuerName().isEmpty() ? "" : " · " + atk.queuerName());
-			rows.add(new String[]{"Our attack", info, String.valueOf(ATTACK_RED)});
+			rows.add(new String[]{"Our attack", atk.timeText(), String.valueOf(ATTACK_RED)});
 		}
 		String held = t.guild() != null && t.acquiredMs() > 0L ? TerritoryMapData.formatHeld(now - t.acquiredMs()) : "—";
 		rows.add(new String[]{"Held", held, String.valueOf(0xFFE8ECE9)});
@@ -1218,6 +1256,20 @@ public final class TerritoryMapScreen extends Screen {
 			return;
 		}
 		flyTo((float) mc.player.getX(), (float) mc.player.getZ(), Math.max(camScale, 1.0f), true, 350L);
+	}
+
+	private boolean centerOnPlayerImmediate() {
+		Minecraft mc = Minecraft.getInstance();
+		if (mc.player == null) {
+			return false;
+		}
+		double px = mc.player.getX();
+		double pz = mc.player.getZ();
+		if (px < TerritoryMapData.MAP_X || px > TerritoryMapData.MAP_X + TerritoryMapData.MAP_W || pz < TerritoryMapData.MAP_Z || pz > TerritoryMapData.MAP_Z + TerritoryMapData.MAP_H) {
+			return false;
+		}
+		setCenter((float) px, (float) pz, DEFAULT_PLAYER_ZOOM);
+		return true;
 	}
 
 	private void flyToRect(int minX, int minZ, int maxX, int maxZ, float maxScale, boolean animate) {
@@ -1585,12 +1637,6 @@ public final class TerritoryMapScreen extends Screen {
 	@Override
 	public void removed() {
 		super.removed();
-		if (fitted && this.width > 0 && this.height > 0) {
-			savedCenterX = flying ? flyToCx : (camX + this.width / 2f / camScale);
-			savedCenterZ = flying ? flyToCz : (camZ + this.height / 2f / camScale);
-			savedScale = flying ? flyToScale : camScale;
-			hasSavedCamera = true;
-		}
 		TerritoryMapService.noteMapUsed();
 		TerritoryMapTexture.scheduleRelease();
 	}
