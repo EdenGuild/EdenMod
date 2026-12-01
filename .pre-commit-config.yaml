@@ -1,0 +1,12 @@
+# Pre-commit hooks. Run `pre-commit install` once to enable them.
+repos:
+  - repo: local
+    hooks:
+      - id: spotless
+        name: spotlessApply
+        # Formats the whole project, not just the staged files; a changed file fails the hook,
+        # so stage the result and commit again.
+        entry: ./gradlew spotlessApply -q
+        language: system
+        types: [java]
+        pass_filenames: false
