@@ -3483,6 +3483,7 @@ public final class EdenModClient implements ClientModInitializer {
 		territoryDefendedTracker.clear();
 		tel.eden.mod.map.TerritoryMapService.stopBackground();
 		tel.eden.mod.map.TerritoryMapScreen.resetSavedFilters();
+		tel.eden.mod.map.TerritoryManageMapScreen.resetSavedState();
 		Minecraft.getInstance().execute(tel.eden.mod.map.TerritoryMapTexture::releaseNow);
 		eventRewardsPendingId.set(0);
 		knownLongEventState = null;

@@ -61,7 +61,7 @@ public final class TerritoryMenuPanel {
 				return;
 			}
 			String name = screen.getClass().getName();
-			if (name.endsWith("TerritoryManagementScreen")) {
+			if (name.equals("com.wynntils.screens.territorymanagement.TerritoryManagementScreen")) {
 				dropdownOpen = false;
 				ScreenEvents.afterRender(screen).register((scr, graphics, mouseX, mouseY, tickDelta) -> {
 					renderWynntilsOverlay(scr, graphics, mouseX, mouseY);

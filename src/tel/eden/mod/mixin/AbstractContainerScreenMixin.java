@@ -264,6 +264,9 @@ public abstract class AbstractContainerScreenMixin {
 
 	@Inject(method = "slotClicked(Lnet/minecraft/world/inventory/Slot;IILnet/minecraft/world/inventory/ClickType;)V", at = @At("HEAD"), cancellable = true)
 	private void edenmod$onSlotClicked(Slot slot, int slotId, int mouseButton, ClickType clickType, CallbackInfo ci) {
+		if (clickType == ClickType.QUICK_MOVE && slot != null && TerritoryContainerScanner.isContainerSlot(getMenu(), slot)) {
+			tel.eden.mod.map.TerritoryManageMapScreen.noteShiftClick();
+		}
 		edenmod$lastSlotClickTime = System.currentTimeMillis();
 		edenmod$upgradesDirty = true;
 		try {
