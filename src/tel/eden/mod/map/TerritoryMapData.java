@@ -199,14 +199,20 @@ public final class TerritoryMapData {
 			}
 			TierFilterMode nextMode = shiftDown ? TierFilterMode.HIGHER : (ctrlDown ? TierFilterMode.LOWER : TierFilterMode.EXACT);
 			TierLevel[] vals = TierLevel.values();
+			int minIdx = nextMode == TierFilterMode.EXACT ? 0 : 1;
+			int maxIdx = nextMode == TierFilterMode.EXACT ? vals.length - 1 : vals.length - 2;
+			if (!enabled) {
+				return new TierFilter(true, vals[forward ? minIdx : maxIdx], nextMode);
+			}
 			int idx = level.ordinal();
-			if (nextMode == TierFilterMode.EXACT) {
-				int nextIdx = forward ? (idx + 1) % vals.length : (idx + vals.length - 1) % vals.length;
+			if (mode != nextMode) {
+				int nextIdx = forward ? (idx < minIdx || idx >= maxIdx ? minIdx : idx + 1) : (idx <= minIdx || idx > maxIdx ? maxIdx : idx - 1);
 				return new TierFilter(true, vals[nextIdx], nextMode);
 			}
-			// Range filters skip Very Low / Very High extremes cleanly, matching Wynntils.
-			int nextIdx = forward ? (idx < 1 || idx >= 3 ? 1 : idx + 1) : (idx <= 1 || idx > 3 ? 3 : idx - 1);
-			return new TierFilter(true, vals[nextIdx], nextMode);
+			if (forward) {
+				return idx >= maxIdx ? OFF : new TierFilter(true, vals[idx + 1], nextMode);
+			}
+			return idx <= minIdx ? OFF : new TierFilter(true, vals[idx - 1], nextMode);
 		}
 
 		public String buttonText(String prefix) {

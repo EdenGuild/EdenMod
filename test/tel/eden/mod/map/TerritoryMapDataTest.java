@@ -147,7 +147,7 @@ class TerritoryMapDataTest {
 		assertEquals("Def", filter.buttonText("Def"));
 		assertEquals("Off", filter.statusText());
 
-		// Left click forward cycle: VERY_LOW -> LOW -> MEDIUM -> HIGH -> VERY_HIGH -> VERY_LOW
+		// Left click forward cycle: OFF -> VERY_LOW -> LOW -> MEDIUM -> HIGH -> VERY_HIGH -> OFF
 		filter = filter.cycle(true, false, false, false);
 		assertEquals(TierLevel.VERY_LOW, filter.level());
 		assertEquals(TierFilterMode.EXACT, filter.mode());
@@ -164,15 +164,17 @@ class TerritoryMapDataTest {
 		filter = filter.cycle(true, false, false, false);
 		assertEquals(TierLevel.VERY_HIGH, filter.level());
 		filter = filter.cycle(true, false, false, false);
-		assertEquals(TierLevel.VERY_LOW, filter.level());
+		assertEquals(TierFilter.OFF, filter);
 
-		// Right click backward: VERY_LOW -> VERY_HIGH -> HIGH
+		// Right click backward: OFF -> VERY_HIGH -> HIGH, and VERY_LOW -> OFF
 		filter = filter.cycle(false, false, false, false);
 		assertEquals(TierLevel.VERY_HIGH, filter.level());
 		filter = filter.cycle(false, false, false, false);
 		assertEquals(TierLevel.HIGH, filter.level());
+		TierFilter vlow = new TierFilter(true, TierLevel.VERY_LOW, TierFilterMode.EXACT);
+		assertEquals(TierFilter.OFF, vlow.cycle(false, false, false, false));
 
-		// Shift + Left click (HIGHER): limited to LOW -> MEDIUM -> HIGH -> LOW
+		// Shift + Left click (HIGHER): OFF -> LOW -> MEDIUM -> HIGH -> OFF
 		filter = TierFilter.OFF.cycle(true, false, true, false);
 		assertEquals(TierFilterMode.HIGHER, filter.mode());
 		assertEquals(TierLevel.LOW, filter.level());
@@ -188,13 +190,23 @@ class TerritoryMapDataTest {
 		filter = filter.cycle(true, false, true, false);
 		assertEquals(TierLevel.HIGH, filter.level());
 		filter = filter.cycle(true, false, true, false);
+		assertEquals(TierFilter.OFF, filter);
+
+		// Shift + Right click backward from OFF: OFF -> HIGH -> MEDIUM -> LOW -> OFF
+		filter = TierFilter.OFF.cycle(false, false, true, false);
+		assertEquals(TierLevel.HIGH, filter.level());
+		filter = filter.cycle(false, false, true, false);
+		assertEquals(TierLevel.MEDIUM, filter.level());
+		filter = filter.cycle(false, false, true, false);
 		assertEquals(TierLevel.LOW, filter.level());
+		filter = filter.cycle(false, false, true, false);
+		assertEquals(TierFilter.OFF, filter);
 
 		// Ctrl + Left click (LOWER): matches <= level
 		filter = TierFilter.OFF.cycle(true, false, false, true);
 		assertEquals(TierFilterMode.LOWER, filter.mode());
 		assertEquals(TierLevel.LOW, filter.level());
-		assertEquals("Trs: Low-", filter.buttonText("Trs"));
+		assertEquals("Tres: Low-", filter.buttonText("Tres"));
 		assertEquals("Low and lower", filter.statusText());
 		assertTrue(filter.matches("VERY_LOW"));
 		assertTrue(filter.matches("LOW"));

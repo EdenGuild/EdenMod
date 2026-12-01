@@ -55,6 +55,7 @@ public final class TerritoryMapScreen extends Screen {
 	private static final float DETAIL_ZOOM = 1.5f;
 	private static final float DEFAULT_PLAYER_ZOOM = 0.75f;
 	private static final float HIGH_RES_TILE_SCALE = 0.45f;
+	private static final float[] TAG_SCALES = {1.0f, 0.85f, 0.7f, 0.55f};
 	private static final double TAP_SLOP_PX = 6.0;
 	private static final long DOUBLE_TAP_MS = 300L;
 	private static final long POLL_INTERVAL_MS = 15_000L;
@@ -115,7 +116,13 @@ public final class TerritoryMapScreen extends Screen {
 	private float camZ;
 	private float camScale = 0.1f;
 	private boolean fitted = false;
+	private boolean saveCameraOnClose = false;
 
+	private static boolean hasSavedCamera = false;
+	private static float savedCenterX;
+	private static float savedCenterZ;
+	private static float savedScale;
+	private static java.util.UUID savedCameraAccount;
 	private static TierFilter defenseFilter = TierFilter.OFF;
 	private static TierFilter treasuryFilter = TierFilter.OFF;
 
@@ -207,8 +214,20 @@ public final class TerritoryMapScreen extends Screen {
 		});
 		this.addWidget(searchBox);
 
-		if (!fitted && centerOnPlayerImmediate()) {
-			fitted = true;
+		Minecraft mc = Minecraft.getInstance();
+		if (mc != null && mc.player != null && savedCameraAccount != null && !savedCameraAccount.equals(mc.player.getUUID())) {
+			hasSavedCamera = false;
+			savedCameraAccount = null;
+		}
+		if (!fitted) {
+			if (hasSavedCamera) {
+				setCenter(savedCenterX, savedCenterZ, clamp(savedScale, MIN_SCALE, MAX_SCALE));
+				fitted = true;
+				saveCameraOnClose = true;
+			} else if (centerOnPlayerImmediate()) {
+				fitted = true;
+				saveCameraOnClose = true;
+			}
 		}
 		syncSnapshotFromClient();
 		if (!fitted) {
@@ -361,7 +380,7 @@ public final class TerritoryMapScreen extends Screen {
 			boundsMaxX = maxX;
 			boundsMaxZ = maxZ;
 		}
-		if (firstData && !fitted) {
+		if (firstData && !fitted && !hasSavedCamera) {
 			fitAll(false);
 		}
 		rebuildSearchOptions();
@@ -597,16 +616,15 @@ public final class TerritoryMapScreen extends Screen {
 				continue;
 			}
 
-			if (sh < 14f) {
-				continue;
-			}
 			int tagW = tag.isEmpty() ? 0 : this.font.width(tag);
-			if (tagW > sw - 4f && tagW > 0) {
+			float tagScale = tag.isEmpty() ? 1.0f : chooseTagScale(tagW, sw, sh);
+			if (tag.isEmpty() ? sh < 14f : tagScale <= 0f) {
 				continue;
 			}
 			int labelColor = t.guild() != null ? TerritoryMapData.argb(t.guild().legibleRgb(), 255) : 0xFFC5D0C8;
 			int lineH = 10;
-			float room = sh - 4f - (tag.isEmpty() ? 0f : lineH);
+			float tagLineH = tag.isEmpty() ? 0f : (9f * tagScale + 1f);
+			float room = sh - 4f - tagLineH;
 			boolean showHq = t.hq() && room >= 12f;
 			if (showHq) {
 				room -= 12f;
@@ -624,15 +642,15 @@ public final class TerritoryMapScreen extends Screen {
 			}
 			boolean showName = !showTimer && room >= lineH && this.font.width(t.name()) <= sw - 6f;
 
-			float totalH = (showHq ? 12f : 0f) + ((tag.isEmpty() ? 0 : 1) + (showName ? 1 : 0) + (showTimer ? 1 : 0)) * lineH + (showIconRow ? iconSize + 2f : 0f);
+			float totalH = (showHq ? 12f : 0f) + tagLineH + ((showName ? 1 : 0) + (showTimer ? 1 : 0)) * lineH + (showIconRow ? iconSize + 2f : 0f);
 			float y = cy - totalH / 2f;
 			if (showHq) {
 				g.blit(RenderPipelines.GUI_TEXTURED, HQ_ICON, Math.round(cx - 5), Math.round(y), 0f, 0f, 10, 10, 10, 10);
 				y += 12f;
 			}
 			if (!tag.isEmpty()) {
-				drawCenteredShadow(g, tag, Math.round(cx), Math.round(y), labelColor);
-				y += lineH;
+				drawCenteredShadowScaled(g, tag, cx, y, tagScale, labelColor);
+				y += tagLineH;
 			}
 			if (showName) {
 				drawCenteredShadow(g, t.name(), Math.round(cx), Math.round(y), labelColor);
@@ -796,7 +814,7 @@ public final class TerritoryMapScreen extends Screen {
 		int colorBtnW = Math.max(this.font.width(colorLabel + " \u25BC"), this.font.width(colorLabel + " \u25B2")) + 14;
 		String defText = defenseFilter.buttonText("Def");
 		int defBtnW = this.font.width(defText) + 12;
-		String trsText = treasuryFilter.buttonText("Trs");
+		String trsText = treasuryFilter.buttonText("Tres");
 		int trsBtnW = this.font.width(trsText) + 12;
 		int routesBtnW = this.font.width("Routes") + 14;
 		int iconsBtnW = this.font.width("Icons") + 14;
@@ -1531,6 +1549,31 @@ public final class TerritoryMapScreen extends Screen {
 		g.drawString(this.font, text, x1 + 3, y1 + 2, 0xFF0B100D, false);
 	}
 
+	private float chooseTagScale(int tagW, float sw, float sh) {
+		if (tagW <= 0) {
+			return 1.0f;
+		}
+		for (float s : TAG_SCALES) {
+			if (tagW * s <= sw - 3f && 9f * s <= sh - 2f) {
+				return s;
+			}
+		}
+		return 0f;
+	}
+
+	private void drawCenteredShadowScaled(GuiGraphics g, String text, float cx, float y, float scale, int color) {
+		if (scale >= 0.99f) {
+			drawCenteredShadow(g, text, Math.round(cx), Math.round(y), color);
+			return;
+		}
+		int w = this.font.width(text);
+		g.pose().pushMatrix();
+		g.pose().translate(cx, y);
+		g.pose().scale(scale, scale);
+		g.drawString(this.font, text, -w / 2, 0, color, true);
+		g.pose().popMatrix();
+	}
+
 	private void drawCenteredShadow(GuiGraphics g, String text, int cx, int y, int color) {
 		int w = this.font.width(text);
 		g.drawString(this.font, text, cx - w / 2, y, color, true);
@@ -1565,6 +1608,9 @@ public final class TerritoryMapScreen extends Screen {
 	// ---- Camera & Selection -------------------------------------------------
 
 	private void fitAll(boolean animate) {
+		if (animate) {
+			saveCameraOnClose = true;
+		}
 		flyToRect(boundsMinX, boundsMinZ, boundsMaxX, boundsMaxZ, MAX_SCALE, animate);
 		fitted = true;
 	}
@@ -1574,7 +1620,13 @@ public final class TerritoryMapScreen extends Screen {
 		if (mc.player == null) {
 			return;
 		}
-		flyTo((float) mc.player.getX(), (float) mc.player.getZ(), Math.max(camScale, 1.0f), true, 350L);
+		double px = mc.player.getX();
+		double pz = mc.player.getZ();
+		if (px < TerritoryMapData.MAP_X || px > TerritoryMapData.MAP_X + TerritoryMapData.MAP_W || pz < TerritoryMapData.MAP_Z || pz > TerritoryMapData.MAP_Z + TerritoryMapData.MAP_H) {
+			return;
+		}
+		saveCameraOnClose = true;
+		flyTo((float) px, (float) pz, Math.max(camScale, 1.0f), true, 350L);
 	}
 
 	private boolean centerOnPlayerImmediate() {
@@ -1606,12 +1658,14 @@ public final class TerritoryMapScreen extends Screen {
 	}
 
 	private void zoomBy(float factor) {
+		saveCameraOnClose = true;
 		float cx = camX + viewCenterX() / camScale;
 		float cz = camZ + viewCenterY() / camScale;
 		flyTo(cx, cz, clamp(camScale * factor, MIN_SCALE, MAX_SCALE), true, 220L);
 	}
 
 	private void zoomAt(double screenX, double screenY, float factor) {
+		saveCameraOnClose = true;
 		float nextScale = clamp(camScale * factor, MIN_SCALE, MAX_SCALE);
 		float wx = camX + (float) screenX / camScale;
 		float wz = camZ + (float) screenY / camScale;
@@ -1663,6 +1717,7 @@ public final class TerritoryMapScreen extends Screen {
 		if (fly && name != null && snapshot != null) {
 			MapTerritory t = snapshot.byName().get(name);
 			if (t != null) {
+				saveCameraOnClose = true;
 				flyToRect(t.minX(), t.minZ(), t.maxX(), t.maxZ(), 2.2f, true);
 			}
 		}
@@ -1689,6 +1744,7 @@ public final class TerritoryMapScreen extends Screen {
 			}
 		}
 		if (any) {
+			saveCameraOnClose = true;
 			flyToRect(minX, minZ, maxX, maxZ, 2.2f, true);
 		}
 	}
@@ -1852,6 +1908,7 @@ public final class TerritoryMapScreen extends Screen {
 				dragMoved = true;
 			}
 			if (dragMoved) {
+				saveCameraOnClose = true;
 				float cx = camX + viewCenterX() / camScale - (float) (mx - lastDragX) / camScale;
 				float cz = camZ + viewCenterY() / camScale - (float) (my - lastDragY) / camScale;
 				setCenter(cx, cz, camScale);
@@ -1876,6 +1933,7 @@ public final class TerritoryMapScreen extends Screen {
 				lastTapX = mx;
 				lastTapY = my;
 				if (isDouble) {
+					saveCameraOnClose = true;
 					float nextScale = clamp(camScale * 2f, MIN_SCALE, MAX_SCALE);
 					float wx = camX + (float) mx / camScale;
 					float wz = camZ + (float) my / camScale;
@@ -1990,6 +2048,16 @@ public final class TerritoryMapScreen extends Screen {
 	public void removed() {
 		super.removed();
 		syncMovementKeyHolds();
+		if (saveCameraOnClose && this.width > 0 && this.height > 0 && camScale > 0f) {
+			savedCenterX = clamp(flying ? flyToCx : (camX + viewCenterX() / camScale), TerritoryMapData.MAP_X, TerritoryMapData.MAP_X + TerritoryMapData.MAP_W);
+			savedCenterZ = clamp(flying ? flyToCz : (camZ + viewCenterY() / camScale), TerritoryMapData.MAP_Z, TerritoryMapData.MAP_Z + TerritoryMapData.MAP_H);
+			savedScale = clamp(flying ? flyToScale : camScale, MIN_SCALE, MAX_SCALE);
+			Minecraft mc = Minecraft.getInstance();
+			if (mc != null && mc.player != null) {
+				savedCameraAccount = mc.player.getUUID();
+			}
+			hasSavedCamera = true;
+		}
 		TerritoryMapService.noteMapUsed();
 		TerritoryMapTexture.scheduleRelease();
 	}
