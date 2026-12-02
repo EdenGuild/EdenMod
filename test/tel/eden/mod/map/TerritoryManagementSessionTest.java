@@ -147,6 +147,16 @@ class TerritoryManagementSessionTest {
 		assertEquals(ConnectionType.DIRECT_HQ, conns.get("nemract"));
 		assertEquals(ConnectionType.CONNECTED, conns.get("selchar"));
 		assertEquals(ConnectionType.DISCONNECTED, conns.get("ahmsord"));
+
+		Map<String, Integer> dists = TerritoryManagementSession.computeHqDistances(List.of(hq, neighbor, hop2, island), adj);
+		assertEquals(0, dists.get("detlas"));
+		assertEquals(1, dists.get("nemract"));
+		assertEquals(2, dists.get("selchar"));
+		assertNull(dists.get("ahmsord"));
+		assertEquals("0:00", TerritoryManagementSession.formatTravelTime(dists.get("detlas")));
+		assertEquals("1:00", TerritoryManagementSession.formatTravelTime(dists.get("nemract")));
+		assertEquals("2:00", TerritoryManagementSession.formatTravelTime(dists.get("selchar")));
+		assertEquals("No route", TerritoryManagementSession.formatTravelTime(dists.get("ahmsord")));
 	}
 
 	@Test

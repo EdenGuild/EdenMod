@@ -349,6 +349,7 @@ public final class TerritoryManageMapScreen extends Screen {
 	private List<RenderPair> cachedPairs = List.of();
 	private List<ManagedEdge> cachedEdges = List.of();
 	private Map<String, ConnectionType> cachedConnections = Map.of();
+	private Map<String, Integer> cachedHqDistances = Map.of();
 
 	private int cachedGuideVersion = -1;
 	private TerritoryPreset cachedGuidePreset = null;
@@ -568,6 +569,7 @@ public final class TerritoryManageMapScreen extends Screen {
 		}
 		cachedEdges = List.copyOf(edges);
 		cachedConnections = TerritoryManagementSession.computeConnections(session.territories(), snapshot, finished);
+		cachedHqDistances = TerritoryManagementSession.computeHqDistances(session.territories(), snapshot);
 	}
 
 	private void refreshGuideStep() {
@@ -1366,7 +1368,7 @@ public final class TerritoryManageMapScreen extends Screen {
 		boolean hasAlerts = !terr.alerts().isEmpty();
 
 		int cardW = Math.max(224, Math.min(Math.max(224, mapWidth() / 2), this.font.width(terr.name()) + (terr.hq() ? 26 : 16)));
-		int bodyH = 12 + resRows * 10 + (resRows > 0 ? 6 : 0) + 22 + (cdMs > 0L ? 10 : 0) + (hasTreasury ? 16 : 0) + (defEntries.isEmpty() ? 0 : 16 + defEntries.size() * 10) + (bonusEntries.isEmpty() ? 0 : 16 + bonusEntries.size() * 10) + (hasAlerts ? 16 + terr.alerts().size() * 10 : 0);
+		int bodyH = 12 + resRows * 10 + (resRows > 0 ? 6 : 0) + 32 + (cdMs > 0L ? 10 : 0) + (hasTreasury ? 16 : 0) + (defEntries.isEmpty() ? 0 : 16 + defEntries.size() * 10) + (bonusEntries.isEmpty() ? 0 : 16 + bonusEntries.size() * 10) + (hasAlerts ? 16 + terr.alerts().size() * 10 : 0);
 		int nameH = 20;
 		int totalH = bodyH + nameH + 4;
 
@@ -1423,6 +1425,14 @@ public final class TerritoryManageMapScreen extends Screen {
 			g.drawString(this.font, TerritoryMapData.formatCountdown(cdMs), left + 7 + this.font.width(cdPrefix), ry, 0xFFE9C15E, false);
 			ry += 10;
 		}
+
+		Integer hqHops = cachedHqDistances.get(terr.canonicalKey());
+		String travelPrefix = "Travel: ";
+		String travelVal = TerritoryManagementSession.formatTravelTime(hqHops);
+		int travelCol = hqHops == null ? TerritoryManagementSession.COLOR_DISCONNECTED : (hqHops == 0 ? TerritoryManagementSession.COLOR_HQ : 0xFF55FFFF);
+		g.drawString(this.font, travelPrefix, left + 7, ry, TerritoryManagementSession.COLOR_GRAY, false);
+		g.drawString(this.font, travelVal, left + 7 + this.font.width(travelPrefix), ry, travelCol, false);
+		ry += 10;
 		ry += 2;
 
 		if (hasTreasury) {

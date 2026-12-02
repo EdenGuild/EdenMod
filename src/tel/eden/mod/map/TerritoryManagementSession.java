@@ -1142,11 +1142,7 @@ public final class TerritoryManagementSession {
 		return "VERY_LOW";
 	}
 
-	/** BFS from HQ over the trade-route graph constrained to managed territories. */
-	public static Map<String, ConnectionType> computeConnections(Collection<ManagedTerritory> managed, TerritoryMapSnapshot snapshot, boolean initialLoadFinished) {
-		if (managed == null || managed.isEmpty()) {
-			return Map.of();
-		}
+	private static Map<String, Set<String>> buildTradeAdjacency(TerritoryMapSnapshot snapshot) {
 		Map<String, Set<String>> adj = new HashMap<>();
 		if (snapshot != null) {
 			for (MapTerritory t : snapshot.territories()) {
@@ -1159,7 +1155,60 @@ public final class TerritoryManagementSession {
 				}
 			}
 		}
-		return computeConnections(managed, adj, initialLoadFinished);
+		return adj;
+	}
+
+	/** BFS from HQ over the trade-route graph constrained to managed territories. */
+	public static Map<String, ConnectionType> computeConnections(Collection<ManagedTerritory> managed, TerritoryMapSnapshot snapshot, boolean initialLoadFinished) {
+		if (managed == null || managed.isEmpty()) {
+			return Map.of();
+		}
+		return computeConnections(managed, buildTradeAdjacency(snapshot), initialLoadFinished);
+	}
+
+	/** Compute shortest hop count from HQ along managed territories' trade routes (absent if unreachable). */
+	public static Map<String, Integer> computeHqDistances(Collection<ManagedTerritory> managed, TerritoryMapSnapshot snapshot) {
+		if (managed == null || managed.isEmpty()) {
+			return Map.of();
+		}
+		return computeHqDistances(managed, buildTradeAdjacency(snapshot));
+	}
+
+	static Map<String, Integer> computeHqDistances(Collection<ManagedTerritory> managed, Map<String, Set<String>> tradeAdj) {
+		Map<String, ManagedTerritory> byKeyMap = new HashMap<>();
+		ManagedTerritory hq = null;
+		for (ManagedTerritory t : managed) {
+			byKeyMap.put(t.canonicalKey(), t);
+			if (t.hq() && hq == null) {
+				hq = t;
+			}
+		}
+		if (hq == null) {
+			return Map.of();
+		}
+		Map<String, Integer> dist = new HashMap<>();
+		dist.put(hq.canonicalKey(), 0);
+		ArrayDeque<String> queue = new ArrayDeque<>();
+		queue.add(hq.canonicalKey());
+		while (!queue.isEmpty()) {
+			String cur = queue.poll();
+			int nextDist = dist.get(cur) + 1;
+			for (String next : tradeAdj.getOrDefault(cur, Set.of())) {
+				if (!byKeyMap.containsKey(next) || dist.containsKey(next)) {
+					continue;
+				}
+				dist.put(next, nextDist);
+				queue.add(next);
+			}
+		}
+		return dist;
+	}
+
+	public static String formatTravelTime(Integer hops) {
+		if (hops == null || hops < 0) {
+			return "No route";
+		}
+		return hops + ":00";
 	}
 
 	static Map<String, ConnectionType> computeConnections(Collection<ManagedTerritory> managed, Map<String, Set<String>> tradeAdj) {
