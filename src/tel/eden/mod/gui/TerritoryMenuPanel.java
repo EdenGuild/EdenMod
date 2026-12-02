@@ -35,6 +35,7 @@ public final class TerritoryMenuPanel {
 	}
 
 	private static boolean dropdownOpen = false;
+	private static boolean lastRenderedShowSkip = false;
 
 	public static boolean isDropdownOpen() {
 		return dropdownOpen;
@@ -108,6 +109,7 @@ public final class TerritoryMenuPanel {
 		renderButton(graphics, font, btnUnselX, btnY, btnUnselW, btnH, "Unselect", mouseX, mouseY, edenStyle, false);
 
 		boolean showSkip = hasActive && (step != null && step.action() != TerritoryGuideController.ActionType.NONE && step.action() != TerritoryGuideController.ActionType.ALL_COMPLETE);
+		lastRenderedShowSkip = showSkip;
 		int btnSkipX = btnUnselX + btnUnselW + 3;
 		int btnSkipW = 34;
 		if (showSkip) {
@@ -467,7 +469,8 @@ public final class TerritoryMenuPanel {
 			return false;
 		}
 
-		if (TerritoryGuideController.hasActivePreset() && mouseX >= btnSkipX && mouseX < btnSkipX + btnSkipW && mouseY >= btnY && mouseY < btnY + btnH) {
+		boolean showSkip = lastRenderedShowSkip && TerritoryGuideController.hasActivePreset();
+		if (showSkip && mouseX >= btnSkipX && mouseX < btnSkipX + btnSkipW && mouseY >= btnY && mouseY < btnY + btnH) {
 			if (button == 0) {
 				TerritoryGuideController.skipForward();
 				if (mc.gui != null) {
@@ -483,7 +486,7 @@ public final class TerritoryMenuPanel {
 		}
 
 		// Clickable instruction / [Locate] area pans map to target territory
-		int textX = TerritoryGuideController.hasActivePreset() ? (btnSkipX + btnSkipW + 6) : (btnUnselX + btnUnselW + 6);
+		int textX = showSkip ? (btnSkipX + btnSkipW + 6) : (btnUnselX + btnUnselW + 6);
 		if (onFocusTarget != null && mouseX >= textX - 3 && mouseX < barX + barWidth - 4 && mouseY >= btnY && mouseY < btnY + btnH) {
 			onFocusTarget.run();
 			return false;

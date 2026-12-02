@@ -226,6 +226,9 @@ public final class TerritoryManageMapScreen extends Screen {
 		if (containerId == backRedirectLastContainerId) {
 			return false;
 		}
+		if (mc.screen instanceof AbstractContainerScreen<?> cs && strippedTitleOf(cs).contains("Loadouts")) {
+			return false;
+		}
 		if (slot == TERRITORY_MANAGEMENT_SLOT && stackContains(stack, "territories")) {
 			backRedirectLastContainerId = containerId;
 			backRedirectDeadlineMs = 0L;
