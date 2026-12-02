@@ -25,6 +25,11 @@ import tel.eden.mod.war.eco.TerritoryPresetCodec;
  */
 public final class TerritoryMenuPanel {
 	public static final int BAR_HEIGHT = 24;
+	private static final int DROP_W = 228;
+	private static final int COPY_OFF = 56;
+	private static final int RENAME_OFF = 38;
+	private static final int DELETE_OFF = 20;
+	private static final int ACTION_W = 16;
 
 	private TerritoryMenuPanel() {
 	}
@@ -135,20 +140,19 @@ public final class TerritoryMenuPanel {
 		}
 
 		if (dropdownOpen) {
-			renderPresetDropdown(graphics, font, btnSelX, btnY + btnH + 2, mouseX, mouseY, edenStyle);
+			renderPresetDropdown(screen, graphics, font, btnSelX, btnY + btnH + 2, mouseX, mouseY, edenStyle);
 		}
 	}
 
-	private static void renderPresetDropdown(GuiGraphics graphics, Font font, int x, int y, int mouseX, int mouseY, boolean edenStyle) {
+	private static void renderPresetDropdown(Screen screen, GuiGraphics graphics, Font font, int x, int y, int mouseX, int mouseY, boolean edenStyle) {
 		Map<String, String> presets = TerritoryGuideController.savedPresets();
 		int count = presets.size();
-		int dropW = 210;
 		int headerH = 18;
 		int rowH = 16;
 		int dropH = headerH + (1 + Math.max(1, count)) * rowH + 4;
 
-		graphics.fill(x, y, x + dropW, y + dropH, edenStyle ? 0xF50B100D : 0xF510141D);
-		graphics.renderOutline(x, y, dropW, dropH, edenStyle ? 0x38FFFFFF : 0xFF3E4A5B);
+		graphics.fill(x, y, x + DROP_W, y + dropH, edenStyle ? 0xF50B100D : 0xF510141D);
+		graphics.renderOutline(x, y, DROP_W, dropH, edenStyle ? 0x38FFFFFF : 0xFF3E4A5B);
 
 		graphics.drawString(font, "§6Saved Presets (" + count + "):", x + 6, y + 5, 0xFFE9C15E);
 
@@ -157,36 +161,60 @@ public final class TerritoryMenuPanel {
 		int hoverFill = edenStyle ? 0x2846C67E : 0xFF2A394D;
 
 		boolean isNoneActive = !TerritoryGuideController.hasActivePreset();
-		boolean noneHover = mouseX >= x + 4 && mouseX < x + dropW - 4 && mouseY >= curY && mouseY < curY + rowH;
+		boolean noneHover = mouseX >= x + 4 && mouseX < x + DROP_W - 4 && mouseY >= curY && mouseY < curY + rowH;
 		if (noneHover) {
-			graphics.fill(x + 2, curY, x + dropW - 4, curY + rowH, hoverFill);
+			graphics.fill(x + 2, curY, x + DROP_W - 4, curY + rowH, hoverFill);
 		}
 		String noneBullet = isNoneActive ? "§a● " : "§7○ ";
 		graphics.drawString(font, noneBullet + "§7None §8(Unselect)", x + 6, curY + 4, isNoneActive ? 0xFF55FF55 : 0xFFCCCCCC);
 		curY += rowH;
 
+		String hoveredTip = null;
 		if (presets.isEmpty()) {
 			graphics.drawString(font, "§7No presets saved yet.", x + 8, curY + 4, 0xFFAAAAAA);
 		} else {
 			for (String pName : presets.keySet()) {
 				boolean isActive = pName.equalsIgnoreCase(active);
-				boolean rowHover = mouseX >= x + 4 && mouseX < x + dropW - 40 && mouseY >= curY && mouseY < curY + rowH;
-				boolean renHover = mouseX >= x + dropW - 38 && mouseX < x + dropW - 22 && mouseY >= curY && mouseY < curY + rowH;
-				boolean delHover = mouseX >= x + dropW - 20 && mouseX < x + dropW - 4 && mouseY >= curY && mouseY < curY + rowH;
+				int copyX = x + DROP_W - COPY_OFF;
+				int renX = x + DROP_W - RENAME_OFF;
+				int delX = x + DROP_W - DELETE_OFF;
+				boolean rowHover = mouseX >= x + 4 && mouseX < copyX - 2 && mouseY >= curY && mouseY < curY + rowH;
+				boolean copyHover = mouseX >= copyX && mouseX < copyX + ACTION_W && mouseY >= curY && mouseY < curY + rowH;
+				boolean renHover = mouseX >= renX && mouseX < renX + ACTION_W && mouseY >= curY && mouseY < curY + rowH;
+				boolean delHover = mouseX >= delX && mouseX < delX + ACTION_W && mouseY >= curY && mouseY < curY + rowH;
 
 				if (rowHover) {
-					graphics.fill(x + 2, curY, x + dropW - 40, curY + rowH, hoverFill);
+					graphics.fill(x + 2, curY, copyX - 2, curY + rowH, hoverFill);
 				}
 
 				String bullet = isActive ? "§a● " : "§7○ ";
-				String label = bullet + font.plainSubstrByWidth(pName, dropW - 54);
+				String label = bullet + font.plainSubstrByWidth(pName, DROP_W - 72);
 				graphics.drawString(font, label, x + 6, curY + 4, isActive ? 0xFF55FF55 : 0xFFDDDDDD);
 
-				graphics.drawString(font, renHover ? "§e[R]" : "§8[r]", x + dropW - 38, curY + 4, renHover ? 0xFFFFAA00 : 0xFF888888);
-				graphics.drawString(font, delHover ? "§c[X]" : "§8[x]", x + dropW - 20, curY + 4, delHover ? 0xFFFF5555 : 0xFF888888);
+				graphics.drawString(font, copyHover ? "§b[C]" : "§8[c]", copyX, curY + 4, copyHover ? 0xFF55FFFF : 0xFF888888);
+				graphics.drawString(font, renHover ? "§e[R]" : "§8[r]", renX, curY + 4, renHover ? 0xFFFFAA00 : 0xFF888888);
+				graphics.drawString(font, delHover ? "§c[X]" : "§8[x]", delX, curY + 4, delHover ? 0xFFFF5555 : 0xFF888888);
+
+				if (copyHover) {
+					hoveredTip = "Copy";
+				} else if (renHover) {
+					hoveredTip = "Rename";
+				} else if (delHover) {
+					hoveredTip = "Delete";
+				}
 
 				curY += rowH;
 			}
+		}
+
+		if (hoveredTip != null) {
+			int tw = font.width(hoveredTip) + 8;
+			int th = 13;
+			int tx = Math.max(2, Math.min(screen.width - tw - 2, mouseX + 8));
+			int ty = Math.max(2, Math.min(screen.height - th - 2, mouseY - 14));
+			graphics.fill(tx, ty, tx + tw, ty + th, 0xF50B100D);
+			graphics.renderOutline(tx, ty, tw, th, 0xFF46C67E);
+			graphics.drawString(font, hoveredTip, tx + 4, ty + 3, 0xFFFFFFFF);
 		}
 	}
 
@@ -268,16 +296,15 @@ public final class TerritoryMenuPanel {
 		if (dropdownOpen) {
 			Map<String, String> presets = TerritoryGuideController.savedPresets();
 			int count = presets.size();
-			int dropW = 210;
 			int headerH = 18;
 			int rowH = 16;
 			int dropH = headerH + (1 + Math.max(1, count)) * rowH + 4;
 			int dropX = btnSelX;
 			int dropY = btnY + btnH + 2;
 
-			if (mouseX >= dropX && mouseX < dropX + dropW && mouseY >= dropY && mouseY < dropY + dropH) {
+			if (mouseX >= dropX && mouseX < dropX + DROP_W && mouseY >= dropY && mouseY < dropY + dropH) {
 				int curY = dropY + headerH;
-				if (mouseX >= dropX + 4 && mouseX < dropX + dropW - 4 && mouseY >= curY && mouseY < curY + rowH) {
+				if (mouseX >= dropX + 4 && mouseX < dropX + DROP_W - 4 && mouseY >= curY && mouseY < curY + rowH) {
 					TerritoryGuideController.unselectPreset();
 					dropdownOpen = false;
 					if (mc.gui != null) {
@@ -288,12 +315,28 @@ public final class TerritoryMenuPanel {
 				curY += rowH;
 
 				for (String pName : new ArrayList<>(presets.keySet())) {
-					if (mouseX >= dropX + dropW - 38 && mouseX < dropX + dropW - 22 && mouseY >= curY && mouseY < curY + rowH) {
+					int copyX = dropX + DROP_W - COPY_OFF;
+					int renX = dropX + DROP_W - RENAME_OFF;
+					int delX = dropX + DROP_W - DELETE_OFF;
+					if (mouseX >= copyX && mouseX < copyX + ACTION_W && mouseY >= curY && mouseY < curY + rowH) {
+						dropdownOpen = false;
+						String code = presets.get(pName);
+						if (code != null && !code.isEmpty()) {
+							mc.keyboardHandler.setClipboard(code);
+							if (mc.gui != null) {
+								mc.gui.getChat().addMessage(Component.literal("§a[Eden] Copied preset '" + pName + "' to clipboard!"));
+							}
+						} else if (mc.gui != null) {
+							mc.gui.getChat().addMessage(Component.literal("§c[Eden] Preset '" + pName + "' has no saved code."));
+						}
+						return false;
+					}
+					if (mouseX >= renX && mouseX < renX + ACTION_W && mouseY >= curY && mouseY < curY + rowH) {
 						dropdownOpen = false;
 						mc.setScreen(new RenamePresetScreen(screen, pName));
 						return false;
 					}
-					if (mouseX >= dropX + dropW - 20 && mouseX < dropX + dropW && mouseY >= curY && mouseY < curY + rowH) {
+					if (mouseX >= delX && mouseX < delX + ACTION_W && mouseY >= curY && mouseY < curY + rowH) {
 						dropdownOpen = false;
 						mc.setScreen(new ConfirmScreen(confirmed -> {
 							if (confirmed) {
@@ -306,7 +349,7 @@ public final class TerritoryMenuPanel {
 						}, Component.literal("Delete Territory Preset"), Component.literal("Are you sure you want to delete preset '§e" + pName + "§r'?")));
 						return false;
 					}
-					if (mouseX >= dropX + 4 && mouseX < dropX + dropW - 40 && mouseY >= curY && mouseY < curY + rowH) {
+					if (mouseX >= dropX + 4 && mouseX < copyX - 2 && mouseY >= curY && mouseY < curY + rowH) {
 						TerritoryGuideController.selectSavedPreset(pName);
 						dropdownOpen = false;
 						if (mc.gui != null) {

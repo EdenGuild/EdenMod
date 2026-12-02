@@ -515,7 +515,14 @@ class TerritoryManagementSessionTest {
 		cfg.wasMember = Boolean.TRUE;
 		assertTrue(cfg.presetsEnabled());
 		cfg.wasMember = Boolean.FALSE;
-		assertFalse(cfg.presetsEnabled());
+		assertTrue(cfg.presetsEnabled());
+
+		assertTrue(TerritoryManageMapScreen.isBackSlotName("Back"));
+		assertTrue(TerritoryManageMapScreen.isBackSlotName("Go Back"));
+		assertTrue(TerritoryManageMapScreen.isBackSlotName("Back to Manage"));
+		assertTrue(TerritoryManageMapScreen.isBackSlotName("Return"));
+		assertFalse(TerritoryManageMapScreen.isBackSlotName("Apply"));
+		assertFalse(TerritoryManageMapScreen.isBackSlotName(null));
 
 		// Alerts filter and search combination
 		ManagedTerritory noAlert = TerritoryManagementSession.parseTerritoryItem(0, "Ragni", VIEW_LORE, false, null);

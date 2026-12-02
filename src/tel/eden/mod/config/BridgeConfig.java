@@ -265,9 +265,9 @@ public final class BridgeConfig {
 	 */
 	public Boolean wasMember = null;
 
-	/** Preset UI is for guild members only; wasMember is refreshed on every authOk, so it also covers an outage. */
+	/** Preset helper is controlled solely by {@link #territoryMenuSuite} (including for travelers). */
 	public boolean presetsEnabled() {
-		return territoryMenuSuite && (wasMember == null || wasMember);
+		return territoryMenuSuite;
 	}
 
 	/** Active territory preset encoded Base64 or JSON string, or empty. */

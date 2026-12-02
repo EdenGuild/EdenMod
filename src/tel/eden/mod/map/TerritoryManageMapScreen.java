@@ -56,6 +56,7 @@ public final class TerritoryManageMapScreen extends Screen {
 	private static final long SHIFT_BYPASS_WINDOW_MS = 1_500L;
 	private static final long COMMAND_FALLBACK_DELAY_TICKS = 12L;
 	private static final long BACK_REDIRECT_TIMEOUT_MS = 4_000L;
+	private static final long SESSION_NULL_GRACE_MS = 2_500L;
 	private static final long EXT_MANAGE_DELAY_MS = 750L;
 	private static final long EXT_MANAGE_TIMEOUT_MS = 6_000L;
 	private static final int COMPASS_INVENTORY_SLOT = 43;
@@ -103,8 +104,10 @@ public final class TerritoryManageMapScreen extends Screen {
 	private static boolean presetBarCollapsed = false;
 	private static long lastShiftClickMs = 0L;
 	private static boolean customScreenSessionActive = false;
+	private static long sessionClosedAtMs = 0L;
 	private static long backRedirectDeadlineMs = 0L;
 	private static int backRedirectLastContainerId = -1;
+	private static String lastKnownHqKey = null;
 
 	// Pending fallback when opening a territory's Manage menu from TerritoryMapScreen
 	private static String pendingExtTarget = null;
@@ -123,60 +126,118 @@ public final class TerritoryManageMapScreen extends Screen {
 		showOutputPanel = true;
 		outputCollapsed = false;
 		lastShiftClickMs = 0L;
+		lastKnownHqKey = null;
 		clearBackRedirectState();
 		clearExternalManageFallback();
 	}
 
 	private static void clearBackRedirectState() {
 		customScreenSessionActive = false;
+		sessionClosedAtMs = 0L;
 		backRedirectDeadlineMs = 0L;
 		backRedirectLastContainerId = -1;
 	}
 
+	static boolean isBackSlotName(String clean) {
+		if (clean == null || clean.isBlank()) {
+			return false;
+		}
+		String lower = clean.trim().toLowerCase(Locale.ROOT);
+		return lower.equals("back") || lower.equals("go back") || lower.startsWith("back ") || lower.startsWith("return");
+	}
+
 	/** Track Back button clicks inside submenus opened from the custom territory screen. */
 	public static void onContainerSlotClicked(AbstractContainerMenu menu, Slot slot) {
+		long now = System.currentTimeMillis();
+		if (sessionClosedAtMs > 0L && now - sessionClosedAtMs > SESSION_NULL_GRACE_MS && now > backRedirectDeadlineMs) {
+			clearBackRedirectState();
+			return;
+		}
 		if (!customScreenSessionActive || menu == null || slot == null || !slot.hasItem() || !TerritoryContainerScanner.isContainerSlot(menu, slot)) {
 			return;
 		}
+		// Never boomerang back into Territories when clicking Back inside <Guild>: Manage itself.
+		if (slotContains(menu, TERRITORY_MANAGEMENT_SLOT, "territories")) {
+			return;
+		}
 		String clean = TerritoryManagementSession.cleanHoverName(slot.getItem().getHoverName().getString());
-		if ("Back".equalsIgnoreCase(clean)) {
-			backRedirectDeadlineMs = System.currentTimeMillis() + BACK_REDIRECT_TIMEOUT_MS;
+		if (isBackSlotName(clean)) {
+			backRedirectDeadlineMs = now + BACK_REDIRECT_TIMEOUT_MS;
 			backRedirectLastContainerId = -1;
 		}
 	}
 
-	/** Clear the custom-screen session when the user closes chest menus back to gameplay. */
+	/** Preserve the session across brief null-screen packet transitions while expiring stale sessions. */
 	public static void onScreenChanged(Screen incoming) {
-		if (incoming == null && System.currentTimeMillis() > backRedirectDeadlineMs) {
+		long now = System.currentTimeMillis();
+		if (incoming instanceof TerritoryManageMapScreen) {
+			customScreenSessionActive = true;
+			sessionClosedAtMs = 0L;
+			return;
+		}
+		if (incoming instanceof AbstractContainerScreen<?>) {
+			if (sessionClosedAtMs > 0L && now - sessionClosedAtMs > SESSION_NULL_GRACE_MS && now > backRedirectDeadlineMs) {
+				clearBackRedirectState();
+			} else {
+				sessionClosedAtMs = 0L;
+			}
+			return;
+		}
+		if (incoming == null) {
+			if (customScreenSessionActive && sessionClosedAtMs == 0L) {
+				sessionClosedAtMs = now;
+			}
+			return;
+		}
+		if (now > backRedirectDeadlineMs) {
 			clearBackRedirectState();
 		}
 	}
 
 	/** Auto-click Territories (slot 14) on Guild Manage so Back returns to this screen like Wynntils. */
 	public static void onBackRedirectContainerContent(Minecraft mc, int containerId, List<ItemStack> items) {
-		if (backRedirectDeadlineMs == 0L || mc == null || mc.player == null || mc.gameMode == null) {
+		if (backRedirectDeadlineMs == 0L || items == null) {
 			return;
+		}
+		if (TERRITORY_MANAGEMENT_SLOT < items.size() && handleBackRedirectSlot(mc, containerId, TERRITORY_MANAGEMENT_SLOT, items.get(TERRITORY_MANAGEMENT_SLOT))) {
+			return;
+		}
+		if (GUILD_MANAGEMENT_SLOT < items.size()) {
+			handleBackRedirectSlot(mc, containerId, GUILD_MANAGEMENT_SLOT, items.get(GUILD_MANAGEMENT_SLOT));
+		}
+	}
+
+	/** Also handle delayed per-slot container updates so Back redirect works even if SetContent arrives empty. */
+	public static void onBackRedirectContainerSlot(Minecraft mc, int containerId, int slot, ItemStack stack) {
+		if (slot == TERRITORY_MANAGEMENT_SLOT || slot == GUILD_MANAGEMENT_SLOT) {
+			handleBackRedirectSlot(mc, containerId, slot, stack);
+		}
+	}
+
+	private static boolean handleBackRedirectSlot(Minecraft mc, int containerId, int slot, ItemStack stack) {
+		if (backRedirectDeadlineMs == 0L || mc == null || mc.player == null || mc.gameMode == null) {
+			return false;
 		}
 		if (System.currentTimeMillis() > backRedirectDeadlineMs) {
 			backRedirectDeadlineMs = 0L;
 			backRedirectLastContainerId = -1;
-			return;
+			return false;
 		}
 		if (containerId == backRedirectLastContainerId) {
-			return;
+			return false;
 		}
-		if (itemsContain(items, TERRITORY_MANAGEMENT_SLOT, "territories")) {
+		if (slot == TERRITORY_MANAGEMENT_SLOT && stackContains(stack, "territories")) {
 			backRedirectLastContainerId = containerId;
 			backRedirectDeadlineMs = 0L;
 			mc.gameMode.handleInventoryMouseClick(containerId, TERRITORY_MANAGEMENT_SLOT, 0, ClickType.PICKUP, mc.player);
-		} else if (itemsContain(items, GUILD_MANAGEMENT_SLOT, "guild")) {
+			return true;
+		}
+		if (slot == GUILD_MANAGEMENT_SLOT && stackContains(stack, "guild")) {
 			backRedirectLastContainerId = containerId;
 			mc.gameMode.handleInventoryMouseClick(containerId, GUILD_MANAGEMENT_SLOT, 0, ClickType.PICKUP, mc.player);
-		} else if (hasAnyContainerItem(items)) {
-			// Landed on an intermediate menu (e.g., Upgrades Back -> <Territory>: Manage); keep session active.
-			backRedirectDeadlineMs = 0L;
-			backRedirectLastContainerId = -1;
+			return true;
 		}
+		return false;
 	}
 
 	/** Check whether a guild war tower boss bar is active even if WarDPS HUD is disabled. */
@@ -280,10 +341,10 @@ public final class TerritoryManageMapScreen extends Screen {
 	}
 
 	private static boolean itemsContain(List<ItemStack> items, int slot, String needle) {
-		if (items == null || slot < 0 || slot >= items.size()) {
-			return false;
-		}
-		ItemStack st = items.get(slot);
+		return items != null && slot >= 0 && slot < items.size() && stackContains(items.get(slot), needle);
+	}
+
+	private static boolean stackContains(ItemStack st, String needle) {
 		if (st == null || st.isEmpty()) {
 			return false;
 		}
@@ -321,6 +382,7 @@ public final class TerritoryManageMapScreen extends Screen {
 			return null;
 		}
 		customScreenSessionActive = true;
+		sessionClosedAtMs = 0L;
 		backRedirectDeadlineMs = 0L;
 		backRedirectLastContainerId = -1;
 		return new TerritoryManageMapScreen(cs.getMenu(), title, mod);
@@ -611,11 +673,22 @@ public final class TerritoryManageMapScreen extends Screen {
 		}
 		Minecraft mc = Minecraft.getInstance();
 		float hqScale = defaultHqScale(mc);
-		MapTerritory hqPoly = findPoly(session.hqTerritory());
+		ManagedTerritory liveHq = session.hqTerritory();
+		MapTerritory hqPoly = findPoly(liveHq);
 		if (hqPoly != null) {
+			lastKnownHqKey = liveHq.canonicalKey();
 			setCenter(hqPoly.centerX(), hqPoly.centerZ(), hqScale);
 			fitted = true;
 			centeredOnHq = true;
+			return;
+		}
+		MapTerritory cachedHq = lastKnownHqKey != null ? polyByKey.get(lastKnownHqKey) : null;
+		if (cachedHq != null) {
+			setCenter(cachedHq.centerX(), cachedHq.centerZ(), hqScale);
+			fitted = true;
+			if (session.isInitialLoadFinished()) {
+				centeredOnHq = true;
+			}
 			return;
 		}
 		if (session.isInitialLoadFinished()) {
@@ -1044,8 +1117,7 @@ public final class TerritoryManageMapScreen extends Screen {
 	}
 
 	private boolean canUsePresets() {
-		BridgeConfig cfg = mod != null ? mod.config() : null;
-		return cfg != null && (cfg.wasMember == null || cfg.wasMember);
+		return mod != null && mod.config() != null;
 	}
 
 	private void togglePresets() {
