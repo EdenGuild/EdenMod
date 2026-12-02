@@ -259,8 +259,9 @@ public final class TerritoryMenuPanel {
 	}
 
 	private static boolean handleMouseClickAt(Screen screen, int barX, int barY, int barWidth, double mouseX, double mouseY, int button, Map<String, TerritoryPreset.TerritoryLoadout> fallbackLoadouts, Runnable onFocusTarget) {
-		BridgeConfig config = EdenModClient.instance().config();
-		if (config == null || !config.presetsEnabled() || (button != 0 && button != 1)) {
+		EdenModClient mod = EdenModClient.instance();
+		BridgeConfig config = mod != null ? mod.config() : null;
+		if (mod == null || mod.isObserver() || config == null || !config.presetsEnabled() || (button != 0 && button != 1)) {
 			return true;
 		}
 

@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.google.gson.Gson;
 import org.junit.jupiter.api.Test;
+import tel.eden.mod.EdenModClient;
 
 class BridgeConfigTest {
 	@Test
@@ -94,5 +95,14 @@ class BridgeConfigTest {
 		BridgeConfig.migrateLegacyFields(loaded);
 		assertTrue(loaded.enabled);
 		assertFalse(loaded.partyAnnounce);
+	}
+
+	@Test
+	void observersExcludeOnlyVerifiedMembersAndTravelers() {
+		assertTrue(EdenModClient.isObserverStatus(EdenModClient.BridgeStatus.UNKNOWN));
+		assertTrue(EdenModClient.isObserverStatus(EdenModClient.BridgeStatus.NOT_LINKED));
+		assertTrue(EdenModClient.isObserverStatus(EdenModClient.BridgeStatus.NOT_MEMBER));
+		assertFalse(EdenModClient.isObserverStatus(EdenModClient.BridgeStatus.TRAVELER));
+		assertFalse(EdenModClient.isObserverStatus(EdenModClient.BridgeStatus.FULL));
 	}
 }

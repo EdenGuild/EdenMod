@@ -362,7 +362,7 @@ public final class TerritoryManageMapScreen extends Screen implements EdenBackdr
 			return false;
 		}
 		EdenModClient mod = EdenModClient.instance();
-		if (mod == null || mod.config() == null || !mod.config().customTerritoryManagementScreen) {
+		if (mod == null || mod.isObserver() || mod.config() == null || !mod.config().customTerritoryManagementScreen) {
 			return false;
 		}
 		return WYNNTILS_SCREEN_CLASS.equals(incoming.getClass().getName());
@@ -371,7 +371,7 @@ public final class TerritoryManageMapScreen extends Screen implements EdenBackdr
 	/** Return a replacement management screen when enabled (unless bypassed via Shift). */
 	public static Screen interceptScreen(Minecraft mc, Screen incoming) {
 		EdenModClient mod = EdenModClient.instance();
-		if (mod == null || mod.config() == null || !mod.config().customTerritoryManagementScreen) {
+		if (mod == null || mod.isObserver() || mod.config() == null || !mod.config().customTerritoryManagementScreen) {
 			return null;
 		}
 		if (!(incoming instanceof AbstractContainerScreen<?> cs)) {
@@ -639,8 +639,7 @@ public final class TerritoryManageMapScreen extends Screen implements EdenBackdr
 	}
 
 	private void refreshGuideStep() {
-		BridgeConfig cfg = mod != null ? mod.config() : null;
-		if (cfg == null || !cfg.presetsEnabled()) {
+		if (!arePresetsActive()) {
 			cachedGuideStep = GuideStep.NONE;
 			cachedGuideTargetKeys = Set.of();
 			return;
@@ -818,8 +817,7 @@ public final class TerritoryManageMapScreen extends Screen implements EdenBackdr
 		syncSnapshot();
 		ensureRenderCache();
 
-		BridgeConfig cfg = mod != null ? mod.config() : null;
-		boolean presetsOn = cfg != null && cfg.presetsEnabled();
+		boolean presetsOn = arePresetsActive();
 		boolean showPresetBar = presetsOn && !presetBarCollapsed;
 		if (presetsOn) {
 			if (session.dataVersion() != cachedGuideVersion || TerritoryGuideController.activePreset() != cachedGuidePreset) {
@@ -1121,7 +1119,11 @@ public final class TerritoryManageMapScreen extends Screen implements EdenBackdr
 	}
 
 	private boolean canUsePresets() {
-		return mod != null && mod.config() != null;
+		return mod != null && !mod.isObserver() && mod.config() != null;
+	}
+
+	private boolean arePresetsActive() {
+		return canUsePresets() && mod.config().presetsEnabled();
 	}
 
 	private void togglePresets() {
@@ -1687,8 +1689,7 @@ public final class TerritoryManageMapScreen extends Screen implements EdenBackdr
 		double mx = event.x();
 		double my = event.y();
 
-		BridgeConfig cfg = mod != null ? mod.config() : null;
-		if (cfg != null && cfg.presetsEnabled() && !presetBarCollapsed) {
+		if (arePresetsActive() && !presetBarCollapsed) {
 			if (!TerritoryMenuPanel.handleDockedMouseClick(this, presetBarX, presetBarY, presetBarW, mx, my, event.button(), session.currentLoadouts(), this::focusGuideTargets)) {
 				cachedGuideVersion = -1;
 				return true;

@@ -279,7 +279,8 @@ public abstract class ChatScreenMixin {
 		// Runs regardless of the emote-tool settings: left-clicking an attack-timer row
 		// points Wynncraft's compass at that territory; right-clicking marks you heading
 		// there (a head shared with the guild).
-		if (AttackTimerMenu.mouseClicked(EdenModClient.instance().config(), event.x(), event.y(), event.button())) {
+		EdenModClient mod = EdenModClient.instance();
+		if (mod != null && !mod.isObserver() && AttackTimerMenu.mouseClicked(mod.config(), event.x(), event.y(), event.button())) {
 			cir.setReturnValue(true);
 		}
 	}
