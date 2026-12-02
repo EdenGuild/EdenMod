@@ -1,7 +1,9 @@
 package tel.eden.mod.raid;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -106,5 +108,14 @@ class WatchedBeamTrackerTest {
 		WatchedBeamTracker.onSound(CHIME, 1.5f, tick(778));
 		WatchedBeamTracker.onSound(CHIME, 1.0f, tick(820));
 		assertEquals("1", WatchedBeamTracker.getStatusText(tick(821)));
+	}
+
+	@Test
+	void onlyRunsInTheBossRoomWhenWynntilsKnowsTheRoom() {
+		assertTrue(WatchedBeamTracker.inBossRoom(true, "The ##### Anomaly"));
+		assertFalse(WatchedBeamTracker.inBossRoom(true, "Twisted Jungle"));
+		assertFalse(WatchedBeamTracker.inBossRoom(true, ""));
+		assertFalse(WatchedBeamTracker.inBossRoom(true, null));
+		assertTrue(WatchedBeamTracker.inBossRoom(false, null));
 	}
 }

@@ -34,6 +34,7 @@ public final class WatchedBeamTracker {
 	static final String CHIME_PATH = "entity.evoker.prepare_summon";
 	static final String THUNDER_PATH = "item.trident.thunder";
 	static final String EMERGE_PATH = "entity.warden.emerge";
+	static final String BOSS_ROOM = "The ##### Anomaly";
 	/** Obelisks rise 61 ticks before the first chime of the phase. */
 	static final long EMERGE_LEAD_MS = 3050L;
 	/** The chimes and thunder play on the targeted player; others' land 16+ blocks away. */
@@ -70,18 +71,30 @@ public final class WatchedBeamTracker {
 			return;
 		}
 		String path = packet.getSound().value().location().getPath();
+		if (!path.equals(EMERGE_PATH) && !path.equals(CHIME_PATH) && !path.equals(THUNDER_PATH)) {
+			return;
+		}
+		// The same sounds play in other rooms and raids.
+		if (!inBossRoom(WynntilsRaidBridge.isAvailable(), WynntilsRaidBridge.currentRoomName())) {
+			return;
+		}
 		if (path.equals(EMERGE_PATH)) {
 			// Plays at the obelisk corners, below the floor, so no distance check.
 			onSound(path, packet.getPitch(), timeSupplier.getAsLong());
-			return;
-		}
-		if (!path.equals(CHIME_PATH) && !path.equals(THUNDER_PATH)) {
 			return;
 		}
 		if (mc.player.distanceToSqr(packet.getX(), packet.getY(), packet.getZ()) > NEAR_DISTANCE_SQ) {
 			return;
 		}
 		onSound(path, packet.getPitch(), timeSupplier.getAsLong());
+	}
+
+	/**
+	 * Whether the alert may run: in TNA's boss room by Wynntils' room name (named from its
+	 * "Survive." objective). Without Wynntils there is no room to check, so it always runs.
+	 */
+	static boolean inBossRoom(boolean wynntils, String room) {
+		return !wynntils || BOSS_ROOM.equals(room);
 	}
 
 	static void onSound(String path, float pitch, long now) {
