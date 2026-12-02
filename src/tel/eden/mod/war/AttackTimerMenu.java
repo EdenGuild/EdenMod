@@ -165,8 +165,11 @@ public final class AttackTimerMenu {
 		return soonestTerritory;
 	}
 
-	/** Read-only active war snapshot for rendering attack markers on the territory map. */
-	public record ActiveAttack(String territory, String timeText, String defense) {
+	/** Read-only active war snapshot for rendering attack markers and heads on the territory map. */
+	public record ActiveAttack(String territory, String timeText, String defense, WarQueuer queuer, List<WarGoer> going) {
+		public String queuerName() {
+			return queuer != null ? queuer.name() : "";
+		}
 	}
 
 	/** Territories with an active queued attack right now, soonest first (from the
@@ -179,12 +182,15 @@ public final class AttackTimerMenu {
 		return out;
 	}
 
-	/** Active attacks enriched with scraped/chat defense info. */
+	/** Active attacks enriched with scraped/chat defense, queuer, and who's-going info. */
 	public static List<ActiveAttack> activeAttackOverlays() {
 		List<ActiveAttack> out = new ArrayList<>();
 		for (Upcoming attack : currentAttacks()) {
 			String territory = attack.territory();
-			out.add(new ActiveAttack(territory, attack.time(), plainDefense(territory)));
+			String defense = plainDefense(territory);
+			WarQueuer queuer = queuers.get(territory);
+			List<WarGoer> goers = List.copyOf(going.getOrDefault(territory, List.of()));
+			out.add(new ActiveAttack(territory, attack.time(), defense, queuer, goers));
 		}
 		return out;
 	}
@@ -856,6 +862,11 @@ public final class AttackTimerMenu {
 		return nameFor(mc, goer.uuid(), goer.name());
 	}
 
+	/** Live IGN from the tab list (fresh after a rename), else the board-provided fallback. */
+	public static String displayName(Minecraft mc, String uuidStr, String fallbackName) {
+		return nameFor(mc, uuidStr, fallbackName);
+	}
+
 	private static String nameFor(Minecraft mc, String uuidStr, String fallbackName) {
 		try {
 			UUID uuid = UUID.fromString(uuidStr);
@@ -879,6 +890,26 @@ public final class AttackTimerMenu {
 		return PlayerSkinResolver.skinForId(mc, uuidStr, fallbackName);
 	}
 
+	/** Toggle this full guild member's Going To marker for an active attacked territory. */
+	public static boolean toggleGoing(String territory) {
+		if (territory == null || territory.isEmpty()) {
+			return false;
+		}
+		EdenModClient client = EdenModClient.instance();
+		if (client == null || !client.isFullMember()) {
+			return false;
+		}
+		BridgeWebSocketClient socket = client.socket();
+		if (socket == null || !socket.isConnected()) {
+			return false;
+		}
+		socket.sendWarGoing(territory, secondsLeft(territory));
+		lastReportedInsideByTerritory.remove(territory);
+		pendingInsideByTerritory.remove(territory);
+		pendingSinceByTerritory.remove(territory);
+		return true;
+	}
+
 	/**
 	 * Handle a click on a timer row while the chat screen is open; true if a row was hit.
 	 * Left-click points Wynncraft's compass at the territory; right-click toggles this
@@ -892,13 +923,7 @@ public final class AttackTimerMenu {
 			int[] box = entry.getValue();
 			if (mouseX >= box[0] && mouseX <= box[2] && mouseY >= box[1] && mouseY <= box[3]) {
 				if (button == GLFW.GLFW_MOUSE_BUTTON_RIGHT) {
-					BridgeWebSocketClient socket = EdenModClient.instance().socket();
-					if (socket != null) {
-						socket.sendWarGoing(entry.getKey(), secondsLeft(entry.getKey()));
-						lastReportedInsideByTerritory.remove(entry.getKey());
-						pendingInsideByTerritory.remove(entry.getKey());
-						pendingSinceByTerritory.remove(entry.getKey());
-					}
+					toggleGoing(entry.getKey());
 				} else {
 					int[] middle = TerritoryData.middle(entry.getKey());
 					if (middle != null && Minecraft.getInstance().getConnection() != null) {

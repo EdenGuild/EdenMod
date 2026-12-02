@@ -39,6 +39,8 @@ import tel.eden.mod.map.TerritoryMapData.SpatialGrid;
 import tel.eden.mod.map.TerritoryMapData.TerritoryMapSnapshot;
 import tel.eden.mod.map.TerritoryMapData.TierFilter;
 import tel.eden.mod.map.TerritoryMapData.TowerEstimate;
+import tel.eden.mod.net.WarGoer;
+import tel.eden.mod.net.WarQueuer;
 import tel.eden.mod.util.PlayerSkinResolver;
 import tel.eden.mod.war.AttackTimerMenu;
 import tel.eden.mod.war.AttackTimerMenu.ActiveAttack;
@@ -70,6 +72,11 @@ public final class TerritoryMapScreen extends Screen {
 	static final int BRAND_GREEN = 0xFF46C67E;
 	static final int GOLD_COLOR = 0xFFE9C15E;
 	static final int ATTACK_RED = 0xFFFF5A5A;
+	private static final int WAR_BORDER_GREEN = 0xFF44FF44;
+	private static final int WAR_BORDER_RED = 0xFFFF5050;
+	private static final int WAR_HEAD_SIZE = 10;
+	private static final int WAR_HEAD_GAP = 2;
+	private static final int WAR_MAX_GOING = 5;
 	static final int ROUTE_COLOR = 0x990A100C;
 
 	private enum LeaderboardTab {
@@ -80,6 +87,18 @@ public final class TerritoryMapScreen extends Screen {
 	}
 
 	private record SearchOption(boolean isGuild, String key, String label, String detail) {
+	}
+
+	private record MapHeadBox(int x1, int y1, int x2, int y2, List<String> lines) {
+		boolean contains(double x, double y) {
+			return x >= x1 && x <= x2 && y >= y1 && y <= y2;
+		}
+	}
+
+	private record AttackClickBox(int x1, int y1, int x2, int y2, ActiveAttack attack) {
+		boolean contains(double x, double y) {
+			return x >= x1 && x <= x2 && y >= y1 && y <= y2;
+		}
 	}
 
 	@FunctionalInterface
@@ -182,10 +201,13 @@ public final class TerritoryMapScreen extends Screen {
 
 	private long lastPollMs = 0L;
 	private Map<String, ActiveAttack> attacksByTerr = Map.of();
+	private Map<String, MapTerritory> byNormalizedName = Map.of();
 	private int[] resourceCountsAll = new int[ResourceType.values().length];
 	private int[] resourceCountsDouble = new int[ResourceType.values().length];
 	private final List<ClickRect> uiClickTargets = new ArrayList<>();
 	private final List<ClickRect> inspectClickTargets = new ArrayList<>();
+	private final List<MapHeadBox> attackHeadBoxes = new ArrayList<>();
+	private final List<AttackClickBox> attackClickBoxes = new ArrayList<>();
 
 	public TerritoryMapScreen(Screen parent, EdenModClient mod) {
 		super(Component.literal("Territory Map"));
@@ -229,6 +251,7 @@ public final class TerritoryMapScreen extends Screen {
 			}
 		}
 		syncSnapshotFromClient();
+		refreshAttacks();
 		if (!fitted) {
 			if (snapshot != null && !snapshot.territories().isEmpty()) {
 				fitAll(false);
@@ -311,20 +334,42 @@ public final class TerritoryMapScreen extends Screen {
 	public void tick() {
 		super.tick();
 		syncSnapshotFromClient();
-		if (mod != null && mod.isFullMember()) {
-			Map<String, ActiveAttack> map = new HashMap<>();
-			for (ActiveAttack atk : AttackTimerMenu.activeAttackOverlays()) {
-				map.put(atk.territory(), atk);
-			}
-			attacksByTerr = Map.copyOf(map);
-		} else {
-			attacksByTerr = Map.of();
-		}
+		refreshAttacks();
 		long now = System.currentTimeMillis();
 		if (now - lastPollMs >= POLL_INTERVAL_MS) {
 			lastPollMs = now;
 			TerritoryMapService.requestRefresh(false);
 		}
+	}
+
+	private void refreshAttacks() {
+		if (mod != null && mod.isFullMember()) {
+			Map<String, ActiveAttack> map = new HashMap<>();
+			for (ActiveAttack atk : AttackTimerMenu.activeAttackOverlays()) {
+				map.put(TerritoryMapData.normalizeTerritoryKey(atk.territory()), atk);
+			}
+			attacksByTerr = Map.copyOf(map);
+		} else {
+			attacksByTerr = Map.of();
+		}
+	}
+
+	private ActiveAttack attackFor(MapTerritory t) {
+		if (t == null || mod == null || !mod.isFullMember()) {
+			return null;
+		}
+		return attacksByTerr.get(TerritoryMapData.normalizeTerritoryKey(t.name()));
+	}
+
+	private MapTerritory territoryForAttack(ActiveAttack atk) {
+		if (snapshot == null || atk == null) {
+			return null;
+		}
+		MapTerritory direct = snapshot.byName().get(atk.territory());
+		if (direct != null) {
+			return direct;
+		}
+		return byNormalizedName.get(TerritoryMapData.normalizeTerritoryKey(atk.territory()));
 	}
 
 	private void syncSnapshotFromClient() {
@@ -335,6 +380,12 @@ public final class TerritoryMapScreen extends Screen {
 		boolean firstData = snapshot == null;
 		snapshot = latest;
 		grid = new SpatialGrid(latest.territories());
+
+		Map<String, MapTerritory> normMap = new HashMap<>(latest.territories().size() * 2);
+		for (MapTerritory t : latest.territories()) {
+			normMap.put(TerritoryMapData.normalizeTerritoryKey(t.name()), t);
+		}
+		byNormalizedName = Map.copyOf(normMap);
 
 		int[] allCounts = new int[ResourceType.values().length];
 		int[] dblCounts = new int[ResourceType.values().length];
@@ -558,6 +609,9 @@ public final class TerritoryMapScreen extends Screen {
 		record OverviewLabel(MapTerritory t, long leftMs, float cx, float cy) {
 		}
 		List<OverviewLabel> overview = new ArrayList<>();
+		attackHeadBoxes.clear();
+		attackClickBoxes.clear();
+		Minecraft mc = Minecraft.getInstance();
 
 		for (MapTerritory t : visible) {
 			long leftMs = TerritoryMapData.cooldownLeftMs(t.acquiredMs(), now);
@@ -587,15 +641,27 @@ public final class TerritoryMapScreen extends Screen {
 				continue;
 			}
 
+			ActiveAttack atk = (mod != null && mod.isFullMember()) ? attackFor(t) : null;
+			boolean showWarHeads = atk != null && sw >= 26f && sh >= 26f && (atk.queuer() != null || !atk.going().isEmpty());
+
 			int tagW = tag.isEmpty() ? 0 : this.font.width(tag);
 			float tagScale = tag.isEmpty() ? 1.0f : chooseTagScale(tagW, sw, sh);
-			if (tag.isEmpty() ? sh < 14f : tagScale <= 0f) {
+			if (!showWarHeads && (tag.isEmpty() ? sh < 14f : tagScale <= 0f)) {
 				continue;
 			}
 			int labelColor = t.guild() != null ? TerritoryMapData.argb(t.guild().legibleRgb(), 255) : 0xFFC5D0C8;
 			int lineH = 10;
-			float tagLineH = tag.isEmpty() ? 0f : (9f * tagScale + 1f);
+			boolean drawTag = !tag.isEmpty() && tagScale > 0f;
+			float tagLineH = drawTag ? (9f * tagScale + 1f) : 0f;
 			float room = sh - 4f - tagLineH;
+			boolean showQueuer = showWarHeads && atk.queuer() != null;
+			if (showQueuer) {
+				room -= WAR_HEAD_SIZE + 3f;
+			}
+			boolean showGoers = showWarHeads && !atk.going().isEmpty();
+			if (showGoers) {
+				room -= WAR_HEAD_SIZE + 3f;
+			}
 			boolean showHq = t.hq() && room >= 12f;
 			if (showHq) {
 				room -= 12f;
@@ -613,15 +679,62 @@ public final class TerritoryMapScreen extends Screen {
 			}
 			boolean showName = !showTimer && room >= lineH && this.font.width(t.name()) <= sw - 6f;
 
-			float totalH = (showHq ? 12f : 0f) + tagLineH + ((showName ? 1 : 0) + (showTimer ? 1 : 0)) * lineH + (showIconRow ? iconSize + 2f : 0f);
+			float totalH = (showHq ? 12f : 0f) + (showQueuer ? (WAR_HEAD_SIZE + 3f) : 0f) + tagLineH + (showGoers ? (WAR_HEAD_SIZE + 3f) : 0f) + ((showName ? 1 : 0) + (showTimer ? 1 : 0)) * lineH + (showIconRow ? iconSize + 2f : 0f);
 			float y = cy - totalH / 2f;
 			if (showHq) {
 				g.blit(RenderPipelines.GUI_TEXTURED, HQ_ICON, Math.round(cx - 5), Math.round(y), 0f, 0f, 10, 10, 10, 10);
 				y += 12f;
 			}
-			if (!tag.isEmpty()) {
+			if (showQueuer) {
+				WarQueuer queuer = atk.queuer();
+				int qx = Math.round(cx) - WAR_HEAD_SIZE / 2;
+				int qy = Math.round(y);
+				PlayerSkin qSkin = PlayerSkinResolver.skinForId(mc, queuer.uuid(), queuer.name());
+				g.fill(qx - 1, qy - 1, qx + WAR_HEAD_SIZE + 1, qy + WAR_HEAD_SIZE + 1, 0xCC0B100D);
+				PlayerFaceRenderer.draw(g, qSkin, qx, qy, WAR_HEAD_SIZE);
+				drawRectOutline(g, qx - 1, qy - 1, qx + WAR_HEAD_SIZE + 1, qy + WAR_HEAD_SIZE + 1, 1, queuer.inside() ? WAR_BORDER_GREEN : WAR_BORDER_RED);
+				String qName = AttackTimerMenu.displayName(mc, queuer.uuid(), queuer.name());
+				List<String> qTip = queuer.inside() ? List.of(qName + " (Queuer)", "Inside territory") : List.of(qName + " (Queuer)");
+				attackHeadBoxes.add(new MapHeadBox(qx - 1, qy - 1, qx + WAR_HEAD_SIZE + 1, qy + WAR_HEAD_SIZE + 1, qTip));
+				y += WAR_HEAD_SIZE + 3f;
+			}
+			if (drawTag) {
 				drawCenteredShadowScaled(g, tag, cx, y, tagScale, labelColor);
 				y += tagLineH;
+			}
+			if (showGoers) {
+				List<WarGoer> goers = atk.going();
+				int shown = Math.min(goers.size(), WAR_MAX_GOING);
+				int overflowCount = Math.max(0, goers.size() - WAR_MAX_GOING);
+				String overflow = overflowCount > 0 ? "+" + overflowCount : "";
+				int overflowW = overflowCount > 0 ? (3 + this.font.width(overflow)) : 0;
+				int rowW = shown * WAR_HEAD_SIZE + Math.max(0, shown - 1) * WAR_HEAD_GAP + overflowW;
+				int rowX = Math.round(cx) - rowW / 2;
+				int gy = Math.round(y + 1f);
+				for (int i = 0; i < shown; i++) {
+					WarGoer goer = goers.get(i);
+					int gx = rowX + i * (WAR_HEAD_SIZE + WAR_HEAD_GAP);
+					PlayerSkin gSkin = PlayerSkinResolver.skinForId(mc, goer.uuid(), goer.name());
+					g.fill(gx - 1, gy - 1, gx + WAR_HEAD_SIZE + 1, gy + WAR_HEAD_SIZE + 1, 0xCC0B100D);
+					PlayerFaceRenderer.draw(g, gSkin, gx, gy, WAR_HEAD_SIZE);
+					drawRectOutline(g, gx - 1, gy - 1, gx + WAR_HEAD_SIZE + 1, gy + WAR_HEAD_SIZE + 1, 1, goer.inside() ? WAR_BORDER_GREEN : WAR_BORDER_RED);
+					String gName = AttackTimerMenu.displayName(mc, goer.uuid(), goer.name());
+					List<String> gTip = goer.inside() ? List.of(gName, "Inside territory") : List.of(gName);
+					attackHeadBoxes.add(new MapHeadBox(gx - 1, gy - 1, gx + WAR_HEAD_SIZE + 1, gy + WAR_HEAD_SIZE + 1, gTip));
+				}
+				if (overflowCount > 0) {
+					int ox = rowX + shown * WAR_HEAD_SIZE + Math.max(0, shown - 1) * WAR_HEAD_GAP + 3;
+					int ow = this.font.width(overflow);
+					g.fill(ox - 2, gy, ox + ow + 2, gy + WAR_HEAD_SIZE, 0xCC0B100D);
+					g.drawString(this.font, overflow, ox, gy + 1, 0xFFFFFFFF, false);
+					List<String> extra = new ArrayList<>();
+					for (int i = WAR_MAX_GOING; i < goers.size(); i++) {
+						WarGoer gExtra = goers.get(i);
+						extra.add(AttackTimerMenu.displayName(mc, gExtra.uuid(), gExtra.name()) + (gExtra.inside() ? " (there)" : ""));
+					}
+					attackHeadBoxes.add(new MapHeadBox(ox - 2, gy, ox + ow + 2, gy + WAR_HEAD_SIZE, extra));
+				}
+				y += WAR_HEAD_SIZE + 3f;
 			}
 			if (showName) {
 				drawCenteredShadow(g, t.name(), Math.round(cx), Math.round(y), labelColor);
@@ -671,19 +784,23 @@ public final class TerritoryMapScreen extends Screen {
 			}
 		}
 
-		// Member-only active WarBoard attack overlays
+		// Member-only active WarBoard attack overlays (border & countdown at all zooms)
 		if (mod != null && mod.isFullMember() && snapshot != null) {
 			for (ActiveAttack atk : attacksByTerr.values()) {
-				MapTerritory t = snapshot.byName().get(atk.territory());
-				if (t == null || t.minX() > viewRight || t.maxX() < viewLeft || t.minZ() > viewBottom || t.maxZ() < viewTop) {
+				MapTerritory t = territoryForAttack(atk);
+				if (t == null) {
 					continue;
 				}
 				int x1 = Math.round((t.minX() - camX) * camScale);
 				int y1 = Math.round((t.minZ() - camZ) * camScale);
 				int x2 = Math.round((t.maxX() - camX) * camScale);
 				int y2 = Math.round((t.maxZ() - camZ) * camScale);
+				if (x2 < ml - 64 || x1 > mr + 64 || y2 < mt - 48 || y1 > mb + 48) {
+					continue;
+				}
 				drawRectOutline(g, x1, y1, x2, y2, 2, ATTACK_RED);
 				drawCenteredShadow(g, "⚔ " + atk.timeText(), (x1 + x2) / 2, Math.max(mt + 4, y1 - 11), ATTACK_RED);
+				attackClickBoxes.add(new AttackClickBox(x1, y1, x2, y2, atk));
 			}
 		}
 
@@ -698,14 +815,25 @@ public final class TerritoryMapScreen extends Screen {
 		renderStatusFooter(g, now);
 
 		if (selected != null) {
-			renderInspectPanel(g, mouseX, mouseY, selected, now, attacksByTerr.get(selected.name()));
+			renderInspectPanel(g, mouseX, mouseY, selected, now, attackFor(selected));
 		}
 
 		g.disableScissor();
 		renderMapBorder(g);
 
-		if (hovered != null && !isMouseOverChrome(mouseX, mouseY, selected != null)) {
-			renderHoverCard(g, mouseX, mouseY, hovered, now, attacksByTerr.get(hovered.name()));
+		MapHeadBox hoveredHead = null;
+		if (!isMouseOverChrome(mouseX, mouseY, selected != null)) {
+			for (int i = attackHeadBoxes.size() - 1; i >= 0; i--) {
+				if (attackHeadBoxes.get(i).contains(mouseX, mouseY)) {
+					hoveredHead = attackHeadBoxes.get(i);
+					break;
+				}
+			}
+		}
+		if (hoveredHead != null) {
+			renderHeadTooltip(g, mouseX, mouseY, hoveredHead);
+		} else if (hovered != null && !isMouseOverChrome(mouseX, mouseY, selected != null)) {
+			renderHoverCard(g, mouseX, mouseY, hovered, now, attackFor(hovered));
 		}
 
 		if (colorMenuOpen) {
@@ -1257,6 +1385,33 @@ public final class TerritoryMapScreen extends Screen {
 		return x + w + 4;
 	}
 
+	private void renderHeadTooltip(GuiGraphics g, int mouseX, int mouseY, MapHeadBox box) {
+		int maxW = 0;
+		for (String line : box.lines()) {
+			maxW = Math.max(maxW, this.font.width(line));
+		}
+		int w = maxW + 14;
+		int h = 10 + box.lines().size() * 11;
+		int left = mouseX + 12;
+		int top = mouseY + 12;
+		if (left + w > this.width - 8) {
+			left = mouseX - w - 12;
+		}
+		if (top + h > this.height - 8) {
+			top = Math.max(8, this.height - h - 8);
+		}
+		left = Math.max(8, left);
+		g.fill(left, top, left + w, top + h, 0xEE0B100D);
+		drawRectOutline(g, left, top, left + w, top + h, 1, PANEL_BORDER);
+		int ry = top + 6;
+		for (int i = 0; i < box.lines().size(); i++) {
+			String line = box.lines().get(i);
+			int color = i == 0 ? 0xFFFFFFFF : ("Inside territory".equals(line) || line.endsWith("(there)") ? WAR_BORDER_GREEN : 0xFFB0B8B3);
+			g.drawString(this.font, line, left + 7, ry, color, false);
+			ry += 11;
+		}
+	}
+
 	private void renderHoverCard(GuiGraphics g, int mouseX, int mouseY, MapTerritory t, long now, ActiveAttack atk) {
 		List<ResourceType> storageTypes = new ArrayList<>();
 		for (ResourceType rt : ResourceType.values()) {
@@ -1373,6 +1528,51 @@ public final class TerritoryMapScreen extends Screen {
 				g.drawString(this.font, row[1], x + 8 + innerW - vw, dy, Integer.parseInt(row[2]), false);
 			});
 			cy[0] += 12;
+		}
+
+		// Member-only War Squad (Queuer + Going To heads & statuses)
+		if (mod != null && mod.isFullMember() && atk != null) {
+			Minecraft mc = Minecraft.getInstance();
+			cy[0] += 6;
+			int squadHdrY = cy[0];
+			drawOps.add(() -> g.drawString(this.font, "WAR SQUAD", x + 8, y + 36 + squadHdrY - inspectScroll, 0xFF707A74, false));
+			cy[0] += 12;
+			if (atk.queuer() != null) {
+				WarQueuer q = atk.queuer();
+				String qName = AttackTimerMenu.displayName(mc, q.uuid(), q.name());
+				int ry = cy[0];
+				drawOps.add(() -> {
+					int dy = y + 36 + ry - inspectScroll;
+					PlayerSkin qSkin = PlayerSkinResolver.skinForId(mc, q.uuid(), q.name());
+					PlayerFaceRenderer.draw(g, qSkin, x + 8, dy - 1, 10);
+					drawRectOutline(g, x + 7, dy - 2, x + 19, dy + 10, 1, q.inside() ? WAR_BORDER_GREEN : WAR_BORDER_RED);
+					g.drawString(this.font, this.font.plainSubstrByWidth(qName, innerW - 56), x + 22, dy, 0xFFFFFFFF, false);
+					String badge = "Queuer";
+					int bw = this.font.width(badge);
+					g.drawString(this.font, badge, x + 8 + innerW - bw, dy, GOLD_COLOR, false);
+				});
+				cy[0] += 13;
+			}
+			for (WarGoer goer : atk.going()) {
+				String gName = AttackTimerMenu.displayName(mc, goer.uuid(), goer.name());
+				int ry = cy[0];
+				drawOps.add(() -> {
+					int dy = y + 36 + ry - inspectScroll;
+					PlayerSkin gSkin = PlayerSkinResolver.skinForId(mc, goer.uuid(), goer.name());
+					PlayerFaceRenderer.draw(g, gSkin, x + 8, dy - 1, 10);
+					drawRectOutline(g, x + 7, dy - 2, x + 19, dy + 10, 1, goer.inside() ? WAR_BORDER_GREEN : WAR_BORDER_RED);
+					g.drawString(this.font, this.font.plainSubstrByWidth(gName, innerW - 62), x + 22, dy, 0xFFD0D6D2, false);
+					if (goer.inside()) {
+						String stateLabel = "Inside";
+						int sw = this.font.width(stateLabel);
+						g.drawString(this.font, stateLabel, x + 8 + innerW - sw, dy, WAR_BORDER_GREEN, false);
+					}
+				});
+				cy[0] += 13;
+			}
+			int hintY = cy[0];
+			drawOps.add(() -> g.drawString(this.font, "Right-click territory to toggle Going", x + 8, y + 36 + hintY - inspectScroll, 0xFF707A74, false));
+			cy[0] += 11;
 		}
 
 		// Resources section (EdenWeb-style bars + per hour)
@@ -1520,7 +1720,8 @@ public final class TerritoryMapScreen extends Screen {
 	private List<String[]> buildStatRows(MapTerritory t, long now, ActiveAttack atk) {
 		List<String[]> rows = new ArrayList<>();
 		if (atk != null) {
-			rows.add(new String[]{"Our attack", atk.timeText(), String.valueOf(ATTACK_RED)});
+			String info = atk.timeText() + (atk.queuerName().isEmpty() ? "" : " · " + atk.queuerName());
+			rows.add(new String[]{"Our attack", info, String.valueOf(ATTACK_RED)});
 		}
 		String held = t.guild() != null && t.acquiredMs() > 0L ? TerritoryMapData.formatHeld(now - t.acquiredMs()) : "—";
 		rows.add(new String[]{"Held", held, String.valueOf(0xFFE8ECE9)});
@@ -1911,6 +2112,24 @@ public final class TerritoryMapScreen extends Screen {
 			MapTerritory t = grid.at(camX + mx / camScale, camZ + my / camScale);
 			if (t != null) {
 				runManageCommand(t);
+				return true;
+			}
+		}
+
+		// Plain Right-click on an attacked territory toggles Going To (members only, synced with AttackTimerMenu)
+		if (event.button() == GLFW.GLFW_MOUSE_BUTTON_RIGHT && !event.hasShiftDown() && !isMouseOverChrome(mx, my, selectedName != null) && mod != null && mod.isFullMember()) {
+			MapTerritory t = grid.at(camX + mx / camScale, camZ + my / camScale);
+			ActiveAttack atk = attackFor(t);
+			if (atk == null) {
+				for (int i = attackClickBoxes.size() - 1; i >= 0; i--) {
+					if (attackClickBoxes.get(i).contains(mx, my)) {
+						atk = attackClickBoxes.get(i).attack();
+						break;
+					}
+				}
+			}
+			if (atk != null && AttackTimerMenu.toggleGoing(atk.territory())) {
+				playClickSound();
 				return true;
 			}
 		}
