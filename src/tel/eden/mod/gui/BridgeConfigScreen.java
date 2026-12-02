@@ -222,9 +222,14 @@ public final class BridgeConfigScreen extends EdenScreen {
 		addToggleRow(Category.PARTY_RAIDS, "TCC exit discovery ping", () -> config.tccExitPing, v -> config.tccExitPing = v, "On", "Off", true);
 		addToggleRow(Category.PARTY_RAIDS, "Require guild raid to ready", () -> config.requireGuildRaid, v -> config.requireGuildRaid = v, "On", "Off", false);
 		addToggleRow(Category.PARTY_RAIDS, "Witness cooldown timer", () -> config.witnessCooldownTracker, v -> config.witnessCooldownTracker = v, "On", "Off", true);
+		addToggleRow(Category.PARTY_RAIDS, "TNA watched beam alert", () -> config.watchedBeamHelper, v -> config.watchedBeamHelper = v, "On", "Off", true);
 		addToggleRow(Category.PARTY_RAIDS, "Blood Pool tracker", () -> config.bloodPoolTracker, v -> config.bloodPoolTracker = v, "On", "Off", true);
+		addToggleRow(Category.PARTY_RAIDS, "Light Tower helper", () -> config.lightTowerHelper, v -> config.lightTowerHelper = v, "On", "Off", true);
+		addToggleRow(Category.PARTY_RAIDS, "Light Tower guide ring", () -> config.lightTowerRing, v -> config.lightTowerRing = v, "On", "Off", true);
+		addToggleRow(Category.PARTY_RAIDS, "Light Tower guide beam", () -> config.lightTowerBeam, v -> config.lightTowerBeam = v, "On", "Off", true);
 
 		// War & Territory
+		addToggleRow(Category.WAR, "Custom territory management screen", () -> config.customTerritoryManagementScreen, v -> config.customTerritoryManagementScreen = v, "On", "Off", true);
 		addToggleRow(Category.WAR, "Attack timers HUD", () -> config.warAttackTimers, v -> config.warAttackTimers = v, "On", "Off", true);
 		AttackTimerRowsSlider rowsSlider = new AttackTimerRowsSlider(CONTROL_W, 20);
 		addSliderRow(Category.WAR, "Max attack-timer rows", rowsSlider, rowsSlider::syncFromConfig, () -> config.warAttackTimerMaxRows = 14);
@@ -240,6 +245,7 @@ public final class BridgeConfigScreen extends EdenScreen {
 		addToggleRow(Category.WAR, "Territory loss sound", () -> config.territoryLossSound, v -> config.territoryLossSound = v, "On", "Off", false);
 		addToggleRow(Category.WAR, "Territory loss blacklist", () -> config.territoryLossBlacklistEnabled, v -> config.territoryLossBlacklistEnabled = v, "On", "Off", true);
 		addButtonRow(Category.WAR, "Territory blacklist", () -> Component.literal("Edit (" + config.territoryLossBlacklist.size() + ")"), () -> this.minecraft.setScreen(new TerritoryLossBlacklistScreen(this, config)), () -> config.territoryLossBlacklist = new ArrayList<>(BridgeConfig.DEFAULT_TERRITORY_LOSS_BLACKLIST));
+		addToggleRow(Category.WAR, "Territory preset helper", () -> config.territoryMenuSuite, v -> config.territoryMenuSuite = v, "On", "Off", true);
 		if (!traveler) {
 			addToggleRow(Category.WAR, "Radiance tracker", () -> config.radianceTracker, v -> {
 				config.radianceTracker = v;
@@ -264,7 +270,6 @@ public final class BridgeConfigScreen extends EdenScreen {
 				config.save();
 				EdenModClient.syncRadianceGroup(config);
 			});
-			addToggleRow(Category.WAR, "Territory preset helper", () -> config.territoryMenuSuite, v -> config.territoryMenuSuite = v, "On", "Off", true);
 		}
 
 		// Visuals & QoL

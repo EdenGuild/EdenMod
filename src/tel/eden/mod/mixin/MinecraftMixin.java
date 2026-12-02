@@ -9,6 +9,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import tel.eden.mod.gui.ProgressScreenGuard;
 import tel.eden.mod.guild.BackgroundContainerSession;
+import tel.eden.mod.map.TerritoryManageMapScreen;
 
 @Mixin(Minecraft.class)
 public abstract class MinecraftMixin {
@@ -17,16 +18,26 @@ public abstract class MinecraftMixin {
 	private void edenmod$holdProgressScreen(Screen screen, CallbackInfo ci) {
 		Minecraft mc = (Minecraft) (Object) this;
 		Screen held = ProgressScreenGuard.replacementFor(mc, screen);
-		if (held == null) {
+		if (held != null) {
+			ci.cancel();
+			if (mc.screen != held) {
+				mc.setScreen(held);
+			}
+			if (screen instanceof AbstractContainerScreen<?>) {
+				// The server has already opened that menu for us; close it rather than leave it open unseen.
+				BackgroundContainerSession.closeContainerKeepingScreen(mc);
+			}
 			return;
 		}
-		ci.cancel();
-		if (mc.screen != held) {
-			mc.setScreen(held);
+		if (TerritoryManageMapScreen.shouldCancelWynntilsScreen(mc, screen)) {
+			ci.cancel();
+			return;
 		}
-		if (screen instanceof AbstractContainerScreen<?>) {
-			// The server has already opened that menu for us; close it rather than leave it open unseen.
-			BackgroundContainerSession.closeContainerKeepingScreen(mc);
+		TerritoryManageMapScreen.onScreenChanged(screen);
+		Screen replacement = TerritoryManageMapScreen.interceptScreen(mc, screen);
+		if (replacement != null) {
+			ci.cancel();
+			mc.setScreen(replacement);
 		}
 	}
 }

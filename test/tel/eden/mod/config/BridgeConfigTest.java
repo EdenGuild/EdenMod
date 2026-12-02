@@ -9,12 +9,11 @@ import org.junit.jupiter.api.Test;
 
 class BridgeConfigTest {
 	@Test
-	void presetsNeedSuiteAndAKnownOrUnknownMember() {
+	void presetsFollowSuiteRegardlessOfMemberStatus() {
 		BridgeConfig config = new Gson().fromJson("{\"enabled\":true}", BridgeConfig.class);
-		// Older configs have no wasMember: presets stay on until the first authOk says otherwise.
 		assertTrue(config.presetsEnabled());
 		config.wasMember = false;
-		assertFalse(config.presetsEnabled());
+		assertTrue(config.presetsEnabled());
 		config.wasMember = true;
 		assertTrue(config.presetsEnabled());
 		config.territoryMenuSuite = false;

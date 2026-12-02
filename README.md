@@ -1,12 +1,103 @@
 # EdenMod
 
-A client-side Minecraft **1.21.11** Fabric mod that powers the live Discord ↔
-in-game guild-chat bridge for the Eden guild. It captures Wynncraft guild chat,
-forwards it to the **EdenBot** backend over an authenticated
-WebSocket, and renders relayed Discord messages in-game. Account linking uses
-Wynncraft v3 OAuth2.
+The client-side companion mod for members of the Eden Wynncraft guild, for
+Minecraft **1.21.11** on Fabric. Its core feature is a live bridge between Discord
+and in-game guild chat, and it adds a set of guild, war and raid tools on top.
 
-## Build
+## Features
+
+- **Guild chat bridge.** Guild chat is forwarded to the guild's Discord channel
+  through the [EdenBot](https://github.com/EdenGuild/EdenBot) backend, and Discord
+  messages show up in-game. Account linking uses Wynncraft's official OAuth2.
+- **Territory and war tools.** Attack timers, territory outlines, tower bars, war
+  DPS and attendance tracking, and a territory upgrade guide.
+- **Raids and parties.** Party creation and listing, raid party tracking, party
+  health bars, and raid helpers.
+- **Guild management.** Ally management, the guild log, reward payouts, aspect
+  giveaways and promotion cycles.
+- **Chat extras.** Custom emotes (and a radial emote wheel), image previews for
+  links, click-to-reply shouts and a congratulate button.
+- **Interface.** A movable HUD, custom item textures and labels, ground-item
+  visibility rules, and command aliases and keybinds.
+
+## Install
+
+1. Install [Fabric Loader](https://fabricmc.net/use/) and
+   [Fabric API](https://modrinth.com/mod/fabric-api) for Minecraft 1.21.11.
+2. Download the latest `edenmod-*.jar` from the
+   [releases page](https://github.com/EdenGuild/EdenMod/releases) (or [Modrinth](https://modrinth.com/mod/edenmod)) and
+   put it in your `mods` folder.
+3. Optional: [Mod Menu](https://modrinth.com/mod/modmenu) adds a config button for
+   EdenMod.
+
+## Getting started
+
+1. Press **B** (rebindable in Controls, or use the config button in Mod Menu) to
+   open the Eden Bridge screen.
+2. Click **Link account**. You can also change the backend URL here if needed.
+3. Your browser opens the Wynncraft authorization page. Approve it, and when it says
+   "Linked", return to Minecraft.
+4. Join Wynncraft. While you are on a `*.wynncraft.com` server and linked, guild
+   chat is bridged both ways automatically.
+
+Your settings are saved to `config/edenmod.json` in your Minecraft directory. The mod
+also keeps downloaded updates and their signature attestations in an `edenmod/` folder
+there. The bridge only runs on Wynncraft servers and stops when you leave. Switching
+Minecraft accounts ends the session, so one account's token can't be used by another.
+
+## Commands
+
+All commands start with `/eden`; run `/eden help` in-game for the full list.
+
+| Command | What it does |
+| --- | --- |
+| `/eden config` | Open the config screen |
+| `/eden online` | Show who is connected to the bridge |
+| `/eden mail <player> <message>` | Leave a member a message for their next login |
+| `/eden tc <message>` (or `/e`) | Chat with travelers and members |
+| `/eden wars [days]` | Guild war counts, same as on Discord |
+| `/eden wiki <query>` | Look up a Wynncraft wiki page |
+| `/eden emojis` | Open the chat emote picker |
+| `/eden cf`, `/eden diceroll` | Flip a coin, roll a die |
+| `/eden party` | List open parties; click one to join |
+| `/eden party create <raid> [note]` | Open a raid party |
+| `/eden party join <id>`, `leave [id]`, `disband` | Manage your party |
+| `/eden anni <size> [note]` | Open an Annihilation party (2-10 players) |
+| `/eden event` | Open the event missions screen |
+| `/eden event rewards` | Check your pending event LE |
+| `/eden cycle` | Open the promotion cycle leaderboard |
+| `/eden ally view` | View guild ally activity |
+| `/eden rewards` | Show your pending aspects, emeralds and warpay |
+| `/eden aspects optout`, `emeralds optout`, `warpay optout` | Opt out of (or back into) a reward type |
+| `/eden command alias`, `/eden command keybind` | Open the command alias and keybind editors |
+| `/eden update`, `/eden update download` | Check for an update, or download it (applied when the game exits) |
+
+Some commands are limited by guild rank:
+
+- Chiefs: `/eden gift <member> <aspect|emerald|tome> <amount>`,
+  `/eden dump <member>`, `/eden deduct <aspects|emeralds> <member> <amount>`
+  and `/eden aspects pending`.
+- Strategists and above: `/eden ally add <name>` and `/eden ally remove <name>`.
+
+## Using EdenMod on Wynncraft
+
+EdenMod is a quality-of-life mod built to work within Wynncraft's rules, and its
+features have been discussed with Wynncraft staff. It only activates on official
+Wynncraft servers. In short:
+
+- **Chat.** It reads chat you can already see. Guild chat is relayed to your guild's
+  Discord channel when you have linked your account, and relayed Discord messages are
+  shown locally. Some chat is restyled (emotes, clickable shouts, a congratulate
+  button), and routine territory-economy announcements are hidden.
+- **Menus and commands.** Some guild features send ordinary Wynncraft commands, such
+  as `/party list` or `/gu manage`, and read the menus they open in the background to
+  keep data in sync.
+- **Updates.** The mod checks this repository's GitHub releases for new versions. It
+  downloads an update when you ask it to and applies it when the game exits.
+
+EdenMod isn't affiliated with or endorsed by Wynncraft, Mojang or Microsoft.
+
+## Building
 
 Requires JDK 21 on your `PATH`.
 
@@ -14,73 +105,24 @@ Requires JDK 21 on your `PATH`.
 ./gradlew build        # Windows: gradlew.bat build
 ```
 
-The installable jar is then at `build/libs/edenmod-*.jar`.
+The installable jar is then at `build/libs/edenmod-*.jar` (not the `-sources` one).
 
-## Usage
+To work on the code, also run `pre-commit install` once. It sets up a commit hook that
+formats the Java sources with Spotless.
 
-1. Press **B** (rebindable in Controls, or open the config from
-   [Mod Menu](https://modrinth.com/mod/modmenu) if installed) to open the Eden
-   Bridge screen.
-2. Click **Link account** (you can also change the backend url here, if needed).
-3. Your browser opens the Wynncraft authorization page; approve it. When it says
-   "Linked", return to Minecraft.
-4. Join Wynncraft. While you are on a `*.wynncraft.com` server and linked, guild
-   chat is bridged both ways automatically.
+## Contributing
 
-Config persists to `config/edenmod.json`. The bridge only runs on Wynncraft
-servers and tears down when you leave; switching Minecraft accounts drops the
-session so one account's token cannot be reused by another.
+Contributions are welcome. See [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
-### In-game commands
+## License
 
-Run `/eden help` in-game for the full command list.
-Highlights include `/eden party` for raid parties and `/eden anni` for Annihilation parties.
+EdenMod's source code is licensed under the GNU Affero General Public License,
+version 3 only (AGPL-3.0-only). See [`LICENSE.md`](LICENSE.md) for the full text.
 
-## Wynncraft ToS considerations
+Third-party components keep their own licenses; see
+[`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md). The AGPL does not extend to the
+images in `resources/assets/edenmod/textures/`. The project does not claim ownership
+of those textures and emotes and does not license them; see the notices file.
 
-This mod reads guild chat that is already shown to the player and relays it to a
-Discord channel the guild controls; it does not automate gameplay, send chat
-on the player's behalf into the game, or grant any in-game advantage. Even so,
-chat relays and client mods touch areas Wynncraft's rules speak to:
-
-- Only run on official Wynncraft servers; the mod gates on `*.wynncraft.com`.
-- It does not modify, suppress, or inject in-game chat, and it never auto-sends
-  messages into Minecraft — Discord messages are display-only.
-- Members opt in by installing the mod and linking their own account; account
-  linking is per-user via official Wynncraft OAuth2.
-
-## Credits
-
-EdenMod's **territory/war suite** (attack timers, in-world territory walls, war
-DPS/attendance tracking, clickable shouts, congratulate button) and several
-**extra features** (custom crafted-consumable item textures, the radial emote
-wheel) are heavily inspired by — and in places ported from —
-[AviciaGuild/avomod2](https://github.com/AviciaGuild/avomod2), which is released
-under the MIT License. Huge thanks to its authors. Where their code or assets are
-reused, the original MIT notice is retained:
-
-```
-The MIT License (MIT)
-
-Copyright (c) 2022 AviciaGuild/avomod2 contributors
-
-Permission is hereby granted, free of charge, to any person obtaining a copy of
-this software and associated documentation files (the "Software"), to deal in the
-Software without restriction, including without limitation the rights to use,
-copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the
-Software, and to permit persons to whom the Software is furnished to do so,
-subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
-FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
-COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN
-AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
-WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-```
-
-EdenMod as a whole is licensed under the GNU AGPL-3.0 (see `LICENSE.md`); the MIT
-components above are included under that license as permitted by the MIT terms.
+As set out in sections 15 and 16 of the license, EdenMod is provided "as is", without
+warranty of any kind, and its authors are not liable for damages arising from its use.

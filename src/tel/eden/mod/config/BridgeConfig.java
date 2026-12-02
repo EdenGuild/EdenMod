@@ -143,6 +143,9 @@ public final class BridgeConfig {
 	/** Green in-world beacon marking the soonest upcoming territory attack. */
 	public boolean warGreenBeacon = true;
 
+	/** Replace Wynncraft/Wynntils' guild territory management chest menu with Eden's map screen. */
+	public boolean customTerritoryManagementScreen = true;
+
 	// ---- Dropped item scaling ---------------------------------------------------
 
 	public static final float GROUND_ITEM_MIN_SCALE = 0.1f;
@@ -246,8 +249,8 @@ public final class BridgeConfig {
 	/** Territories excluded from playing the territory loss sound when captured. */
 	public List<String> territoryLossBlacklist = new ArrayList<>(DEFAULT_TERRITORY_LOSS_BLACKLIST);
 
-	// ---- Territory Preset Helper (Wynntils Add-on) ----
-	/** Master toggle for the Territory Preset Helper Wynntils add-on. On by default. */
+	// ---- Territory Preset Helper ----
+	/** Master toggle for the Territory Preset Helper. On by default. */
 	public boolean territoryMenuSuite = true;
 
 	/**
@@ -256,9 +259,9 @@ public final class BridgeConfig {
 	 */
 	public Boolean wasMember = null;
 
-	/** Preset UI is for guild members only; wasMember is refreshed on every authOk, so it also covers an outage. */
+	/** Preset helper is controlled solely by {@link #territoryMenuSuite} (including for travelers). */
 	public boolean presetsEnabled() {
-		return territoryMenuSuite && (wasMember == null || wasMember);
+		return territoryMenuSuite;
 	}
 
 	/** Active territory preset encoded Base64 or JSON string, or empty. */
@@ -373,8 +376,20 @@ public final class BridgeConfig {
 	/** Witness cooldown HUD timer for Orphion's Nexus of Light Room 2. */
 	public boolean witnessCooldownTracker = true;
 
+	/** TNA obelisk phase: 1, 2, countdown and MOVE alert from the Interceptor's gaze sounds. */
+	public boolean watchedBeamHelper = true;
+
 	/** Raid HUD panel sharing each party Acolyte's Blood Pool. */
 	public boolean bloodPoolTracker = true;
+
+	/** Light Tower: tells the crystal holder (HUD and sound) whether they stand in the Purifying Light. */
+	public boolean lightTowerHelper = true;
+
+	/** Light Tower holder: a ring at the position a guide shares of themselves. */
+	public boolean lightTowerRing = true;
+
+	/** Light Tower holder: a beam and name at the position a guide shares of themselves. */
+	public boolean lightTowerBeam = true;
 
 	/** Custom palette for the 10 party slots. Defaults to PartyHighlightManager.DEFAULT_PALETTE. */
 	public List<Integer> partyColors = new ArrayList<>(tel.eden.mod.party.PartyHighlightManager.DEFAULT_PALETTE);

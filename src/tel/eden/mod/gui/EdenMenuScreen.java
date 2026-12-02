@@ -17,7 +17,7 @@ public class EdenMenuScreen extends EdenScreen {
 	private static final int BASE_CONTENT_WIDTH = 200;
 	private static final int BUTTON_HEIGHT = 20;
 	private static final int BUTTON_SPACING = 24;
-	private static final int BUTTON_COUNT = 8;
+	private static final int BUTTON_COUNT = 9;
 	// Promotion cycle and Payouts are hidden from travelers.
 	private static final int TRAVELER_HIDDEN_BUTTONS = 2;
 	private static final int LOGO_WIDTH = 128;
@@ -92,6 +92,13 @@ public class EdenMenuScreen extends EdenScreen {
 
 		this.addRenderableWidget(Button.builder(Component.literal("Command Keybinds"), button -> {
 			this.minecraft.setScreen(new CommandKeybindScreen(this, EdenModClient.instance()));
+		}).bounds(metrics.buttonX, metrics.startY + (metrics.buttonPitch * slot++), metrics.buttonWidth, metrics.buttonHeight).build());
+
+		this.addRenderableWidget(Button.builder(Component.literal("Territory Map"), button -> {
+			EdenModClient mod = EdenModClient.instance();
+			if (mod != null) {
+				mod.openTerritoryMapGui();
+			}
 		}).bounds(metrics.buttonX, metrics.startY + (metrics.buttonPitch * slot++), metrics.buttonWidth, metrics.buttonHeight).build());
 	}
 

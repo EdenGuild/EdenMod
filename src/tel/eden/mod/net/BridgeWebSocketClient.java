@@ -193,6 +193,10 @@ public final class BridgeWebSocketClient {
 		default void onBloodPool(String sender, String senderUuid, int pct, int cap) {
 		}
 
+		/** A Light Tower guide's own position (or {@code guiding} false: they stopped), sent to this crystal holder only. */
+		default void onLightGuide(String sender, String senderUuid, boolean guiding, double x, double y, double z) {
+		}
+
 		/** TCC Room 2 Labyrinth position from party member. */
 		default void onTccMapPos(String sender, String senderUuid, double x, double y, double z, float yaw, boolean isWings) {
 		}
@@ -771,6 +775,50 @@ public final class BridgeWebSocketClient {
 		if (pct >= 0) {
 			obj.addProperty("pct", pct);
 			obj.addProperty("max", cap);
+		}
+		obj.add("party", party);
+		return obj;
+	}
+
+	/** Claim (or drop) the Light Tower crystal holder role, so guides' positions reach this player. */
+	public void sendLightHolder(boolean holding, java.util.List<String> partyMembers) {
+		sendTcc(lightHolderPayload(holding, partyMembers));
+	}
+
+	static JsonObject lightHolderPayload(boolean holding, java.util.List<String> partyMembers) {
+		JsonArray party = partyArray(partyMembers);
+		if (party == null) {
+			return null;
+		}
+		JsonObject obj = new JsonObject();
+		obj.addProperty("type", "lightHolder");
+		obj.addProperty("active", holding);
+		obj.add("party", party);
+		return obj;
+	}
+
+	/** This Light Tower guide's own position, for the party's crystal holder. */
+	public void sendLightGuide(double x, double y, double z, java.util.List<String> partyMembers) {
+		sendTcc(lightGuidePayload(true, x, y, z, partyMembers));
+	}
+
+	/** This player stopped guiding. */
+	public void sendLightGuideStop(java.util.List<String> partyMembers) {
+		sendTcc(lightGuidePayload(false, 0, 0, 0, partyMembers));
+	}
+
+	static JsonObject lightGuidePayload(boolean guiding, double x, double y, double z, java.util.List<String> partyMembers) {
+		JsonArray party = partyArray(partyMembers);
+		if (party == null) {
+			return null;
+		}
+		JsonObject obj = new JsonObject();
+		obj.addProperty("type", "lightGuide");
+		obj.addProperty("active", guiding);
+		if (guiding) {
+			obj.addProperty("x", x);
+			obj.addProperty("y", y);
+			obj.addProperty("z", z);
 		}
 		obj.add("party", party);
 		return obj;
@@ -1653,6 +1701,7 @@ public final class BridgeWebSocketClient {
 				case "radianceCast" -> sink.onRadianceCast(get(obj, "sender"), get(obj, "senderUuid"), get(obj, "groupKey"), getInt(obj, "tier", 0), getLong(obj, "remainingMs", 0L), getLong(obj, "timestamp", System.currentTimeMillis()));
 				case "witnessKill" -> sink.onWitnessKill(get(obj, "sender"), get(obj, "senderUuid"), getLong(obj, "timestamp", System.currentTimeMillis()));
 				case "bloodPool" -> sink.onBloodPool(get(obj, "sender"), get(obj, "senderUuid"), getInt(obj, "pct", -1), getInt(obj, "max", 0));
+				case "lightGuide" -> sink.onLightGuide(get(obj, "sender"), get(obj, "senderUuid"), getBool(obj, "active"), getDouble(obj, "x", Double.NaN), getDouble(obj, "y", Double.NaN), getDouble(obj, "z", Double.NaN));
 				case "tccMapPos" -> sink.onTccMapPos(get(obj, "sender"), get(obj, "senderUuid"), getDouble(obj, "x", 0.0), getDouble(obj, "y", 0.0), getDouble(obj, "z", 0.0), getFloat(obj, "yaw", 0.0f), getBool(obj, "isWings"));
 				case "tccGolemDefeated" -> sink.onTccGolemDefeated(get(obj, "sender"), get(obj, "golemId"));
 				case "tccExitReached" -> sink.onTccExitReached(get(obj, "sender"), get(obj, "path"), getDouble(obj, "x", 0.0), getDouble(obj, "z", 0.0));
