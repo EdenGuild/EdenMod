@@ -51,33 +51,33 @@ import tel.eden.mod.war.AttackTimerMenu.ActiveAttack;
  * {@code Middle-Click} for compass, and live player cursor).
  */
 public final class TerritoryMapScreen extends Screen {
-	private static final Identifier HQ_ICON = Identifier.parse("edenmod:textures/map/icons/hq.png");
-	private static final float MIN_SCALE = 0.04f;
-	private static final float MAX_SCALE = 6.0f;
+	static final Identifier HQ_ICON = Identifier.parse("edenmod:textures/map/icons/hq.png");
+	static final float MIN_SCALE = 0.04f;
+	static final float MAX_SCALE = 6.0f;
 	private static final float DETAIL_ZOOM = 1.5f;
 	private static final float DEFAULT_PLAYER_ZOOM = 0.75f;
 	private static final float[] TAG_SCALES = {1.0f, 0.85f, 0.7f, 0.55f};
-	private static final double TAP_SLOP_PX = 6.0;
+	static final double TAP_SLOP_PX = 6.0;
 	private static final long DOUBLE_TAP_MS = 300L;
 	private static final long POLL_INTERVAL_MS = 15_000L;
 
-	private static final int MAP_MARGIN = 14;
-	private static final int FRAME_THICKNESS = 4;
-	private static final int TOOLBAR_PAD = 6;
-	private static final int TOOLBAR_H = 24;
+	static final int MAP_MARGIN = 14;
+	static final int FRAME_THICKNESS = 4;
+	static final int TOOLBAR_PAD = 6;
+	static final int TOOLBAR_H = 24;
 	private static final int INSPECT_W = 206;
 	private static final int LEADERBOARD_ROWS = 25;
-	private static final int PANEL_BG = 0xE60B100D;
-	private static final int PANEL_BORDER = 0x26FFFFFF;
-	private static final int BRAND_GREEN = 0xFF46C67E;
-	private static final int GOLD_COLOR = 0xFFE9C15E;
-	private static final int ATTACK_RED = 0xFFFF5A5A;
+	static final int PANEL_BG = 0xE60B100D;
+	static final int PANEL_BORDER = 0x26FFFFFF;
+	static final int BRAND_GREEN = 0xFF46C67E;
+	static final int GOLD_COLOR = 0xFFE9C15E;
+	static final int ATTACK_RED = 0xFFFF5A5A;
 	private static final int WAR_BORDER_GREEN = 0xFF44FF44;
 	private static final int WAR_BORDER_RED = 0xFFFF5050;
 	private static final int WAR_HEAD_SIZE = 10;
 	private static final int WAR_HEAD_GAP = 2;
 	private static final int WAR_MAX_GOING = 5;
-	private static final int ROUTE_COLOR = 0x990A100C;
+	static final int ROUTE_COLOR = 0x990A100C;
 
 	private enum LeaderboardTab {
 		TERRITORIES, SEASON_SR
@@ -509,21 +509,6 @@ public final class TerritoryMapScreen extends Screen {
 		g.enableScissor(ml, mt, mr, mb);
 		g.fill(ml, mt, mr, mb, 0xFF000000);
 
-		Identifier baseTex = TerritoryMapTexture.getOrRequest();
-		if (baseTex != null) {
-			float sx = (TerritoryMapData.MAP_X - camX) * camScale;
-			float sy = (TerritoryMapData.MAP_Z - camZ) * camScale;
-			float sw = TerritoryMapData.MAP_W * camScale;
-			float sh = TerritoryMapData.MAP_H * camScale;
-			int texW = TerritoryMapTexture.width();
-			int texH = TerritoryMapTexture.height();
-			g.pose().pushMatrix();
-			g.pose().translate(sx, sy);
-			g.pose().scale(sw / texW, sh / texH);
-			g.blit(RenderPipelines.GUI_TEXTURED, baseTex, 0, 0, 0.0f, 0.0f, texW, texH, texW, texH);
-			g.pose().popMatrix();
-		}
-
 		long now = System.currentTimeMillis();
 		List<MapTerritory> territories = snapshot != null ? snapshot.territories() : List.of();
 		float fitScale = Math.min((mapWidth() - 96f) / Math.max(1, boundsMaxX - boundsMinX), (mapHeight() - 96f) / Math.max(1, boundsMaxZ - boundsMinZ));
@@ -531,18 +516,7 @@ public final class TerritoryMapScreen extends Screen {
 		double viewTop = camZ + mt / camScale;
 		double viewRight = camX + mr / camScale;
 		double viewBottom = camZ + mb / camScale;
-		if (camScale > Math.max(MIN_SCALE, fitScale) * 1.05f) {
-			for (TerritoryMapTiles.ReadyTile tile : TerritoryMapTiles.visibleTiles(viewLeft, viewTop, viewRight, viewBottom)) {
-				TerritoryMapData.MapTileSpec spec = tile.spec();
-				float tx = (spec.x1() - camX) * camScale;
-				float ty = (spec.z1() - camZ) * camScale;
-				g.pose().pushMatrix();
-				g.pose().translate(tx, ty);
-				g.pose().scale(camScale, camScale);
-				g.blit(RenderPipelines.GUI_TEXTURED, tile.textureId(), 0, 0, 0.0f, 0.0f, spec.width(), spec.height(), spec.width(), spec.height());
-				g.pose().popMatrix();
-			}
-		}
+		drawTerrainLayers(g, camX, camZ, camScale, fitScale, viewLeft, viewTop, viewRight, viewBottom);
 		List<MapTerritory> visible = new ArrayList<>();
 		for (MapTerritory t : territories) {
 			if (t.minX() <= viewRight && t.maxX() >= viewLeft && t.minZ() <= viewBottom && t.maxZ() >= viewTop) {
@@ -876,16 +850,53 @@ public final class TerritoryMapScreen extends Screen {
 	}
 
 	private void renderMapBorder(GuiGraphics g) {
-		int fl = frameLeft();
-		int ft = frameTop();
-		int fr = frameRight();
-		int fb = frameBottom();
+		drawFramedBorder(g, frameLeft(), frameTop(), frameRight(), frameBottom());
+	}
+
+	static void drawFramedBorder(GuiGraphics g, int fl, int ft, int fr, int fb) {
 		drawRectOutline(g, fl, ft, fr, fb, 1, 0xFF060907);
 		drawRectOutline(g, fl + 1, ft + 1, fr - 1, fb - 1, 2, 0xEE18211C);
 		drawRectOutline(g, fl + 3, ft + 3, fr - 3, fb - 3, 1, 0x6646C67E);
 	}
 
+	static void drawTerrainLayers(GuiGraphics g, float camX, float camZ, float camScale, float fitScale, double viewLeft, double viewTop, double viewRight, double viewBottom) {
+		Identifier baseTex = TerritoryMapTexture.getOrRequest();
+		if (baseTex != null) {
+			float sx = (TerritoryMapData.MAP_X - camX) * camScale;
+			float sy = (TerritoryMapData.MAP_Z - camZ) * camScale;
+			float sw = TerritoryMapData.MAP_W * camScale;
+			float sh = TerritoryMapData.MAP_H * camScale;
+			int texW = TerritoryMapTexture.width();
+			int texH = TerritoryMapTexture.height();
+			g.pose().pushMatrix();
+			g.pose().translate(sx, sy);
+			g.pose().scale(sw / texW, sh / texH);
+			g.blit(RenderPipelines.GUI_TEXTURED, baseTex, 0, 0, 0.0f, 0.0f, texW, texH, texW, texH);
+			g.pose().popMatrix();
+		}
+		if (camScale > Math.max(MIN_SCALE, fitScale) * 1.05f) {
+			for (TerritoryMapTiles.ReadyTile tile : TerritoryMapTiles.visibleTiles(viewLeft, viewTop, viewRight, viewBottom)) {
+				TerritoryMapData.MapTileSpec spec = tile.spec();
+				float tx = (spec.x1() - camX) * camScale;
+				float ty = (spec.z1() - camZ) * camScale;
+				g.pose().pushMatrix();
+				g.pose().translate(tx, ty);
+				g.pose().scale(camScale, camScale);
+				g.blit(RenderPipelines.GUI_TEXTURED, tile.textureId(), 0, 0, 0.0f, 0.0f, spec.width(), spec.height(), spec.width(), spec.height());
+				g.pose().popMatrix();
+			}
+		}
+	}
+
 	private void renderPlayerCursor(GuiGraphics g) {
+		drawPlayerCursor(g, camX, camZ, camScale, mapLeft(), mapTop(), mapRight(), mapBottom());
+	}
+
+	static float playerFacingAngleRad(float yawDeg) {
+		return (float) Math.toRadians(yawDeg + 90.0);
+	}
+
+	static void drawPlayerCursor(GuiGraphics g, float camX, float camZ, float camScale, int ml, int mt, int mr, int mb) {
 		Minecraft mc = Minecraft.getInstance();
 		if (mc.player == null) {
 			return;
@@ -897,7 +908,7 @@ public final class TerritoryMapScreen extends Screen {
 		}
 		float sx = (float) ((px - camX) * camScale);
 		float sz = (float) ((pz - camZ) * camScale);
-		if (sx < mapLeft() - 24 || sx > mapRight() + 24 || sz < mapTop() - 24 || sz > mapBottom() + 24) {
+		if (sx < ml - 24 || sx > mr + 24 || sz < mt - 24 || sz > mb + 24) {
 			return;
 		}
 		int headSize = 16;
@@ -909,6 +920,21 @@ public final class TerritoryMapScreen extends Screen {
 		g.fill(hx - 2, hy - 2, hx + headSize + 2, hy + headSize + 2, 0xE60B100D);
 		PlayerFaceRenderer.draw(g, skin, hx, hy, headSize);
 		drawRectOutline(g, hx - 1, hy - 1, hx + headSize + 1, hy + headSize + 1, 1, 0xFFFFFFFF);
+
+		// Directional facing arrowhead ahead of the skin icon
+		float angle = playerFacingAngleRad(mc.player.getYRot());
+		g.pose().pushMatrix();
+		g.pose().translate(Math.round(sx), Math.round(sz));
+		g.pose().rotate(angle);
+		for (int dx = 0; dx <= 8; dx++) {
+			int arrowHalf = Math.max(1, 6 - (dx * 6) / 8);
+			g.fill(12 + dx, -arrowHalf, 13 + dx, arrowHalf, 0xFF000000);
+		}
+		for (int dx = 0; dx <= 6; dx++) {
+			int arrowHalf = Math.max(1, 4 - (dx * 4) / 6);
+			g.fill(13 + dx, -arrowHalf, 14 + dx, arrowHalf, 0xFFFFFFFF);
+		}
+		g.pose().popMatrix();
 	}
 
 	private boolean matchesTierFilters(MapTerritory t) {
@@ -1705,13 +1731,13 @@ public final class TerritoryMapScreen extends Screen {
 
 		int bonus = TerritoryMapData.treasuryBonusPct(t.treasury());
 		String trText = TerritoryMapData.formatTier(t.treasury()) + (bonus > 0 ? " +" + bonus + "%" : "");
-		rows.add(new String[]{"Treasury", trText, String.valueOf(0xFFE8ECE9)});
+		rows.add(new String[]{"Treasury", trText, String.valueOf(TerritoryMapData.treasuryColorRgb(t.treasury()))});
 
 		rows.add(new String[]{"Defence", TerritoryMapData.formatTier(t.defence()), String.valueOf(TerritoryMapData.defenceColorRgb(t.defence()))});
 		return rows;
 	}
 
-	private void drawCooldown(GuiGraphics g, float sx, float sy, float sw, float sh, long leftMs) {
+	static void drawCooldown(GuiGraphics g, float sx, float sy, float sw, float sh, long leftMs) {
 		int x = Math.round(sx);
 		int y = Math.round(sy);
 		int w = Math.max(1, Math.round(sw));
@@ -1777,7 +1803,7 @@ public final class TerritoryMapScreen extends Screen {
 		g.drawString(this.font, text, cx - w / 2, y, color, true);
 	}
 
-	private static void drawRectOutline(GuiGraphics g, int x1, int y1, int x2, int y2, int t, int color) {
+	static void drawRectOutline(GuiGraphics g, int x1, int y1, int x2, int y2, int t, int color) {
 		if (x2 <= x1 || y2 <= y1) {
 			return;
 		}
@@ -1787,7 +1813,7 @@ public final class TerritoryMapScreen extends Screen {
 		g.fill(x2 - t, y1 + t, x2, y2 - t, color);
 	}
 
-	private static void drawLine(GuiGraphics g, float x1, float y1, float x2, float y2, float thickness, int color) {
+	static void drawLine(GuiGraphics g, float x1, float y1, float x2, float y2, float thickness, int color) {
 		float dx = x2 - x1;
 		float dy = y2 - y1;
 		float len = (float) Math.hypot(dx, dy);
@@ -2001,13 +2027,19 @@ public final class TerritoryMapScreen extends Screen {
 	private void runManageCommand(MapTerritory t) {
 		Minecraft mc = this.minecraft != null ? this.minecraft : Minecraft.getInstance();
 		var conn = mc.getConnection();
-		String safeName = t != null ? TerritoryMapData.sanitizeText(t.name(), 96) : "";
-		if (conn != null && !safeName.isEmpty()) {
+		String safeName = t != null ? TerritoryMapData.sanitizeText(TerritoryManagementSession.cleanHoverName(t.name()), 96) : "";
+		if (conn == null || safeName.isEmpty()) {
+			return;
+		}
+		if (!TerritoryManageMapScreen.isWarActive()) {
 			conn.sendCommand("gu territory " + safeName);
+			TerritoryManageMapScreen.armExternalManageFallback(safeName, false);
+		} else {
+			TerritoryManageMapScreen.armExternalManageFallback(safeName, true);
 		}
 	}
 
-	private void runCompassCommand(int worldX, int worldZ) {
+	static void runCompassCommand(int worldX, int worldZ) {
 		Minecraft mc = Minecraft.getInstance();
 		var conn = mc.getConnection();
 		if (conn != null) {
@@ -2282,7 +2314,7 @@ public final class TerritoryMapScreen extends Screen {
 		return new KeyMapping[]{options.keyUp, options.keyDown, options.keyLeft, options.keyRight, options.keyJump, options.keyShift, options.keySprint};
 	}
 
-	private static void syncMovementKeyHolds() {
+	static void syncMovementKeyHolds() {
 		Minecraft mc = Minecraft.getInstance();
 		if (mc == null || mc.options == null || mc.getWindow() == null) {
 			return;
@@ -2296,7 +2328,7 @@ public final class TerritoryMapScreen extends Screen {
 		}
 	}
 
-	private static void releaseMovementKeys() {
+	static void releaseMovementKeys() {
 		Minecraft mc = Minecraft.getInstance();
 		if (mc == null || mc.options == null) {
 			return;
@@ -2309,7 +2341,7 @@ public final class TerritoryMapScreen extends Screen {
 		}
 	}
 
-	private static boolean isMovementKey(InputConstants.Key key) {
+	static boolean isMovementKey(InputConstants.Key key) {
 		if (key == null || key.getType() != InputConstants.Type.KEYSYM || key.getValue() == GLFW.GLFW_KEY_UNKNOWN) {
 			return false;
 		}
@@ -2332,11 +2364,11 @@ public final class TerritoryMapScreen extends Screen {
 		}
 	}
 
-	private static void playClickSound() {
+	static void playClickSound() {
 		Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0F));
 	}
 
-	private static float clamp(float value, float min, float max) {
+	static float clamp(float value, float min, float max) {
 		return Math.min(max, Math.max(min, value));
 	}
 }

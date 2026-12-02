@@ -294,13 +294,6 @@ class TerritoryMapDataTest {
 	}
 
 	@Test
-	void normalizesTerritoryKeysAcrossApostrophesAndCase() {
-		assertEquals("ragni's outskirts", TerritoryMapData.normalizeTerritoryKey("  Ragni\u2019s Outskirts "));
-		assertEquals("detlas", TerritoryMapData.normalizeTerritoryKey("Detlas"));
-		assertEquals("", TerritoryMapData.normalizeTerritoryKey(null));
-	}
-
-	@Test
 	void detailTilesSkipViewportExceedingCap() {
 		List<TerritoryMapData.MapTileSpec> specs = new java.util.ArrayList<>();
 		for (int i = 0; i < TerritoryMapTiles.MAX_VISIBLE_FOR_DETAIL + 1; i++) {
@@ -308,5 +301,12 @@ class TerritoryMapDataTest {
 		}
 		assertEquals(TerritoryMapTiles.MAX_VISIBLE_FOR_DETAIL, TerritoryMapTiles.filterIntersectingForDetail(specs, 0, 0, 1199, 99).size());
 		assertTrue(TerritoryMapTiles.filterIntersectingForDetail(specs, 0, 0, 1299, 99).isEmpty());
+	}
+
+	@Test
+	void normalizesTerritoryKeysAcrossApostrophesAndCase() {
+		assertEquals("ragni's outskirts", TerritoryMapData.normalizeTerritoryKey("  Ragni\u2019s Outskirts "));
+		assertEquals("detlas", TerritoryMapData.normalizeTerritoryKey("Detlas"));
+		assertEquals("", TerritoryMapData.normalizeTerritoryKey(null));
 	}
 }

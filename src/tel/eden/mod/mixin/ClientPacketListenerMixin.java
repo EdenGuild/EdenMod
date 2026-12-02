@@ -42,6 +42,7 @@ public class ClientPacketListenerMixin {
 	private void edenBridge$observeBossBar(ClientboundBossEventPacket packet, CallbackInfo ci) {
 		if (Minecraft.getInstance().isSameThread()) {
 			tel.eden.mod.raid.BloodPoolTracker.onBossPacket(packet);
+			tel.eden.mod.raid.LightTowerHelper.onBossPacket(packet);
 		}
 	}
 
@@ -56,6 +57,7 @@ public class ClientPacketListenerMixin {
 			ci.cancel();
 			return;
 		}
+		tel.eden.mod.raid.WatchedBeamTracker.onSoundPacket(packet);
 		if (packet.getSound().value().location().getPath().contains("ender_dragon.growl")) {
 			tel.eden.mod.war.AttackMenuScraper.onAttackSound();
 		}
@@ -108,6 +110,19 @@ public class ClientPacketListenerMixin {
 		}
 	}
 
+	@Inject(method = "handleContainerContent", at = @At("TAIL"))
+	private void edenmod$forwardManagementContainerContent(ClientboundContainerSetContentPacket packet, CallbackInfo ci) {
+		Minecraft minecraft = Minecraft.getInstance();
+		if (!minecraft.isSameThread()) {
+			return;
+		}
+		if (minecraft.screen instanceof tel.eden.mod.map.TerritoryManageMapScreen scr) {
+			scr.onContainerContent(packet.containerId(), packet.items());
+		} else {
+			tel.eden.mod.map.TerritoryManageMapScreen.onBackRedirectContainerContent(minecraft, packet.containerId(), packet.items());
+		}
+	}
+
 	@Inject(method = "handleContainerSetSlot", at = @At("HEAD"), cancellable = true)
 	private void edenBridge$captureBackgroundGuildLogSlot(ClientboundContainerSetSlotPacket packet, CallbackInfo ci) {
 		Minecraft minecraft = Minecraft.getInstance();
@@ -117,6 +132,19 @@ public class ClientPacketListenerMixin {
 		EdenModClient mod = EdenModClient.instance();
 		if (mod != null && mod.onGuildLogSlot(packet.getContainerId(), packet.getStateId(), packet.getSlot(), packet.getItem())) {
 			ci.cancel();
+		}
+	}
+
+	@Inject(method = "handleContainerSetSlot", at = @At("TAIL"))
+	private void edenmod$forwardManagementContainerSlot(ClientboundContainerSetSlotPacket packet, CallbackInfo ci) {
+		Minecraft minecraft = Minecraft.getInstance();
+		if (!minecraft.isSameThread()) {
+			return;
+		}
+		if (minecraft.screen instanceof tel.eden.mod.map.TerritoryManageMapScreen scr) {
+			scr.onContainerSlot(packet.getContainerId(), packet.getSlot(), packet.getItem());
+		} else {
+			tel.eden.mod.map.TerritoryManageMapScreen.onBackRedirectContainerSlot(minecraft, packet.getContainerId(), packet.getSlot(), packet.getItem());
 		}
 	}
 
