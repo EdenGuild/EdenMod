@@ -913,10 +913,22 @@ public final class TerritoryManagementSession {
 	}
 
 	public static int treasuryTierColor(String tier) {
-		if ("VERY_HIGH".equals(tier)) {
-			return 0xFF55FFFF;
+		return TerritoryMapData.treasuryColorRgb(tier);
+	}
+
+	/** Fit resource icon row size in [6..10]px before hiding on tight territories. */
+	public static int fitResourceIconSize(int iconCount, float availW, float availH) {
+		if (iconCount <= 0 || availW < 6f || availH < 6f) {
+			return 0;
 		}
-		return defenseDifficultyColor(tier);
+		for (int size = 10; size >= 6; size--) {
+			int gap = size >= 8 ? 2 : 1;
+			int rowW = iconCount * size + Math.max(0, iconCount - 1) * gap;
+			if (size <= availH && rowW <= availW) {
+				return size;
+			}
+		}
+		return 0;
 	}
 
 	private static boolean computeDoubleEmeralds(Map<ResourceType, Integer> generators, Map<String, Integer> upgrades) {

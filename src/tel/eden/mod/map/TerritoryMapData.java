@@ -374,11 +374,19 @@ public final class TerritoryMapData {
 		};
 	}
 
+	/** Exact Wynntils {@code GuildResourceValues} treasury tier color. */
 	public static int treasuryColorRgb(String tier) {
-		if ("VERY_HIGH".equals(tier)) {
-			return 0xFF55FFFF;
+		if (tier == null) {
+			return 0xFFFFFFFF;
 		}
-		return defenceColorRgb(tier);
+		return switch (tier) {
+			case "VERY_LOW" -> 0xFF00AA00;
+			case "LOW" -> 0xFF55FF55;
+			case "MEDIUM" -> 0xFFFFFF55;
+			case "HIGH" -> 0xFFFF5555;
+			case "VERY_HIGH" -> 0xFF55FFFF;
+			default -> 0xFFFFFFFF;
+		};
 	}
 
 	public static Integer parseHexRgb(String value) {

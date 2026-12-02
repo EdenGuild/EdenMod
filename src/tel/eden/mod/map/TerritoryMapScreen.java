@@ -1530,7 +1530,7 @@ public final class TerritoryMapScreen extends Screen {
 
 		int bonus = TerritoryMapData.treasuryBonusPct(t.treasury());
 		String trText = TerritoryMapData.formatTier(t.treasury()) + (bonus > 0 ? " +" + bonus + "%" : "");
-		rows.add(new String[]{"Treasury", trText, String.valueOf(0xFFE8ECE9)});
+		rows.add(new String[]{"Treasury", trText, String.valueOf(TerritoryMapData.treasuryColorRgb(t.treasury()))});
 
 		rows.add(new String[]{"Defence", TerritoryMapData.formatTier(t.defence()), String.valueOf(TerritoryMapData.defenceColorRgb(t.defence()))});
 		return rows;

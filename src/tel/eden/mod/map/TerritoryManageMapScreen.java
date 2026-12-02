@@ -94,6 +94,9 @@ public final class TerritoryManageMapScreen extends Screen {
 	private record ManagedEdge(MapTerritory a, MapTerritory b) {
 	}
 
+	private record ToolbarTip(int x, int y, String label, String hotkey) {
+	}
+
 	private static InfoMode infoMode = InfoMode.DEFENSE;
 	private static boolean showOutputPanel = true;
 	private static boolean outputCollapsed = false;
@@ -372,6 +375,7 @@ public final class TerritoryManageMapScreen extends Screen {
 	private boolean appliedConfirmed = false;
 	private long tickCounter = 0L;
 	private String hoveredKey = null;
+	private ToolbarTip hoveredToolbarTip = null;
 	private String pendingCommandFallbackName = null;
 	private long pendingCommandFallbackTick = Long.MAX_VALUE;
 
@@ -767,7 +771,7 @@ public final class TerritoryManageMapScreen extends Screen {
 
 		long now = System.currentTimeMillis();
 		String searchFilter = searchBox != null ? searchBox.getValue().trim().toLowerCase(Locale.ROOT) : "";
-		boolean showResIcons = camScale >= 0.2f;
+		boolean showResIcons = camScale >= 0.14f;
 		RenderPair hoveredDrawPair = null;
 
 		// Pass 1: territory fills, borders, cooldown rings, and upgrade guide pulses
@@ -869,6 +873,9 @@ public final class TerritoryManageMapScreen extends Screen {
 			TerritoryMapScreen.drawRectOutline(g, lx, ly, lx + lw, ly + 16, 1, TerritoryMapScreen.PANEL_BORDER);
 			g.drawString(this.font, loadMsg, lx + 6, ly + 4, 0xFFE9C15E, false);
 		}
+		if (hoveredToolbarTip != null) {
+			renderToolbarTooltip(g, hoveredToolbarTip, ml, mt, mr, mb);
+		}
 
 		g.disableScissor();
 		TerritoryMapScreen.drawFramedBorder(g, frameLeft(), frameTop(), frameRight(), frameBottom());
@@ -957,31 +964,31 @@ public final class TerritoryManageMapScreen extends Screen {
 			}
 		}
 
-		// Resource icons below center when zoomed in (zoomRenderScale >= 0.2f), using Eden's sprite icons
-		if (showResIcons && sh >= 22f) {
+		// Resource icons below center when zoomed in, scaling down cleanly in tighter boxes before hiding
+		if (showResIcons && sh >= 16f) {
 			List<ResourceType> mat = terr.materialResources();
 			boolean dblRes = terr.doubleResource();
 			boolean dblEm = terr.doubleEmeralds();
 			int iconCount = (mat.size() <= 2 && dblRes ? mat.size() * 2 : mat.size()) + (dblEm ? 1 : 0);
 			if (iconCount > 0) {
-				int rowW = iconCount * 10 + Math.max(0, iconCount - 1) * 2;
-				if (rowW <= sw - 2f) {
-					float iconYOffset = (sel || pending || terr.hq()) ? 8f : 5f;
+				float iconYOffset = (sel || pending || terr.hq()) ? 7f : 4f;
+				float bottomLimit = cdMs > 0L ? sy + sh - 11f : sy + sh - 2f;
+				int iconSize = TerritoryManagementSession.fitResourceIconSize(iconCount, sw - 4f, bottomLimit - (cy + iconYOffset));
+				if (iconSize > 0) {
+					int gap = iconSize >= 8 ? 2 : 1;
+					int rowW = iconCount * iconSize + Math.max(0, iconCount - 1) * gap;
 					int iy = Math.round(cy + iconYOffset);
-					float bottomLimit = cdMs > 0L ? sy + sh - 12f : sy + sh - 1f;
-					if (iy + 10 <= bottomLimit) {
-						float ix = cx - rowW / 2f;
-						int copies = (mat.size() <= 2 && dblRes) ? 2 : 1;
-						for (int i = 0; i < mat.size(); i++) {
-							ResourceType rt = mat.get(i);
-							for (int c = 0; c < copies; c++) {
-								g.blit(RenderPipelines.GUI_TEXTURED, rt.icon(), Math.round(ix), iy, 0f, 0f, 10, 10, 10, 10);
-								ix += 12;
-							}
+					float ix = cx - rowW / 2f;
+					int copies = (mat.size() <= 2 && dblRes) ? 2 : 1;
+					for (int i = 0; i < mat.size(); i++) {
+						ResourceType rt = mat.get(i);
+						for (int c = 0; c < copies; c++) {
+							g.blit(RenderPipelines.GUI_TEXTURED, rt.icon(), Math.round(ix), iy, 0f, 0f, iconSize, iconSize, iconSize, iconSize);
+							ix += iconSize + gap;
 						}
-						if (dblEm) {
-							g.blit(RenderPipelines.GUI_TEXTURED, ResourceType.EMERALD.icon(), Math.round(ix), iy, 0f, 0f, 10, 10, 10, 10);
-						}
+					}
+					if (dblEm) {
+						g.blit(RenderPipelines.GUI_TEXTURED, ResourceType.EMERALD.icon(), Math.round(ix), iy, 0f, 0f, iconSize, iconSize, iconSize, iconSize);
 					}
 				}
 			}
@@ -994,6 +1001,7 @@ public final class TerritoryManageMapScreen extends Screen {
 	}
 
 	private void renderToolbar(GuiGraphics g, int mouseX, int mouseY, boolean presetsOn, GuideStep step) {
+		hoveredToolbarTip = null;
 		int x = mapLeft() + TerritoryMapScreen.TOOLBAR_PAD;
 		int y = presetsOn ? Math.max(mapTop() + TerritoryMapScreen.TOOLBAR_PAD, 32) : mapTop() + TerritoryMapScreen.TOOLBAR_PAD;
 		toolbarBottomY = y + TerritoryMapScreen.TOOLBAR_H;
@@ -1023,7 +1031,7 @@ public final class TerritoryManageMapScreen extends Screen {
 
 		int bx = x + 4;
 		int by = y + 3;
-		bx = addButton(g, bx, by, backW, 18, "Back", false, 0xFFEF5F5F, mouseX, mouseY, (btn, s, c) -> clickBack());
+		bx = addButton(g, bx, by, backW, 18, "Back", false, 0xFFEF5F5F, mouseX, mouseY, "Back to Guild Manage", "Backspace", (btn, s, c) -> clickBack());
 
 		g.fill(bx, by, bx + searchW, by + 18, 0x14FFFFFF);
 		TerritoryMapScreen.drawRectOutline(g, bx, by, bx + searchW, by + 18, 1, 0x28FFFFFF);
@@ -1044,22 +1052,22 @@ public final class TerritoryManageMapScreen extends Screen {
 		}
 		bx += searchW + 5;
 
-		bx = addModePill(g, bx, by, modeDefW, "Def", InfoMode.DEFENSE, mouseX, mouseY);
-		bx = addModePill(g, bx, by, modeProdW, "Prod", InfoMode.PRODUCTION, mouseX, mouseY);
-		bx = addModePill(g, bx, by, modeTresW, "Tres", InfoMode.TREASURY, mouseX, mouseY);
-		bx = addModePill(g, bx, by, modeSeekW, "Seek", InfoMode.SEEKING, mouseX, mouseY) + 3;
+		bx = addModePill(g, bx, by, modeDefW, "Def", InfoMode.DEFENSE, mouseX, mouseY, "Defense Level", "1");
+		bx = addModePill(g, bx, by, modeProdW, "Prod", InfoMode.PRODUCTION, mouseX, mouseY, "Production Upgrades", "2");
+		bx = addModePill(g, bx, by, modeTresW, "Tres", InfoMode.TREASURY, mouseX, mouseY, "Treasury Bonus", "3");
+		bx = addModePill(g, bx, by, modeSeekW, "Seek", InfoMode.SEEKING, mouseX, mouseY, "Seekings", "4") + 3;
 
-		bx = addButton(g, bx, by, outW, 18, "Output", showOutputPanel, TerritoryMapScreen.BRAND_GREEN, mouseX, mouseY, (btn, s, c) -> showOutputPanel = !showOutputPanel) - 1;
-		bx = addButton(g, bx, by, routesW, 18, "Routes", showRoutes, TerritoryMapScreen.BRAND_GREEN, mouseX, mouseY, (btn, s, c) -> showRoutes = !showRoutes) - 1;
-		bx = addButton(g, bx, by, hqW, 18, "HQ", false, TerritoryManagementSession.COLOR_HQ, mouseX, mouseY, (btn, s, c) -> {
+		bx = addButton(g, bx, by, outW, 18, "Output", showOutputPanel, TerritoryMapScreen.BRAND_GREEN, mouseX, mouseY, "Toggle Guild Output", "O", (btn, s, c) -> showOutputPanel = !showOutputPanel) - 1;
+		bx = addButton(g, bx, by, routesW, 18, "Routes", showRoutes, TerritoryMapScreen.BRAND_GREEN, mouseX, mouseY, "Toggle Trade Routes", "T", (btn, s, c) -> showRoutes = !showRoutes) - 1;
+		bx = addButton(g, bx, by, hqW, 18, "HQ", false, TerritoryManagementSession.COLOR_HQ, mouseX, mouseY, "Center on HQ", "H", (btn, s, c) -> {
 			userMovedCamera = true;
 			centerOnHq(true);
 		}) - 1;
-		bx = addButton(g, bx, by, fitW, 18, "Fit", false, TerritoryMapScreen.BRAND_GREEN, mouseX, mouseY, (btn, s, c) -> {
+		bx = addButton(g, bx, by, fitW, 18, "Fit", false, TerritoryMapScreen.BRAND_GREEN, mouseX, mouseY, "Fit Guild Territories", "F", (btn, s, c) -> {
 			userMovedCamera = true;
 			fitGuildTerritories(true);
 		}) - 1;
-		bx = addButton(g, bx, by, refreshW, 18, "Refresh", false, 0xFF60AAD6, mouseX, mouseY, (btn, s, c) -> forceRefresh()) - 1;
+		bx = addButton(g, bx, by, refreshW, 18, "Refresh", false, 0xFF60AAD6, mouseX, mouseY, "Force Refresh", "R", (btn, s, c) -> forceRefresh()) - 1;
 
 		actionBtnX = bx;
 		actionBtnY = by;
@@ -1067,7 +1075,7 @@ public final class TerritoryManageMapScreen extends Screen {
 		actionBtnH = 18;
 		int actionColor = session.isSelectionMode() ? applyAccentColor() : TerritoryMapScreen.GOLD_COLOR;
 		boolean actionActive = !session.isSelectionMode() || session.applyState() != ApplyState.DISABLED;
-		addButton(g, bx, by, actionW, 18, actionLabel, actionActive, actionColor, mouseX, mouseY, (btn, s, c) -> clickPrimaryAction());
+		addButton(g, bx, by, actionW, 18, actionLabel, actionActive, actionColor, mouseX, mouseY, null, null, (btn, s, c) -> clickPrimaryAction());
 
 		if (step.action() == ActionType.CLICK_LOADOUTS_BUTTON || step.action() == ActionType.DOUBLE_CLICK_APPLY_BUTTON) {
 			TerritoryUpgradeGuideOverlay.renderTargetPulse(g, actionBtnX, actionBtnY, actionBtnW, actionBtnH);
@@ -1078,8 +1086,8 @@ public final class TerritoryManageMapScreen extends Screen {
 		}
 	}
 
-	private int addModePill(GuiGraphics g, int x, int y, int w, String label, InfoMode targetMode, int mouseX, int mouseY) {
-		return addButton(g, x, y, w, 18, label, infoMode == targetMode, 0xFF60AAD6, mouseX, mouseY, (btn, s, c) -> infoMode = targetMode) - 3;
+	private int addModePill(GuiGraphics g, int x, int y, int w, String label, InfoMode targetMode, int mouseX, int mouseY, String tipLabel, String hotkey) {
+		return addButton(g, x, y, w, 18, label, infoMode == targetMode, 0xFF60AAD6, mouseX, mouseY, tipLabel, hotkey, (btn, s, c) -> infoMode = targetMode) - 3;
 	}
 
 	private String applyButtonLabel() {
@@ -1099,7 +1107,7 @@ public final class TerritoryManageMapScreen extends Screen {
 		};
 	}
 
-	private int addButton(GuiGraphics g, int x, int y, int w, int h, String label, boolean active, int accent, int mouseX, int mouseY, ClickHandler handler) {
+	private int addButton(GuiGraphics g, int x, int y, int w, int h, String label, boolean active, int accent, int mouseX, int mouseY, String tipLabel, String hotkey, ClickHandler handler) {
 		boolean hover = mouseX >= x && mouseX <= x + w && mouseY >= y && mouseY <= y + h;
 		int fillColor = hover ? (active ? TerritoryMapData.argb(accent, 0x3D) : 0x2EFFFFFF) : (active ? TerritoryMapData.argb(accent, 0x2B) : 0x16FFFFFF);
 		int borderColor = active ? TerritoryMapData.argb(accent, 0x8C) : (hover ? 0x66FFFFFF : 0x33FFFFFF);
@@ -1108,7 +1116,24 @@ public final class TerritoryManageMapScreen extends Screen {
 		TerritoryMapScreen.drawRectOutline(g, x, y, x + w, y + h, 1, borderColor);
 		g.drawString(this.font, label, x + 6, y + 5, textColor, false);
 		uiClickTargets.add(new ClickRect(x, y, x + w, y + h, true, handler));
+		if (hover && tipLabel != null) {
+			hoveredToolbarTip = new ToolbarTip(x, toolbarBottomY + 4, tipLabel, hotkey);
+		}
 		return x + w + 5;
+	}
+
+	private void renderToolbarTooltip(GuiGraphics g, ToolbarTip tip, int ml, int mt, int mr, int mb) {
+		String keyText = tip.hotkey() != null ? " [" + tip.hotkey() + "]" : "";
+		int tipW = this.font.width(tip.label()) + this.font.width(keyText) + 12;
+		int tipH = 16;
+		int tx = Math.max(ml + 4, Math.min(tip.x(), mr - tipW - 4));
+		int ty = Math.max(mt + 4, Math.min(tip.y(), mb - tipH - 4));
+		g.fill(tx, ty, tx + tipW, ty + tipH, 0xF20B100D);
+		TerritoryMapScreen.drawRectOutline(g, tx, ty, tx + tipW, ty + tipH, 1, TerritoryMapScreen.PANEL_BORDER);
+		g.drawString(this.font, tip.label(), tx + 6, ty + 4, 0xFFE5ECE8, false);
+		if (!keyText.isEmpty()) {
+			g.drawString(this.font, keyText, tx + 6 + this.font.width(tip.label()), ty + 4, 0xFFE9C15E, false);
+		}
 	}
 
 	private void renderZoomButtons(GuiGraphics g, int mouseX, int mouseY) {
@@ -1121,9 +1146,11 @@ public final class TerritoryManageMapScreen extends Screen {
 		boolean hoverOut = mouseX >= x && mouseX <= x + s && mouseY > y + s && mouseY <= y + s * 2 + 1;
 		if (hoverIn) {
 			g.fill(x + 1, y + 1, x + s - 1, y + s, 0x18FFFFFF);
+			hoveredToolbarTip = new ToolbarTip(x - 60, y - 20, "Zoom In", "+");
 		}
 		if (hoverOut) {
 			g.fill(x + 1, y + s + 1, x + s - 1, y + s * 2, 0x18FFFFFF);
+			hoveredToolbarTip = new ToolbarTip(x - 68, y - 20, "Zoom Out", "-");
 		}
 		g.fill(x + 1, y + s, x + s - 1, y + s + 1, TerritoryMapScreen.PANEL_BORDER);
 		g.drawString(this.font, "+", x + s / 2 - this.font.width("+") / 2, y + 6, 0xFFE5ECE8, true);
@@ -1600,9 +1627,30 @@ public final class TerritoryManageMapScreen extends Screen {
 				infoMode = InfoMode.SEEKING;
 				return true;
 			}
+			case GLFW.GLFW_KEY_BACKSPACE -> {
+				clickBack();
+				return true;
+			}
+			case GLFW.GLFW_KEY_O -> {
+				showOutputPanel = !showOutputPanel;
+				return true;
+			}
+			case GLFW.GLFW_KEY_T -> {
+				showRoutes = !showRoutes;
+				return true;
+			}
 			case GLFW.GLFW_KEY_H -> {
 				userMovedCamera = true;
 				centerOnHq(true);
+				return true;
+			}
+			case GLFW.GLFW_KEY_F -> {
+				userMovedCamera = true;
+				fitGuildTerritories(true);
+				return true;
+			}
+			case GLFW.GLFW_KEY_R -> {
+				forceRefresh();
 				return true;
 			}
 			case GLFW.GLFW_KEY_EQUAL, GLFW.GLFW_KEY_KP_ADD -> {

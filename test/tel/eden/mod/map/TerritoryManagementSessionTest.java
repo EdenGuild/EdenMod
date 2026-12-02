@@ -434,4 +434,22 @@ class TerritoryManagementSessionTest {
 		assertTrue(zoomedOut3x >= TerritoryMapScreen.MIN_SCALE && zoomedOut3x <= TerritoryMapScreen.MAX_SCALE);
 		assertEquals(defaultWynntilsScale / 3.0f, zoomedOut3x, 1e-5f);
 	}
+
+	@Test
+	void testTreasuryTierColorsAndResourceIconScaling() {
+		assertEquals(0xFF00AA00, TerritoryMapData.treasuryColorRgb("VERY_LOW"));
+		assertEquals(0xFF55FF55, TerritoryMapData.treasuryColorRgb("LOW"));
+		assertEquals(0xFFFFFF55, TerritoryMapData.treasuryColorRgb("MEDIUM"));
+		assertEquals(0xFFFF5555, TerritoryMapData.treasuryColorRgb("HIGH"));
+		assertEquals(0xFF55FFFF, TerritoryMapData.treasuryColorRgb("VERY_HIGH"));
+		assertEquals(0xFFFFFFFF, TerritoryMapData.treasuryColorRgb(null));
+		assertEquals(0xFF55FF55, TerritoryManagementSession.treasuryTierColor("LOW"));
+		assertEquals(0xFF55FFFF, TerritoryManagementSession.treasuryTierColor("VERY_HIGH"));
+
+		assertEquals(10, TerritoryManagementSession.fitResourceIconSize(2, 40f, 12f));
+		assertEquals(7, TerritoryManagementSession.fitResourceIconSize(1, 20f, 7f));
+		assertEquals(6, TerritoryManagementSession.fitResourceIconSize(3, 20f, 10f));
+		assertEquals(0, TerritoryManagementSession.fitResourceIconSize(1, 20f, 5f));
+		assertEquals(0, TerritoryManagementSession.fitResourceIconSize(0, 20f, 10f));
+	}
 }
