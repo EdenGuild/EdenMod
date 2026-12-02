@@ -311,4 +311,27 @@ class TerritoryManagementSessionTest {
 			TerritoryGuideController.reset();
 		}
 	}
+
+	@Test
+	void testInvisibleCharsAlertPrefixAndExactCasePreservation() {
+		assertEquals("Fallen Village", TerritoryManagementSession.cleanHoverName("\u200C[!] Fallen Village"));
+		assertEquals("Cinfras", TerritoryManagementSession.cleanHoverName("\uE000Cinfras"));
+		assertEquals("Detlas (HQ)", TerritoryManagementSession.cleanHoverName("\uFEFF[ ! ] Detlas (HQ)"));
+
+		ManagedTerritory fv = TerritoryManagementSession.parseTerritoryItem(0, "\u200C[!] Fallen Village", VIEW_LORE, false, null);
+		assertNotNull(fv);
+		assertEquals("Fallen Village", fv.name());
+		assertEquals("FV", fv.shortName());
+
+		ManagedTerritory cinfras = TerritoryManagementSession.parseTerritoryItem(1, "\uE001Cinfras", VIEW_LORE, false, null);
+		assertNotNull(cinfras);
+		assertEquals("Cinfras", cinfras.name());
+		assertEquals("C", cinfras.shortName());
+
+		ManagedTerritory pathToLight = TerritoryManagementSession.parseTerritoryItem(2, "Path to Light", VIEW_LORE, false, null);
+		assertNotNull(pathToLight);
+		assertEquals("Path to Light", pathToLight.name());
+		assertEquals("PtL", pathToLight.shortName());
+		assertEquals(TerritoryManagementSession.normalizeKey("Ragni\u2019s North Entrance"), TerritoryManagementSession.normalizeKey("Ragni's North Entrance"));
+	}
 }

@@ -79,7 +79,8 @@ public final class TerritoryManagementSession {
 
 	private static final Pattern MANAGE_TITLE_PATTERN = Pattern.compile("^.+: Territories$");
 	private static final String SELECT_TITLE = "Select Territories";
-	private static final Pattern NAME_PREFIX_ALERT_PATTERN = Pattern.compile("^\\[!\\]\\s*");
+	private static final Pattern INVISIBLE_CHARS_PATTERN = Pattern.compile("[\\p{Cf}\\p{Cc}\\p{Co}]");
+	private static final Pattern NAME_PREFIX_ALERT_PATTERN = Pattern.compile("^(?:\\[\\s*!\\s*\\]\\s*)+");
 	private static final Pattern LAST_LINE_PATTERN = Pattern.compile("^(Left-Click to view territory|Click to Select|Click to Unselect)$");
 	private static final Pattern GENERATOR_PATTERN = Pattern.compile("^\\s*(?:[\\u24b7\\u24b8\\u24bf\\u24c0✦]\\s+)?\\+([0-9]+)\\s+(Emeralds|Ore|Wood|Fish|Crops)\\s+per\\s+Hour\\s*$", Pattern.CASE_INSENSITIVE);
 	private static final Pattern STORAGE_PATTERN = Pattern.compile("^\\s*(?:([\\u24b7\\u24b8\\u24bf\\u24c0])\\s+)?([0-9]+)\\s*/\\s*([0-9]+)\\s+stored\\s*$", Pattern.CASE_INSENSITIVE);
@@ -706,8 +707,8 @@ public final class TerritoryManagementSession {
 			return null;
 		}
 
-		String cleanTitle = NAME_PREFIX_ALERT_PATTERN.matcher(stripFormatting(hoverName).trim()).replaceFirst("").trim();
-		boolean hq = cleanTitle.endsWith("(HQ)");
+		String cleanTitle = cleanHoverName(hoverName);
+		boolean hq = cleanTitle.length() >= 4 && cleanTitle.substring(cleanTitle.length() - 4).equalsIgnoreCase("(HQ)");
 		String name = hq ? cleanTitle.substring(0, cleanTitle.length() - 4).trim() : cleanTitle;
 		if (name.isEmpty() || name.equalsIgnoreCase("Back") || name.contains("Page") || name.contains("Territory Loadouts")) {
 			return null;
@@ -993,12 +994,26 @@ public final class TerritoryManagementSession {
 		return ((alpha & 0xFF) << 24) | ((r & 0xFF) << 16) | ((g & 0xFF) << 8) | (b & 0xFF);
 	}
 
-	/** Exact Wynntils POI label abbreviation: first letter of each space-separated word. */
-	public static String shortName(String name) {
-		if (name == null || name.isBlank()) {
+	/** Strip formatting, invisible/PUA glyphs, and leading {@code [!]} prefix while keeping server casing. */
+	public static String cleanHoverName(String raw) {
+		if (raw == null || raw.isEmpty()) {
 			return "";
 		}
-		String[] parts = name.trim().split("\\s+");
+		String stripped = stripFormatting(raw).replace('\u00A0', ' ');
+		stripped = INVISIBLE_CHARS_PATTERN.matcher(stripped).replaceAll("").trim();
+		return NAME_PREFIX_ALERT_PATTERN.matcher(stripped).replaceFirst("").trim();
+	}
+
+	/** Exact Wynntils POI label abbreviation: first letter of each space-separated word. */
+	public static String shortName(String name) {
+		String clean = cleanHoverName(name);
+		if (clean.length() >= 4 && clean.substring(clean.length() - 4).equalsIgnoreCase("(HQ)")) {
+			clean = clean.substring(0, clean.length() - 4).trim();
+		}
+		if (clean.isEmpty()) {
+			return "";
+		}
+		String[] parts = clean.split("\\s+");
 		StringBuilder sb = new StringBuilder(parts.length);
 		for (String part : parts) {
 			if (!part.isEmpty()) {
@@ -1205,8 +1220,8 @@ public final class TerritoryManagementSession {
 		if (name == null) {
 			return "";
 		}
-		String stripped = stripFormatting(name).trim();
-		if (stripped.endsWith("(HQ)")) {
+		String stripped = cleanHoverName(name).replace('\u2019', '\'');
+		if (stripped.length() >= 4 && stripped.substring(stripped.length() - 4).equalsIgnoreCase("(HQ)")) {
 			stripped = stripped.substring(0, stripped.length() - 4).trim();
 		}
 		return TerritoryGuideController.canonicalTerritoryName(stripped).toLowerCase(Locale.ROOT);

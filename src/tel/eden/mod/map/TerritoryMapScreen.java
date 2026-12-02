@@ -1517,7 +1517,7 @@ public final class TerritoryMapScreen extends Screen {
 		return rows;
 	}
 
-	private void drawCooldown(GuiGraphics g, float sx, float sy, float sw, float sh, long leftMs) {
+	static void drawCooldown(GuiGraphics g, float sx, float sy, float sw, float sh, long leftMs) {
 		int x = Math.round(sx);
 		int y = Math.round(sy);
 		int w = Math.max(1, Math.round(sw));
@@ -1808,8 +1808,14 @@ public final class TerritoryMapScreen extends Screen {
 		Minecraft mc = this.minecraft != null ? this.minecraft : Minecraft.getInstance();
 		var conn = mc.getConnection();
 		String safeName = t != null ? TerritoryMapData.sanitizeText(t.name(), 96) : "";
-		if (conn != null && !safeName.isEmpty()) {
+		if (conn == null || safeName.isEmpty()) {
+			return;
+		}
+		if (!TerritoryManageMapScreen.isWarActive()) {
 			conn.sendCommand("gu territory " + safeName);
+			TerritoryManageMapScreen.armExternalManageFallback(safeName, false);
+		} else {
+			TerritoryManageMapScreen.armExternalManageFallback(safeName, true);
 		}
 	}
 
