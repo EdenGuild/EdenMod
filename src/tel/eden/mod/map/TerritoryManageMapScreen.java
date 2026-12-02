@@ -386,6 +386,10 @@ public final class TerritoryManageMapScreen extends Screen {
 	private int outRight;
 	private int outBottom;
 	private int toolbarBottomY;
+	private int presetBarX;
+	private int presetBarY;
+	private int presetBarW;
+	private int panelsTopY;
 	private int actionBtnX = -1;
 	private int actionBtnY = -1;
 	private int actionBtnW = 0;
@@ -735,8 +739,14 @@ public final class TerritoryManageMapScreen extends Screen {
 
 		BridgeConfig cfg = mod != null ? mod.config() : null;
 		boolean presetsOn = cfg != null && cfg.presetsEnabled();
-		if (presetsOn && (session.dataVersion() != cachedGuideVersion || TerritoryGuideController.activePreset() != cachedGuidePreset)) {
-			refreshGuideStep();
+		if (presetsOn) {
+			if (session.dataVersion() != cachedGuideVersion || TerritoryGuideController.activePreset() != cachedGuidePreset) {
+				refreshGuideStep();
+			}
+		} else if (!cachedGuideTargetKeys.isEmpty() || cachedGuideStep != GuideStep.NONE) {
+			cachedGuideStep = GuideStep.NONE;
+			cachedGuideTargetKeys = Set.of();
+			cachedGuideVersion = -1;
 		}
 
 		int ml = mapLeft();
@@ -812,8 +822,26 @@ public final class TerritoryManageMapScreen extends Screen {
 			if (cdMs > 0L) {
 				TerritoryMapScreen.drawCooldown(g, sx, sy, sw, sh, cdMs);
 			}
+		}
 
-			if (!cachedGuideTargetKeys.isEmpty() && cachedGuideTargetKeys.contains(terr.canonicalKey())) {
+		// Pass 1.5: crisp preset guide highlight frames above all territory fills/borders
+		if (presetsOn && !cachedGuideTargetKeys.isEmpty()) {
+			for (RenderPair pair : cachedPairs) {
+				ManagedTerritory terr = pair.managed();
+				if (!cachedGuideTargetKeys.contains(terr.canonicalKey())) {
+					continue;
+				}
+				MapTerritory poly = pair.poly();
+				if (poly.minX() > viewRight || poly.maxX() < viewLeft || poly.minZ() > viewBottom || poly.maxZ() < viewTop) {
+					continue;
+				}
+				if (!searchFilter.isEmpty() && !matchesSearch(terr, searchFilter)) {
+					continue;
+				}
+				int x1 = Math.round((poly.minX() - camX) * camScale);
+				int y1 = Math.round((poly.minZ() - camZ) * camScale);
+				int x2 = Math.round((poly.maxX() - camX) * camScale);
+				int y2 = Math.round((poly.maxZ() - camZ) * camScale);
 				TerritoryUpgradeGuideOverlay.renderTargetPulse(g, x1, y1, Math.max(4, x2 - x1), Math.max(4, y2 - y1));
 			}
 		}
@@ -868,20 +896,20 @@ public final class TerritoryManageMapScreen extends Screen {
 			String loadMsg = "Loading territories (page " + (session.currentPage() + 1) + ")...";
 			int lw = this.font.width(loadMsg) + 12;
 			int lx = (ml + mr - lw) / 2;
-			int ly = toolbarBottomY + 6;
+			int ly = panelsTopY;
 			g.fill(lx, ly, lx + lw, ly + 16, TerritoryMapScreen.PANEL_BG);
 			TerritoryMapScreen.drawRectOutline(g, lx, ly, lx + lw, ly + 16, 1, TerritoryMapScreen.PANEL_BORDER);
 			g.drawString(this.font, loadMsg, lx + 6, ly + 4, 0xFFE9C15E, false);
-		}
-		if (hoveredToolbarTip != null) {
-			renderToolbarTooltip(g, hoveredToolbarTip, ml, mt, mr, mb);
 		}
 
 		g.disableScissor();
 		TerritoryMapScreen.drawFramedBorder(g, frameLeft(), frameTop(), frameRight(), frameBottom());
 
 		if (presetsOn) {
-			TerritoryMenuPanel.renderHudBar(this, g, mouseX, mouseY, cachedGuideStep);
+			TerritoryMenuPanel.renderDockedBar(this, g, presetBarX, presetBarY, presetBarW, mouseX, mouseY, cachedGuideStep, !cachedGuideTargetKeys.isEmpty());
+		}
+		if (hoveredToolbarTip != null) {
+			renderToolbarTooltip(g, hoveredToolbarTip, ml, mt, mr, mb);
 		}
 	}
 
@@ -1000,12 +1028,55 @@ public final class TerritoryManageMapScreen extends Screen {
 		}
 	}
 
+	private boolean canUsePresets() {
+		BridgeConfig cfg = mod != null ? mod.config() : null;
+		return cfg != null && (cfg.wasMember == null || cfg.wasMember);
+	}
+
+	private void togglePresets() {
+		BridgeConfig cfg = mod != null ? mod.config() : null;
+		if (cfg == null) {
+			return;
+		}
+		cfg.territoryMenuSuite = !cfg.territoryMenuSuite;
+		cfg.save();
+		if (!cfg.territoryMenuSuite) {
+			TerritoryMenuPanel.closeDropdown();
+		}
+		cachedGuideVersion = -1;
+	}
+
+	private void focusGuideTargets() {
+		if (cachedGuideTargetKeys.isEmpty()) {
+			return;
+		}
+		int minX = Integer.MAX_VALUE;
+		int minZ = Integer.MAX_VALUE;
+		int maxX = Integer.MIN_VALUE;
+		int maxZ = Integer.MIN_VALUE;
+		for (RenderPair p : cachedPairs) {
+			if (!cachedGuideTargetKeys.contains(p.managed().canonicalKey())) {
+				continue;
+			}
+			MapTerritory poly = p.poly();
+			minX = Math.min(minX, poly.minX());
+			minZ = Math.min(minZ, poly.minZ());
+			maxX = Math.max(maxX, poly.maxX());
+			maxZ = Math.max(maxZ, poly.maxZ());
+		}
+		if (minX <= maxX) {
+			userMovedCamera = true;
+			flyToRect(minX, minZ, maxX, maxZ, 1.5f, true);
+		}
+	}
+
 	private void renderToolbar(GuiGraphics g, int mouseX, int mouseY, boolean presetsOn, GuideStep step) {
 		hoveredToolbarTip = null;
 		int x = mapLeft() + TerritoryMapScreen.TOOLBAR_PAD;
-		int y = presetsOn ? Math.max(mapTop() + TerritoryMapScreen.TOOLBAR_PAD, 32) : mapTop() + TerritoryMapScreen.TOOLBAR_PAD;
+		int y = mapTop() + TerritoryMapScreen.TOOLBAR_PAD;
 		toolbarBottomY = y + TerritoryMapScreen.TOOLBAR_H;
 
+		boolean showPresetsToggle = canUsePresets();
 		String actionLabel = session.isSelectionMode() ? applyButtonLabel() : "Loadouts";
 
 		int backW = this.font.width("Back") + 12;
@@ -1019,12 +1090,18 @@ public final class TerritoryManageMapScreen extends Screen {
 		int hqW = this.font.width("HQ") + 12;
 		int fitW = this.font.width("Fit") + 12;
 		int refreshW = this.font.width("Refresh") + 12;
+		int presetsW = showPresetsToggle ? (this.font.width("Presets") + 12) : 0;
 		int actionW = this.font.width(actionLabel) + 12;
 
-		int fixedW = 4 + backW + 4 + 5 + modesW + 5 + outW + 4 + routesW + 4 + hqW + 4 + fitW + 4 + refreshW + 4 + actionW + 4;
-		int availW = Math.max(260, mapWidth() - TerritoryMapScreen.TOOLBAR_PAD * 2);
-		int searchW = Math.max(54, Math.min(130, availW - fixedW));
-		int totalW = Math.min(mapWidth() - TerritoryMapScreen.TOOLBAR_PAD * 2, fixedW + searchW);
+		int fixedW = 4 + backW + 4 + 5 + modesW + 5 + outW + 4 + routesW + 4 + hqW + 4 + fitW + 4 + refreshW + 4 + (showPresetsToggle ? presetsW + 4 : 0) + actionW + 4;
+		int maxToolbarW = Math.max(260, mapWidth() - TerritoryMapScreen.TOOLBAR_PAD * 2);
+		int searchW = Math.max(54, Math.min(130, maxToolbarW - fixedW));
+		int totalW = Math.min(maxToolbarW, fixedW + searchW);
+
+		presetBarX = x;
+		presetBarY = toolbarBottomY + 4;
+		presetBarW = Math.min(maxToolbarW, Math.max(totalW, Math.min(maxToolbarW, 560)));
+		panelsTopY = presetsOn ? (presetBarY + TerritoryMenuPanel.BAR_HEIGHT + 6) : (toolbarBottomY + 6);
 
 		g.fill(x, y, x + totalW, y + TerritoryMapScreen.TOOLBAR_H, TerritoryMapScreen.PANEL_BG);
 		TerritoryMapScreen.drawRectOutline(g, x, y, x + totalW, y + TerritoryMapScreen.TOOLBAR_H, 1, TerritoryMapScreen.PANEL_BORDER);
@@ -1068,6 +1145,9 @@ public final class TerritoryManageMapScreen extends Screen {
 			fitGuildTerritories(true);
 		}) - 1;
 		bx = addButton(g, bx, by, refreshW, 18, "Refresh", false, 0xFF60AAD6, mouseX, mouseY, "Force Refresh", "R", (btn, s, c) -> forceRefresh()) - 1;
+		if (showPresetsToggle) {
+			bx = addButton(g, bx, by, presetsW, 18, "Presets", presetsOn, TerritoryMapScreen.BRAND_GREEN, mouseX, mouseY, "Toggle Territory Presets", "P", (btn, s, c) -> togglePresets()) - 1;
+		}
 
 		actionBtnX = bx;
 		actionBtnY = by;
@@ -1077,11 +1157,11 @@ public final class TerritoryManageMapScreen extends Screen {
 		boolean actionActive = !session.isSelectionMode() || session.applyState() != ApplyState.DISABLED;
 		addButton(g, bx, by, actionW, 18, actionLabel, actionActive, actionColor, mouseX, mouseY, null, null, (btn, s, c) -> clickPrimaryAction());
 
-		if (step.action() == ActionType.CLICK_LOADOUTS_BUTTON || step.action() == ActionType.DOUBLE_CLICK_APPLY_BUTTON) {
+		if (presetsOn && (step.action() == ActionType.CLICK_LOADOUTS_BUTTON || step.action() == ActionType.DOUBLE_CLICK_APPLY_BUTTON)) {
 			TerritoryUpgradeGuideOverlay.renderTargetPulse(g, actionBtnX, actionBtnY, actionBtnW, actionBtnH);
 			if (step.action() == ActionType.DOUBLE_CLICK_APPLY_BUTTON) {
 				String msg = "\u00A7aConfirm Selection \u2714";
-				g.drawString(this.font, msg, Math.min(actionBtnX, mapRight() - this.font.width(msg) - 4), toolbarBottomY + 4, 0xFF55FF55, true);
+				g.drawString(this.font, msg, Math.min(actionBtnX, mapRight() - this.font.width(msg) - 4), panelsTopY, 0xFF55FF55, true);
 			}
 		}
 	}
@@ -1162,7 +1242,7 @@ public final class TerritoryManageMapScreen extends Screen {
 	/** Left fixed "Guild Output" panel matching Wynntils' GuildOverallProductionWidget with Eden's resource icons. */
 	private void renderGuildOutputPanel(GuiGraphics g, int mouseX, int mouseY) {
 		int x = mapLeft() + 6;
-		int y = toolbarBottomY + 6;
+		int y = panelsTopY;
 		int w = Math.min(232, Math.max(180, mapWidth() / 3));
 		int lineH = 10;
 		int headerH = 18;
@@ -1266,9 +1346,9 @@ public final class TerritoryManageMapScreen extends Screen {
 
 		int left = mapRight() - cardW - 6;
 		int bottomCap = mapBottom() - 54;
-		int top = toolbarBottomY + 6;
+		int top = panelsTopY;
 		if (top + totalH > bottomCap) {
-			top = Math.max(toolbarBottomY + 6, bottomCap - totalH);
+			top = Math.max(panelsTopY, bottomCap - totalH);
 		}
 
 		g.fill(left, top, left + cardW, top + bodyH, 0xF00B100D);
@@ -1424,7 +1504,7 @@ public final class TerritoryManageMapScreen extends Screen {
 	}
 
 	private boolean isMouseOverChrome(double mouseX, double mouseY, boolean presetsOn) {
-		if (presetsOn && (mouseY <= 30 || TerritoryMenuPanel.isDropdownOpen())) {
+		if (presetsOn && (TerritoryMenuPanel.isDropdownOpen() || (mouseX >= presetBarX && mouseX <= presetBarX + presetBarW && mouseY >= presetBarY && mouseY <= presetBarY + TerritoryMenuPanel.BAR_HEIGHT))) {
 			return true;
 		}
 		if (mouseY >= toolbarBottomY - TerritoryMapScreen.TOOLBAR_H && mouseY <= toolbarBottomY) {
@@ -1493,7 +1573,7 @@ public final class TerritoryManageMapScreen extends Screen {
 
 		BridgeConfig cfg = mod != null ? mod.config() : null;
 		if (cfg != null && cfg.presetsEnabled()) {
-			if (!TerritoryMenuPanel.handleMouseClick(this, mx, my, event.button(), session.currentLoadouts())) {
+			if (!TerritoryMenuPanel.handleDockedMouseClick(this, presetBarX, presetBarY, presetBarW, mx, my, event.button(), session.currentLoadouts(), this::focusGuideTargets)) {
 				cachedGuideVersion = -1;
 				return true;
 			}
@@ -1652,6 +1732,12 @@ public final class TerritoryManageMapScreen extends Screen {
 			case GLFW.GLFW_KEY_R -> {
 				forceRefresh();
 				return true;
+			}
+			case GLFW.GLFW_KEY_P -> {
+				if (canUsePresets()) {
+					togglePresets();
+					return true;
+				}
 			}
 			case GLFW.GLFW_KEY_EQUAL, GLFW.GLFW_KEY_KP_ADD -> {
 				zoomBy(1.6f);

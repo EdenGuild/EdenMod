@@ -12,6 +12,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
+import tel.eden.mod.config.BridgeConfig;
+import tel.eden.mod.gui.TerritoryUpgradeGuideOverlay;
 import tel.eden.mod.map.TerritoryManagementSession.ApplyState;
 import tel.eden.mod.map.TerritoryManagementSession.ConnectionType;
 import tel.eden.mod.map.TerritoryManagementSession.InfoMode;
@@ -451,5 +453,24 @@ class TerritoryManagementSessionTest {
 		assertEquals(6, TerritoryManagementSession.fitResourceIconSize(3, 20f, 10f));
 		assertEquals(0, TerritoryManagementSession.fitResourceIconSize(1, 20f, 5f));
 		assertEquals(0, TerritoryManagementSession.fitResourceIconSize(0, 20f, 10f));
+	}
+
+	@Test
+	void testPresetHighlightBracketsAndConfigToggle() {
+		assertEquals(5, TerritoryUpgradeGuideOverlay.cornerBracketLength(16, 16));
+		assertEquals(3, TerritoryUpgradeGuideOverlay.cornerBracketLength(4, 4));
+		assertEquals(2, TerritoryUpgradeGuideOverlay.cornerBracketLength(2, 10));
+		assertEquals(0, TerritoryUpgradeGuideOverlay.cornerBracketLength(0, 10));
+		assertEquals(7, TerritoryUpgradeGuideOverlay.cornerBracketLength(60, 40));
+
+		BridgeConfig cfg = new BridgeConfig();
+		assertTrue(cfg.presetsEnabled());
+		cfg.territoryMenuSuite = false;
+		assertFalse(cfg.presetsEnabled());
+		cfg.territoryMenuSuite = true;
+		cfg.wasMember = Boolean.TRUE;
+		assertTrue(cfg.presetsEnabled());
+		cfg.wasMember = Boolean.FALSE;
+		assertFalse(cfg.presetsEnabled());
 	}
 }

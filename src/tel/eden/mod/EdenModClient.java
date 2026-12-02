@@ -720,7 +720,6 @@ public final class EdenModClient implements ClientModInitializer {
 			} catch (Exception ignored) {
 			}
 		}
-		tel.eden.mod.gui.TerritoryMenuPanel.init();
 		refreshCommandKeybinds();
 
 		// Relay the guild's live reward storage to the backend counter: the exact value

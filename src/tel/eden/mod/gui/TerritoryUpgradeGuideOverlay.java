@@ -4,42 +4,66 @@ import java.util.HashSet;
 import java.util.Set;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.renderer.RenderPipelines;
-import net.minecraft.resources.Identifier;
-import net.minecraft.world.inventory.Slot;
 
 /**
- * Renders visual guide overlays: pulsating circular target rings and clicks-remaining badges.
+ * Renders visual guide overlays: crisp pulsing rectangular target frames and clicks-remaining badges.
  */
 public final class TerritoryUpgradeGuideOverlay {
 	private TerritoryUpgradeGuideOverlay() {
 	}
 
-	private static final Identifier TARGET_CIRCLE = Identifier.fromNamespaceAndPath("edenmod", "textures/gui/target_circle.png");
+	public static int cornerBracketLength(int width, int height) {
+		int minSide = Math.min(width, height);
+		if (minSide <= 0) {
+			return 0;
+		}
+		return Math.min(minSide, Math.max(3, Math.min(7, minSide / 3)));
+	}
 
 	public static void renderTargetPulse(GuiGraphics graphics, int slotX, int slotY) {
 		renderTargetPulse(graphics, slotX, slotY, 16, 16);
 	}
 
 	public static void renderTargetPulse(GuiGraphics graphics, int x, int y, int width, int height) {
-		int cx = x + width / 2;
-		int cy = y + height / 2;
-
-		// Gentle breathing pulsation
-		float sin = (float) Math.sin(System.currentTimeMillis() / 180.0);
-		int baseSize = Math.max(width, height) + 14;
-		int size = Math.round(baseSize + 3 * sin);
-
-		int drawX = cx - size / 2;
-		int drawY = cy - size / 2;
-
-		try {
-			graphics.blit(RenderPipelines.GUI_TEXTURED, TARGET_CIRCLE, drawX, drawY, 0.0f, 0.0f, size, size, 100, 100, 100, 100);
-		} catch (Throwable t) {
-			int alpha = (int) (160 + 95 * sin);
-			int color = (alpha << 24) | 0x00FF44;
-			graphics.renderOutline(x - 1, y - 1, width + 2, height + 2, color);
+		if (width <= 0 || height <= 0) {
+			return;
 		}
+		double phase = (Math.sin(System.currentTimeMillis() / 220.0) + 1.0) * 0.5;
+		int fillAlpha = 18 + (int) Math.round(28.0 * phase);
+		int borderAlpha = 180 + (int) Math.round(75.0 * phase);
+		int cornerAlpha = 215 + (int) Math.round(40.0 * phase);
+
+		int fillColor = (fillAlpha << 24) | 0x55FFFF;
+		int borderColor = (borderAlpha << 24) | 0x55FFFF;
+		int cornerColor = (cornerAlpha << 24) | 0xFFEE88;
+
+		// Subtle tinted inner wash
+		graphics.fill(x, y, x + width, y + height, fillColor);
+		// Outer 1px dark contrast halo
+		graphics.renderOutline(x - 1, y - 1, width + 2, height + 2, 0xA0050A0E);
+		// Pulsing 2px bright cyan border aligned tightly to bounds
+		int t = Math.min(2, Math.min(width, height));
+		graphics.fill(x, y, x + width, y + t, borderColor);
+		graphics.fill(x, y + height - t, x + width, y + height, borderColor);
+		if (height > t * 2) {
+			graphics.fill(x, y + t, x + t, y + height - t, borderColor);
+			graphics.fill(x + width - t, y + t, x + width, y + height - t, borderColor);
+		}
+		// Crisp gold corner brackets
+		int cLen = cornerBracketLength(width, height);
+		int ct = Math.min(2, Math.min(width, height));
+		// Top-left
+		graphics.fill(x, y, x + cLen, y + ct, cornerColor);
+		graphics.fill(x, y, x + ct, y + cLen, cornerColor);
+		// Top-right
+		graphics.fill(x + width - cLen, y, x + width, y + ct, cornerColor);
+		graphics.fill(x + width - ct, y, x + width, y + cLen, cornerColor);
+		// Bottom-left
+		graphics.fill(x, y + height - ct, x + cLen, y + height, cornerColor);
+		graphics.fill(x, y + height - cLen, x + ct, y + height, cornerColor);
+		// Bottom-right
+		graphics.fill(x + width - cLen, y + height - ct, x + width, y + height, cornerColor);
+		graphics.fill(x + width - ct, y + height - cLen, x + width, y + height, cornerColor);
 	}
 
 	public static void renderClickBadge(GuiGraphics graphics, Font font, int slotX, int slotY, int diff, boolean matches) {
