@@ -29,6 +29,7 @@ import net.minecraft.client.gui.components.AbstractButton;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.Component;
 import org.lwjgl.glfw.GLFW;
 import support.Failures;
 import support.Output;
@@ -47,6 +48,7 @@ import tel.eden.mod.gui.PartyManageScreen;
 import tel.eden.mod.gui.ProgressScreenGuard;
 import tel.eden.mod.gui.RenamePresetScreen;
 import tel.eden.mod.gui.TerritoryLossBlacklistScreen;
+import tel.eden.mod.map.TerritoryManageMapScreen;
 import tel.eden.mod.net.PartyInfo;
 
 /**
@@ -78,7 +80,7 @@ public final class ScreensGameTest implements FabricClientGameTest {
 	}
 
 	/** Screens that cannot be built from a parent and the mod alone, and how to build them. */
-	private static final Map<String, Manual> MANUAL = Map.ofEntries(Map.entry("BridgeConfigScreen", new Manual(false, BridgeConfigScreen::create)), Map.entry("GroundItemVisibilityScreen", Manual.of((parent, mod) -> new GroundItemVisibilityScreen(parent, mod.config()))), Map.entry("GroundItemVisibilityRuleScreen", Manual.of((parent, mod) -> new GroundItemVisibilityRuleScreen(parent, mod.config(), new BridgeConfig.GroundItemVisibilityRule("potion", 1.5f)))), Map.entry("TerritoryLossBlacklistScreen", Manual.of((parent, mod) -> new TerritoryLossBlacklistScreen(parent, mod.config()))), Map.entry("HudLayoutScreen", Manual.of((parent, mod) -> new HudLayoutScreen(parent, mod.config()))), Map.entry("EmoteConfigScreen", Manual.of((parent, mod) -> new EmoteConfigScreen(parent, mod.config()))), Map.entry("RenamePresetScreen", Manual.of((parent, mod) -> new RenamePresetScreen(parent, "Preset"))), Map.entry("PartyManageScreen", Manual.of((parent, mod) -> new PartyManageScreen(parent, mod, new PartyInfo(1, "NOTG", "Host", List.of("Host"), 4, "", List.of(), false, "WC1")))),
+	private static final Map<String, Manual> MANUAL = Map.ofEntries(Map.entry("BridgeConfigScreen", new Manual(false, BridgeConfigScreen::create)), Map.entry("GroundItemVisibilityScreen", Manual.of((parent, mod) -> new GroundItemVisibilityScreen(parent, mod.config()))), Map.entry("GroundItemVisibilityRuleScreen", Manual.of((parent, mod) -> new GroundItemVisibilityRuleScreen(parent, mod.config(), new BridgeConfig.GroundItemVisibilityRule("potion", 1.5f)))), Map.entry("TerritoryLossBlacklistScreen", Manual.of((parent, mod) -> new TerritoryLossBlacklistScreen(parent, mod.config()))), Map.entry("TerritoryManageMapScreen", Manual.of((parent, mod) -> new TerritoryManageMapScreen(null, Component.literal("Eden: Territories"), mod))), Map.entry("HudLayoutScreen", Manual.of((parent, mod) -> new HudLayoutScreen(parent, mod.config()))), Map.entry("EmoteConfigScreen", Manual.of((parent, mod) -> new EmoteConfigScreen(parent, mod.config()))), Map.entry("RenamePresetScreen", Manual.of((parent, mod) -> new RenamePresetScreen(parent, "Preset"))), Map.entry("PartyManageScreen", Manual.of((parent, mod) -> new PartyManageScreen(parent, mod, new PartyInfo(1, "NOTG", "Host", List.of("Host"), 4, "", List.of(), false, "WC1")))),
 				// Modal progress screens: Escape must leave them open, see checkEscape.
 				Map.entry("GiftProgressScreen", Manual.of((parent, mod) -> new GiftProgressScreen("Gifting", () -> {
 				}))), Map.entry("AllyProgressScreen", Manual.of((parent, mod) -> new AllyProgressScreen("Ally", new AllyProgressScreen.ProgressListener() {
