@@ -100,6 +100,10 @@ public final class TerritoryMapService {
 		return lastError;
 	}
 
+	public static boolean isRefreshing() {
+		return IN_FLIGHT.get() || SEASON_IN_FLIGHT.get();
+	}
+
 	/** Keep polling in the background for 10 minutes after the map is opened or closed. */
 	public static void noteMapUsed() {
 		keepWarmUntilMs = System.currentTimeMillis() + WARM_WINDOW_MS;
@@ -125,7 +129,7 @@ public final class TerritoryMapService {
 
 	/** Request an asynchronous refresh if due, coalescing concurrent callers. */
 	public static void requestRefresh(boolean force) {
-		requestSeasonRefreshIfDue();
+		requestSeasonRefreshIfDue(force);
 		long now = System.currentTimeMillis();
 		if (!force && now < nextAllowedFetchAtMs) {
 			return;
@@ -182,12 +186,15 @@ public final class TerritoryMapService {
 		});
 	}
 
-	private static void requestSeasonRefreshIfDue() {
+	private static void requestSeasonRefreshIfDue(boolean force) {
 		long now = System.currentTimeMillis();
-		if (season != null && now - lastSeasonSuccessAtMs < SEASON_TTL_MS) {
+		if (!force && season != null && now - lastSeasonSuccessAtMs < SEASON_TTL_MS) {
 			return;
 		}
-		if (now < nextAllowedSeasonAtMs || !SEASON_IN_FLIGHT.compareAndSet(false, true)) {
+		if (!force && now < nextAllowedSeasonAtMs) {
+			return;
+		}
+		if (!SEASON_IN_FLIGHT.compareAndSet(false, true)) {
 			return;
 		}
 		HTTP.sendAsync(buildRequest(SEASONS_URL), HttpResponse.BodyHandlers.ofInputStream()).thenCompose(resp -> {
