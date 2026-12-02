@@ -152,9 +152,6 @@ public final class BridgeConfig {
 	/** Replace Wynncraft/Wynntils' guild territory management chest menu with Eden's map screen. */
 	public boolean customTerritoryManagementScreen = true;
 
-	/** Show the highlight color legend card inside the custom territory management screen. */
-	public boolean territoryManagementLegend = true;
-
 	// ---- Dropped item scaling ---------------------------------------------------
 
 	public static final float GROUND_ITEM_MIN_SCALE = 0.1f;
