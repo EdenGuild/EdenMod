@@ -13,6 +13,7 @@ class RadianceTrackerTest {
 
 	@BeforeEach
 	void setUp() {
+		RadianceTracker.clearLink();
 		RadianceTracker.onJoin();
 	}
 
@@ -141,24 +142,18 @@ class RadianceTrackerTest {
 	}
 
 	@Test
-	void testActiveGatingRequiresTwoOrMoreMembersWithSameKey() {
+	void testActiveGatingRequiresLinkedPartner() {
 		BridgeConfig config = new BridgeConfig();
 		// Off by default
 		assertFalse(config.radianceTracker);
 		assertFalse(RadianceTracker.isActive(config));
 
-		// Enabled but no group key
+		// Enabled but not linked to a partner
 		config.radianceTracker = true;
-		config.radianceGroupKey = "";
 		assertFalse(RadianceTracker.isActive(config));
 
-		// Group key set but 0 or 1 members
-		config.radianceGroupKey = "war1";
-		RadianceTracker.setGroupMemberCount(1);
-		assertFalse(RadianceTracker.isActive(config));
-
-		// 2 members, but require war and not in war
-		RadianceTracker.setGroupMemberCount(2);
+		// Linked, but require war and not in war
+		RadianceTracker.setLinked("PartnerIgn", 2);
 		config.radianceRequireWar = true;
 		assertFalse(RadianceTracker.isActive(config));
 
@@ -171,9 +166,29 @@ class RadianceTrackerTest {
 		RadianceTracker.onChat("§cYour guild has lost the war for Detlas!");
 		assertTrue(RadianceTracker.isActive(config));
 
-		// Member drops to 1 -> inactive
-		RadianceTracker.setGroupMemberCount(1);
+		// Partner goes offline / unlinks -> inactive
+		RadianceTracker.setLinkStatus("partner_offline", "PartnerIgn", 2);
+		assertEquals(RadianceTracker.LinkState.PARTNER_OFFLINE, RadianceTracker.getLinkState());
 		assertFalse(RadianceTracker.isActive(config));
+
+		// Server drops -> SERVER_DOWN while preserving partner info
+		RadianceTracker.onServerDisconnected();
+		assertEquals(RadianceTracker.LinkState.SERVER_DOWN, RadianceTracker.getLinkState());
+		assertEquals("PartnerIgn", RadianceTracker.getPartnerName());
+		assertFalse(RadianceTracker.isActive(config));
+
+		// Severed by partner unlink -> SEVERED_UNLINKED (preserved across subsequent unlinked status)
+		RadianceTracker.setLinkStatus("severed_unlinked", "PartnerIgn", 2);
+		assertEquals(RadianceTracker.LinkState.SEVERED_UNLINKED, RadianceTracker.getLinkState());
+		RadianceTracker.setLinkStatus("unlinked", "", 0);
+		assertEquals(RadianceTracker.LinkState.SEVERED_UNLINKED, RadianceTracker.getLinkState());
+		assertEquals("PartnerIgn", RadianceTracker.getPartnerName());
+		assertFalse(RadianceTracker.isActive(config));
+
+		// Cleared -> UNLINKED
+		RadianceTracker.clearLink();
+		assertEquals(RadianceTracker.LinkState.UNLINKED, RadianceTracker.getLinkState());
+		assertEquals("", RadianceTracker.getPartnerName());
 	}
 
 	@Test
@@ -192,20 +207,22 @@ class RadianceTrackerTest {
 		assertFalse(RadianceTracker.isInWar());
 		BridgeConfig config = new BridgeConfig();
 		config.radianceTracker = true;
-		config.radianceGroupKey = "war1";
 		config.radianceRequireWar = true;
+		RadianceTracker.setLinked("PartnerIgn", 2);
 
 		// Not in war -> remote cast ignored, does not trigger war state
-		RadianceTracker.onRemoteCast(config, "war1", 2, 8000L, System.currentTimeMillis(), 0L);
+		RadianceTracker.onRemoteCast(config, 2, 8000L, System.currentTimeMillis(), 0L);
 		assertFalse(RadianceTracker.isInWar());
+		assertFalse(RadianceTracker.isCastCountdownActive());
 
 		// Enter war via local start cue
 		RadianceTracker.onChat("The war battle will start in 10 seconds.");
 		assertTrue(RadianceTracker.isInWar());
 
 		// In war -> remote cast accepted
-		RadianceTracker.onRemoteCast(config, "war1", 2, 8000L, System.currentTimeMillis(), 0L);
+		RadianceTracker.onRemoteCast(config, 2, 8000L, System.currentTimeMillis(), 0L);
 		assertTrue(RadianceTracker.isInWar());
+		assertTrue(RadianceTracker.isCastCountdownActive());
 	}
 
 	@Test
@@ -232,10 +249,9 @@ class RadianceTrackerTest {
 	void testInterruptRotationFlowAndCooldownIsolation() {
 		BridgeConfig config = new BridgeConfig();
 		config.radianceTracker = true;
-		config.radianceGroupKey = "war1";
 		config.radianceRequireWar = false;
 		config.radianceSelfTier = 3; // Local player is Tier 3 (10.0s)
-		RadianceTracker.setGroupMemberCount(2);
+		RadianceTracker.setLinked("PartnerIgn", 2);
 
 		long t0 = System.currentTimeMillis();
 
@@ -246,7 +262,7 @@ class RadianceTrackerTest {
 		assertNull(RadianceTracker.getCachedCooldownSeconds());
 
 		// Partner casts their Radiance (Tier 2 -> 9.65s)
-		RadianceTracker.onRemoteCast(config, "war1", 2, 9650L, t0, 0L);
+		RadianceTracker.onRemoteCast(config, 2, 9650L, t0, 0L);
 		assertTrue(RadianceTracker.isCastCountdownActive());
 		// 9.65s - 1.25s = 8.40s countdown displayed accounting for grace
 		assertEquals(8.40, RadianceTracker.getRemainingCountdownSeconds(t0), 0.01);
@@ -281,7 +297,7 @@ class RadianceTrackerTest {
 
 		// When partner casts next (interrupting back), local cooldown remains unchanged
 		long tPartnerCast = tInterrupt + 5000L;
-		RadianceTracker.onRemoteCast(config, "war1", 1, 9000L, tPartnerCast, 0L);
+		RadianceTracker.onRemoteCast(config, 1, 9000L, tPartnerCast, 0L);
 		// Local active radiance cleared
 		assertEquals(0L, RadianceTracker.getLocalRadianceActiveUntilMs());
 		// New countdown starts (9.0 - 1.25 = 7.75s displayed)
@@ -295,14 +311,13 @@ class RadianceTrackerTest {
 	void testGracePeriodAlertTiming() {
 		BridgeConfig config = new BridgeConfig();
 		config.radianceTracker = true;
-		config.radianceGroupKey = "war1";
 		config.radianceRequireWar = false;
 		config.radianceAdvanceNoticeSeconds = 1.25;
-		RadianceTracker.setGroupMemberCount(2);
+		RadianceTracker.setLinked("PartnerIgn", 3);
 
 		long t0 = System.currentTimeMillis();
 		// Remote cast with Tier 3 (10.0s) -> timer displayed is 10.0s - 1.25s = 8.75s
-		RadianceTracker.onRemoteCast(config, "war1", 3, 10_000L, t0, 0L);
+		RadianceTracker.onRemoteCast(config, 3, 10_000L, t0, 0L);
 		assertTrue(RadianceTracker.isCastCountdownActive());
 		assertEquals(8.75, RadianceTracker.getRemainingCountdownSeconds(t0), 0.01);
 
@@ -316,7 +331,7 @@ class RadianceTrackerTest {
 
 		// Test local cast accounting for grace post counting aspect+base
 		RadianceTracker.onJoin();
-		RadianceTracker.setGroupMemberCount(2);
+		RadianceTracker.setLinked("PartnerIgn", 3);
 		config.radianceSelfTier = 3; // 10.0s
 		RadianceTracker.processCooldownTick(config, null, t0, null);
 		RadianceTracker.processCooldownTick(config, 15.0, t0, null);

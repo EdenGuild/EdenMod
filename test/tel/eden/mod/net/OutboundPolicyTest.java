@@ -21,7 +21,7 @@ class OutboundPolicyTest {
 
 	// Every type BWSC sends that a traveler must NOT be able to send. A new send* type that is
 	// in neither set fails classifiesEveryTypeBwscCanSend until someone decides.
-	private static final Set<String> GUILD_ONLY = Set.of("allyActivityRequest", "annihilation", "aspectGiveawayRequest", "aspectsPendingRequest", "bankEvent", "cycleLeaderboardRequest", "emeraldsPendingRequest", "giftLockAcquire", "giftLockRelease", "guildAlliances", "guildAnnounce", "guildEconomy", "guildEvent", "guildLogSnapshot", "guildManageStatus", "guildReward", "guildStorage", "guildTomeFound", "itemCard", "lifetimeLeaderboardRequest", "login", "longEventMysteryGuess", "longEventReroll", "longEventRewardsRequest", "longEventStateRequest", "onlineRequest", "radianceCast", "radianceGroup", "raidCompletion", "rankChange", "rewardDeductRequest", "rewardOptOutRequest", "rewardStatusRequest", "territoryDefended", "warAttended", "warCountsRequest", "warDefense", "warGoing", "warGoingInside", "warQueued", "warTimerEnded", "wynnMessage");
+	private static final Set<String> GUILD_ONLY = Set.of("allyActivityRequest", "annihilation", "aspectGiveawayRequest", "aspectsPendingRequest", "bankEvent", "cycleLeaderboardRequest", "emeraldsPendingRequest", "giftLockAcquire", "giftLockRelease", "guildAlliances", "guildAnnounce", "guildEconomy", "guildEvent", "guildLogSnapshot", "guildManageStatus", "guildReward", "guildStorage", "guildTomeFound", "itemCard", "lifetimeLeaderboardRequest", "login", "longEventMysteryGuess", "longEventReroll", "longEventRewardsRequest", "longEventStateRequest", "onlineRequest", "radianceAdd", "radianceCast", "radianceDisconnect", "radianceRespond", "radianceStatusRequest", "radianceTier", "raidCompletion", "rankChange", "rewardDeductRequest", "rewardOptOutRequest", "rewardStatusRequest", "territoryDefended", "warAttended", "warCountsRequest", "warDefense", "warGoing", "warGoingInside", "warQueued", "warTimerEnded", "wynnMessage");
 
 	@Test
 	void travelerGetsExactlyTheAllowlist() {
@@ -64,7 +64,7 @@ class OutboundPolicyTest {
 
 	@Test
 	void travelerIgnoresGuildOnlyInbound() {
-		for (String type : new String[]{"warBoard", "discordMessage", "loginNotice", "logoutNotice", "onlineList"}) {
+		for (String type : new String[]{"warBoard", "discordMessage", "loginNotice", "logoutNotice", "onlineList", "radianceRequest", "radianceLinked", "radianceDisconnected", "radianceStatus", "radianceFeedback", "radianceCast"}) {
 			assertFalse(OutboundPolicy.inboundAllowed(Standing.TRAVELER, type), type);
 			assertTrue(OutboundPolicy.inboundAllowed(Standing.FULL, type), type);
 		}

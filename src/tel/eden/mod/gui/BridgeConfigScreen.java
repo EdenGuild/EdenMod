@@ -248,29 +248,18 @@ public final class BridgeConfigScreen extends EdenScreen {
 		addToggleRow(Category.WAR, "Territory loss blacklist", () -> config.territoryLossBlacklistEnabled, v -> config.territoryLossBlacklistEnabled = v, "On", "Off", true);
 		addButtonRow(Category.WAR, "Territory blacklist", () -> Component.literal("Edit (" + config.territoryLossBlacklist.size() + ")"), () -> this.minecraft.setScreen(new TerritoryLossBlacklistScreen(this, config)), () -> config.territoryLossBlacklist = new ArrayList<>(BridgeConfig.DEFAULT_TERRITORY_LOSS_BLACKLIST));
 		if (!traveler) {
-			addToggleRow(Category.WAR, "Radiance tracker", () -> config.radianceTracker, v -> {
-				config.radianceTracker = v;
-				EdenModClient.syncRadianceGroup(config);
-			}, "On", "Off", false);
-			addCycleRow(Category.WAR, "Radiance aspect", () -> radianceAspectLabel(config.radianceSelfTier), () -> config.radianceSelfTier = (config.radianceSelfTier + 1) % 4, () -> config.radianceSelfTier = 0);
+			addToggleRow(Category.WAR, "Radiance tracker", () -> config.radianceTracker, v -> config.radianceTracker = v, "On", "Off", false);
+			addCycleRow(Category.WAR, "Radiance aspect", () -> radianceAspectLabel(config.radianceSelfTier), () -> {
+				config.radianceSelfTier = (config.radianceSelfTier + 1) % 4;
+				EdenModClient.syncRadianceTier(config);
+			}, () -> {
+				config.radianceSelfTier = 0;
+				EdenModClient.syncRadianceTier(config);
+			});
 			DoubleConfigSlider graceSlider = new DoubleConfigSlider(CONTROL_W, 20, 0.0, 3.0, 0.25, () -> config.radianceAdvanceNoticeSeconds, v -> config.radianceAdvanceNoticeSeconds = v, v -> Component.literal(formatGraceSeconds(v)));
 			addSliderRow(Category.WAR, "Radiance grace", graceSlider, graceSlider::syncFromConfig, () -> config.radianceAdvanceNoticeSeconds = 1.25);
 			addToggleRow(Category.WAR, "Radiance require war", () -> config.radianceRequireWar, v -> config.radianceRequireWar = v, "On", "Off", true);
 			addToggleRow(Category.WAR, "Radiance audio ping", () -> config.radiancePing, v -> config.radiancePing = v, "On", "Off", true);
-			EditBox radianceKeyBox = new EditBox(this.font, 0, 0, CONTROL_W, 20, Component.literal("Radiance group key"));
-			radianceKeyBox.setMaxLength(64);
-			radianceKeyBox.setValue(config.radianceGroupKey);
-			radianceKeyBox.setResponder(value -> config.radianceGroupKey = value.trim());
-			addRow(Category.WAR, "Radiance group key", radianceKeyBox, () -> {
-				if (!radianceKeyBox.isFocused() && !radianceKeyBox.getValue().equals(config.radianceGroupKey)) {
-					radianceKeyBox.setValue(config.radianceGroupKey);
-				}
-			}, () -> {
-				config.radianceGroupKey = "";
-				radianceKeyBox.setValue("");
-				config.save();
-				EdenModClient.syncRadianceGroup(config);
-			});
 			addToggleRow(Category.WAR, "Territory preset helper", () -> config.territoryMenuSuite, v -> config.territoryMenuSuite = v, "On", "Off", true);
 		}
 
@@ -661,7 +650,7 @@ public final class BridgeConfigScreen extends EdenScreen {
 	@Override
 	public void onClose() {
 		config.save();
-		EdenModClient.syncRadianceGroup(config);
+		EdenModClient.syncRadianceTier(config);
 		EdenModClient.syncTravelerPrefs(config);
 		this.minecraft.setScreen(parent);
 	}
@@ -755,12 +744,7 @@ public final class BridgeConfigScreen extends EdenScreen {
 	}
 
 	private static String radianceAspectLabel(int tier) {
-		return switch (tier) {
-			case 1 -> "Tier 1 (+1.0s)";
-			case 2 -> "Tier 2 (+1.65s)";
-			case 3 -> "Tier 3 (+2.0s)";
-			default -> "None (8.0s)";
-		};
+		return tel.eden.mod.war.radiance.RadianceTracker.formatAspectTier(tier);
 	}
 
 	private final class IntConfigSlider extends AbstractSliderButton {
