@@ -188,6 +188,10 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 	private int lbTop;
 	private int lbRight;
 	private int lbBottom;
+	private int refreshLeft;
+	private int refreshTop;
+	private int refreshRight;
+	private int refreshBottom;
 	private int toolbarBottomY;
 
 	private boolean draggingMap = false;
@@ -813,7 +817,7 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 		renderToolbar(g, mouseX, mouseY, territories);
 		renderLeaderboard(g, mouseX, mouseY, territories, now);
 		renderZoomButtons(g, mouseX, mouseY);
-		renderStatusFooter(g, now);
+		renderStatusFooter(g, mouseX, mouseY, now);
 
 		if (selected != null) {
 			renderInspectPanel(g, mouseX, mouseY, selected, now, attackFor(selected));
@@ -1167,10 +1171,10 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 		uiClickTargets.add(new ClickRect(x, y + s + 1, x + s, y + s * 2 + 1, () -> zoomBy(1.0f / 1.6f)));
 	}
 
-	private void renderStatusFooter(GuiGraphics g, long now) {
+	private void renderStatusFooter(GuiGraphics g, int mouseX, int mouseY, long now) {
 		String err = TerritoryMapService.error();
 		boolean hasErr = err != null && !err.isEmpty();
-		boolean stale = snapshot != null && snapshot.stale();
+		boolean stale = snapshot != null && (snapshot.stale() || now - snapshot.updatedAtMs() > TerritoryMapService.STALE_AFTER_MS);
 		int dot = (hasErr || stale) ? GOLD_COLOR : BRAND_GREEN;
 		String msg;
 		if (snapshot != null) {
@@ -1186,8 +1190,31 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 		}
 		int x = mapLeft() + 8;
 		int y = mapBottom() - 14;
+		boolean refreshing = TerritoryMapService.isRefreshing();
+		String btnText = refreshing ? "Refreshing…" : "Refresh";
+		int btnW = this.font.width(btnText) + 10;
+		int maxMsgW = Math.max(40, mapRight() - 36 - (x + 10) - btnW - 6);
+		if (this.font.width(msg) > maxMsgW) {
+			msg = this.font.plainSubstrByWidth(msg, Math.max(12, maxMsgW - 8)) + "…";
+		}
 		g.fill(x, y + 2, x + 5, y + 7, dot);
 		g.drawString(this.font, msg, x + 10, y, 0xFFC0C8C3, true);
+
+		int bx = x + 10 + this.font.width(msg) + 6;
+		int by = y - 3;
+		int bh = 14;
+		refreshLeft = bx;
+		refreshTop = by;
+		refreshRight = bx + btnW;
+		refreshBottom = by + bh;
+		boolean hover = mouseX >= refreshLeft && mouseX <= refreshRight && mouseY >= refreshTop && mouseY <= refreshBottom;
+		int fill = hover ? 0x2EFFFFFF : (refreshing ? 0x2446C67E : PANEL_BG);
+		int border = hover ? 0x66FFFFFF : (refreshing ? 0x8C46C67E : PANEL_BORDER);
+		int textCol = refreshing ? BRAND_GREEN : (hover ? 0xFFFFFFFF : 0xFFD0D8D3);
+		g.fill(refreshLeft, refreshTop, refreshRight, refreshBottom, fill);
+		drawRectOutline(g, refreshLeft, refreshTop, refreshRight, refreshBottom, 1, border);
+		g.drawString(this.font, btnText, bx + 5, by + 3, textCol, false);
+		uiClickTargets.add(new ClickRect(refreshLeft, refreshTop, refreshRight, refreshBottom, () -> TerritoryMapService.requestRefresh(true)));
 	}
 
 	private void renderLeaderboard(GuiGraphics g, int mouseX, int mouseY, List<MapTerritory> territories, long now) {
@@ -2019,6 +2046,9 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 		if (mouseX >= lbLeft && mouseX <= lbRight && mouseY >= lbTop && mouseY <= lbBottom) {
 			return true;
 		}
+		if (mouseX >= refreshLeft && mouseX <= refreshRight && mouseY >= refreshTop && mouseY <= refreshBottom) {
+			return true;
+		}
 		if (mouseX >= mapRight() - 30 && mouseY >= mapBottom() - 52) {
 			return true;
 		}
@@ -2252,6 +2282,10 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 		}
 		if (event.key() == GLFW.GLFW_KEY_MINUS || event.key() == GLFW.GLFW_KEY_KP_SUBTRACT) {
 			zoomBy(1.0f / 1.6f);
+			return true;
+		}
+		if (event.key() == GLFW.GLFW_KEY_R) {
+			TerritoryMapService.requestRefresh(true);
 			return true;
 		}
 		if (event.key() == GLFW.GLFW_KEY_ESCAPE) {
