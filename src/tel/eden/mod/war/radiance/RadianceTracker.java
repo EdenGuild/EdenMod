@@ -22,14 +22,19 @@ import tel.eden.mod.war.WarTracker;
 /**
  * Client-to-client Radiance Tracker for Eden members in guild wars.
  *
- * <p>Off by default. Turns on and syncs only when two or more Eden members share the same
- * group key, communicating via EdenBot's WebSocket room relay. Does not rely on status
- * effect overlays or potion packets, remaining fully functional when potion HUD is hidden.
- * Coordinates continuous Radiance rotation by alerting the next Guardian 1 second before
+ * <p>Off by default. Turns on and syncs when two linked Eden members pair 1-to-1 via
+ * {@code /eden radiance add <ign>}, communicating via EdenBot's WebSocket relay. Does not
+ * rely on status effect overlays or potion packets, remaining fully functional when potion HUD
+ * is hidden. Coordinates continuous Radiance rotation by alerting the next Guardian before
  * the previous Guardian's aura expires.
  */
 public final class RadianceTracker {
 	private RadianceTracker() {
+	}
+
+	/** Current state of this player's 1-to-1 Radiance partner link. */
+	public enum LinkState {
+		UNLINKED, LINKED, PARTNER_OFFLINE, SEVERED_UNLINKED, SERVER_DOWN
 	}
 
 	private static final String PANEL = "radianceTracker";
@@ -47,7 +52,9 @@ public final class RadianceTracker {
 	private static final Pattern WAR_FAIL_PATTERN = Pattern.compile("(?:Your guild|\\[(?:EDN|EDEN)\\])\\s+failed to take control.*", Pattern.CASE_INSENSITIVE);
 	private static final String SERVER_CONNECT_MARKER = "Connected to server:";
 
-	private static volatile int groupMemberCount;
+	private static volatile LinkState linkState = LinkState.UNLINKED;
+	private static volatile String partnerName = "";
+	private static volatile int partnerTier;
 	private static volatile long warActiveUntilMs;
 	private static volatile boolean wasActive;
 	private static volatile boolean wasOnCooldown;
@@ -67,24 +74,76 @@ public final class RadianceTracker {
 	// Visual prompt
 	private static volatile long castPromptUntilMs;
 
-	public static void setGroupMemberCount(int count) {
-		groupMemberCount = Math.max(0, count);
+	public static LinkState getLinkState() {
+		return linkState;
 	}
 
-	public static int getGroupMemberCount() {
-		return groupMemberCount;
+	public static String getPartnerName() {
+		return partnerName;
+	}
+
+	public static int getPartnerTier() {
+		return partnerTier;
+	}
+
+	public static void setLinked(String partner, int tier) {
+		linkState = LinkState.LINKED;
+		partnerName = partner != null ? partner.trim() : "";
+		partnerTier = clampTier(tier);
+	}
+
+	public static void setLinkStatus(String rawState, String partner, int tier) {
+		LinkState next = switch (rawState == null ? "" : rawState) {
+			case "linked" -> LinkState.LINKED;
+			case "partner_offline" -> LinkState.PARTNER_OFFLINE;
+			case "severed_unlinked" -> LinkState.SEVERED_UNLINKED;
+			default -> LinkState.UNLINKED;
+		};
+		if (next == LinkState.UNLINKED && linkState == LinkState.SEVERED_UNLINKED) {
+			resetActiveRotation();
+			return;
+		}
+		linkState = next;
+		if (next == LinkState.UNLINKED) {
+			partnerName = "";
+			partnerTier = 0;
+		} else {
+			partnerName = partner != null ? partner.trim() : "";
+			partnerTier = clampTier(tier);
+		}
+		if (next != LinkState.LINKED) {
+			resetActiveRotation();
+		}
+	}
+
+	public static void clearLink() {
+		linkState = LinkState.UNLINKED;
+		partnerName = "";
+		partnerTier = 0;
+		resetActiveRotation();
+	}
+
+	public static void onServerDisconnected() {
+		if (linkState == LinkState.LINKED || linkState == LinkState.PARTNER_OFFLINE) {
+			linkState = LinkState.SERVER_DOWN;
+		}
+		onJoin();
 	}
 
 	public static boolean isConfigured(BridgeConfig config) {
-		return config != null && config.radianceTracker && config.radianceGroupKey != null && !config.radianceGroupKey.isBlank();
+		return config != null && config.radianceTracker;
 	}
 
 	public static boolean isActive(BridgeConfig config) {
-		return isConfigured(config) && groupMemberCount >= 2 && (!config.radianceRequireWar || isInWar());
+		return isConfigured(config) && linkState == LinkState.LINKED && (!config.radianceRequireWar || isInWar());
 	}
 
 	public static void onJoin() {
 		warActiveUntilMs = 0L;
+		resetActiveRotation();
+	}
+
+	private static void resetActiveRotation() {
 		wasActive = false;
 		wasOnCooldown = false;
 		lastCooldownSeconds = null;
@@ -96,8 +155,20 @@ public final class RadianceTracker {
 	}
 
 	public static void onDisconnect() {
-		groupMemberCount = 0;
-		onJoin();
+		onServerDisconnected();
+	}
+
+	public static String formatAspectTier(int tier) {
+		return switch (tier) {
+			case 1 -> "Tier 1 (+1.0s)";
+			case 2 -> "Tier 2 (+1.65s)";
+			case 3 -> "Tier 3 (+2.0s)";
+			default -> "None (8.0s)";
+		};
+	}
+
+	private static int clampTier(int tier) {
+		return Math.max(0, Math.min(3, tier));
 	}
 
 	public static boolean isInWar() {
@@ -131,14 +202,8 @@ public final class RadianceTracker {
 	}
 
 	public static void onClientTick(BridgeConfig config, Minecraft client) {
-		if (!isConfigured(config) || client == null || client.player == null || groupMemberCount < 2) {
-			clearCountdown();
-			clearCastPrompt();
-			localRadianceActiveUntilMs = 0L;
-			wasActive = false;
-			wasOnCooldown = false;
-			lastCooldownSeconds = null;
-			cachedCooldownSeconds = null;
+		if (!isConfigured(config) || client == null || client.player == null || linkState != LinkState.LINKED) {
+			resetActiveRotation();
 			return;
 		}
 
@@ -146,13 +211,7 @@ public final class RadianceTracker {
 		boolean warActive = isInWar();
 
 		if (config.radianceRequireWar && !warActive) {
-			clearCountdown();
-			clearCastPrompt();
-			localRadianceActiveUntilMs = 0L;
-			wasActive = false;
-			wasOnCooldown = false;
-			lastCooldownSeconds = null;
-			cachedCooldownSeconds = null;
+			resetActiveRotation();
 			return;
 		}
 
@@ -194,7 +253,7 @@ public final class RadianceTracker {
 
 			BridgeWebSocketClient socket = EdenModClient.instance() != null ? EdenModClient.instance().socket() : null;
 			if (socket != null) {
-				socket.sendRadianceCast(config.radianceGroupKey, effectiveTier, remainingMs);
+				socket.sendRadianceCast(effectiveTier, remainingMs);
 			}
 
 			// Local cast executed: clear pending countdown & prompt, mark local effect active
@@ -239,11 +298,8 @@ public final class RadianceTracker {
 		}
 	}
 
-	public static void onRemoteCast(BridgeConfig config, String senderGroupKey, int tier, long remainingMs, long receivedAtMs, long oneWayLatencyMs) {
-		if (!isConfigured(config)) {
-			return;
-		}
-		if (senderGroupKey == null || !senderGroupKey.trim().equalsIgnoreCase(config.radianceGroupKey.trim())) {
+	public static void onRemoteCast(BridgeConfig config, int tier, long remainingMs, long receivedAtMs, long oneWayLatencyMs) {
+		if (!isConfigured(config) || linkState != LinkState.LINKED) {
 			return;
 		}
 		if (tier < 0 || tier > 3 || remainingMs <= 0L) {
@@ -251,10 +307,6 @@ public final class RadianceTracker {
 		}
 		if (config.radianceRequireWar && !isInWar()) {
 			return;
-		}
-
-		if (groupMemberCount < 2) {
-			groupMemberCount = 2;
 		}
 
 		long now = receivedAtMs > 0 ? receivedAtMs : System.currentTimeMillis();

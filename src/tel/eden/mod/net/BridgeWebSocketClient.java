@@ -173,16 +173,28 @@ public final class BridgeWebSocketClient {
 		 */
 		void onWarBoard(java.util.List<WarBoardEntry> entries);
 
-		/** A guild peer broadcasted a Radiance cast. */
-		default void onRadianceCast(String sender, String senderUuid, String groupKey, int tier, long remainingMs, long timestamp) {
-			onRadianceCast(sender, groupKey, tier, remainingMs, timestamp);
+		/** An online Eden member sent a 1-to-1 Radiance link request. */
+		default void onRadianceRequest(String sender, int tier) {
 		}
 
-		default void onRadianceCast(String sender, String groupKey, int tier, long remainingMs, long timestamp) {
+		/** A 1-to-1 Radiance link was established with {@code partner}. */
+		default void onRadianceLinked(String partner, int partnerTier, boolean mutual) {
 		}
 
-		/** Active member count for a shared Radiance group key. */
-		default void onRadianceGroupCount(String groupKey, int count) {
+		/** A 1-to-1 Radiance link with {@code partner} was disconnected. */
+		default void onRadianceDisconnected(String partner, boolean initiatedBySelf) {
+		}
+
+		/** Current Radiance link status pushed on connect or status request. */
+		default void onRadianceStatus(String state, String partner, int partnerTier) {
+		}
+
+		/** Feedback message for a Radiance command or expired/denied request. */
+		default void onRadianceFeedback(boolean ok, String message) {
+		}
+
+		/** Your linked Radiance partner broadcasted a Radiance cast. */
+		default void onRadianceCast(String sender, String senderUuid, int tier, long remainingMs, long timestamp) {
 		}
 
 		/** A raid party member or group peer reported an Athanatic Witness kill. */
@@ -237,6 +249,10 @@ public final class BridgeWebSocketClient {
 
 		/** Reply to an in-game {@code /eden wiki} lookup. */
 		default void onWikiReply(WikiReplyData reply) {
+		}
+
+		/** Fired when the WebSocket closes or errors out before reconnecting. */
+		default void onSocketDisconnected() {
 		}
 	}
 
@@ -960,34 +976,99 @@ public final class BridgeWebSocketClient {
 	}
 
 	/**
-	 * Announce or update this player's shared Radiance group key.
+	 * Send a 1-to-1 Radiance link request to another online Eden member.
 	 *
 	 * @return whether the message was queued on a connected socket
 	 */
-	public boolean sendRadianceGroup(String groupKey) {
+	public boolean sendRadianceAdd(String target, int tier) {
+		WebSocket current = socket;
+		if (current == null || target == null || target.isBlank()) {
+			return false;
+		}
+		JsonObject obj = new JsonObject();
+		obj.addProperty("type", "radianceAdd");
+		obj.addProperty("target", target.trim());
+		obj.addProperty("tier", tier);
+		return enqueueSend(current, obj);
+	}
+
+	/**
+	 * Respond to a pending Radiance link request.
+	 *
+	 * @return whether the message was queued on a connected socket
+	 */
+	public boolean sendRadianceRespond(String requester, boolean accept, int tier) {
+		WebSocket current = socket;
+		if (current == null || requester == null || requester.isBlank()) {
+			return false;
+		}
+		JsonObject obj = new JsonObject();
+		obj.addProperty("type", "radianceRespond");
+		obj.addProperty("requester", requester.trim());
+		obj.addProperty("accept", accept);
+		obj.addProperty("tier", tier);
+		return enqueueSend(current, obj);
+	}
+
+	/**
+	 * Disconnect from the current 1-to-1 Radiance partner.
+	 *
+	 * @return whether the message was queued on a connected socket
+	 */
+	public boolean sendRadianceDisconnect() {
 		WebSocket current = socket;
 		if (current == null) {
 			return false;
 		}
 		JsonObject obj = new JsonObject();
-		obj.addProperty("type", "radianceGroup");
-		obj.addProperty("groupKey", groupKey != null ? groupKey.trim() : "");
+		obj.addProperty("type", "radianceDisconnect");
 		return enqueueSend(current, obj);
 	}
 
 	/**
-	 * Broadcast a local Radiance cast to guild members sharing the same group key.
+	 * Sync an updated Radiance aspect tier to EdenBot and any online partner.
 	 *
 	 * @return whether the message was queued on a connected socket
 	 */
-	public boolean sendRadianceCast(String groupKey, int tier, long remainingMs) {
+	public boolean sendRadianceTier(int tier) {
 		WebSocket current = socket;
-		if (current == null || groupKey == null || groupKey.isBlank()) {
+		if (current == null) {
+			return false;
+		}
+		JsonObject obj = new JsonObject();
+		obj.addProperty("type", "radianceTier");
+		obj.addProperty("tier", tier);
+		return enqueueSend(current, obj);
+	}
+
+	/**
+	 * Request the current Radiance pairing status (and refresh our stored aspect tier).
+	 *
+	 * @return whether the message was queued on a connected socket
+	 */
+	public boolean sendRadianceStatusRequest(int tier) {
+		WebSocket current = socket;
+		if (current == null) {
+			return false;
+		}
+		JsonObject obj = new JsonObject();
+		obj.addProperty("type", "radianceStatusRequest");
+		obj.addProperty("tier", tier);
+		return enqueueSend(current, obj);
+	}
+
+	/**
+	 * Relay a local Radiance cast to our linked Radiance partner.
+	 *
+	 * @return whether the message was queued on a connected socket
+	 */
+	public boolean sendRadianceCast(int tier, long remainingMs) {
+		WebSocket current = socket;
+		if (current == null) {
 			return false;
 		}
 		JsonObject obj = new JsonObject();
 		obj.addProperty("type", "radianceCast");
-		obj.addProperty("groupKey", groupKey.trim());
 		obj.addProperty("tier", tier);
 		obj.addProperty("remainingMs", remainingMs);
 		return enqueueSend(current, obj);
@@ -1564,22 +1645,24 @@ public final class BridgeWebSocketClient {
 		});
 	}
 
-	private synchronized void scheduleReconnect(WebSocket disconnected) {
-		// Ignore terminal callbacks from an older socket. Without this identity check, a
-		// delayed onClose can clear a replacement connection that is already authenticating.
-		if (disconnected != null && socket != disconnected) {
-			return;
+	private void scheduleReconnect(WebSocket disconnected) {
+		synchronized (this) {
+			// Ignore terminal callbacks from an older socket. Without this identity check, a
+			// delayed onClose can clear a replacement connection that is already authenticating.
+			if (disconnected != null && socket != disconnected) {
+				return;
+			}
+			socket = null;
+			authenticated = false;
+			standing = OutboundPolicy.Standing.UNKNOWN;
+			if (running && !reconnectScheduled) {
+				reconnectScheduled = true;
+				int delay = backoffSeconds;
+				backoffSeconds = Math.min(backoffSeconds * 2, MAX_BACKOFF_SECONDS);
+				scheduler.schedule(this::runScheduledReconnect, delay, TimeUnit.SECONDS);
+			}
 		}
-		socket = null;
-		authenticated = false;
-		standing = OutboundPolicy.Standing.UNKNOWN;
-		if (!running || reconnectScheduled) {
-			return;
-		}
-		reconnectScheduled = true;
-		int delay = backoffSeconds;
-		backoffSeconds = Math.min(backoffSeconds * 2, MAX_BACKOFF_SECONDS);
-		scheduler.schedule(this::runScheduledReconnect, delay, TimeUnit.SECONDS);
+		sink.onSocketDisconnected();
 	}
 
 	private void runScheduledReconnect() {
@@ -1697,8 +1780,12 @@ public final class BridgeWebSocketClient {
 				case "warCountsReply" -> sink.onWarCounts(getInt(obj, "days", 7), parseWarCounts(obj), get(obj, "requester"), get(obj, "color"));
 				case "allyActivityReply" -> sink.onAllyActivity(parseAllyActivity(obj));
 				case "warBoard" -> sink.onWarBoard(parseWarBoard(obj));
-				case "radianceGroupCount" -> sink.onRadianceGroupCount(get(obj, "groupKey"), getInt(obj, "count", 0));
-				case "radianceCast" -> sink.onRadianceCast(get(obj, "sender"), get(obj, "senderUuid"), get(obj, "groupKey"), getInt(obj, "tier", 0), getLong(obj, "remainingMs", 0L), getLong(obj, "timestamp", System.currentTimeMillis()));
+				case "radianceRequest" -> sink.onRadianceRequest(get(obj, "sender"), getInt(obj, "tier", 0));
+				case "radianceLinked" -> sink.onRadianceLinked(get(obj, "partner"), getInt(obj, "partnerTier", 0), getBool(obj, "mutual"));
+				case "radianceDisconnected" -> sink.onRadianceDisconnected(get(obj, "partner"), getBool(obj, "initiatedBySelf"));
+				case "radianceStatus" -> sink.onRadianceStatus(get(obj, "state"), get(obj, "partner"), getInt(obj, "partnerTier", 0));
+				case "radianceFeedback" -> sink.onRadianceFeedback(getBool(obj, "ok"), get(obj, "message"));
+				case "radianceCast" -> sink.onRadianceCast(get(obj, "sender"), get(obj, "senderUuid"), getInt(obj, "tier", 0), getLong(obj, "remainingMs", 0L), getLong(obj, "timestamp", System.currentTimeMillis()));
 				case "witnessKill" -> sink.onWitnessKill(get(obj, "sender"), get(obj, "senderUuid"), getLong(obj, "timestamp", System.currentTimeMillis()));
 				case "bloodPool" -> sink.onBloodPool(get(obj, "sender"), get(obj, "senderUuid"), getInt(obj, "pct", -1), getInt(obj, "max", 0));
 				case "lightGuide" -> sink.onLightGuide(get(obj, "sender"), get(obj, "senderUuid"), getBool(obj, "active"), getDouble(obj, "x", Double.NaN), getDouble(obj, "y", Double.NaN), getDouble(obj, "z", Double.NaN));

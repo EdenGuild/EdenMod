@@ -214,9 +214,6 @@ public final class BridgeConfig {
 	/** Self Paladin aspect tier for Radiance (0 = Base/None, 1 = T1, 2 = T2, 3 = T3). */
 	public int radianceSelfTier = 0;
 
-	/** Group sync key for sharing Radiance with teammates. Only syncs when 2+ members share the key. */
-	public String radianceGroupKey = "";
-
 	/** Only show/track Radiance while actively in a guild war. */
 	public boolean radianceRequireWar = true;
 
@@ -606,9 +603,6 @@ public final class BridgeConfig {
 						config.territoryLossBlacklist = new ArrayList<>(DEFAULT_TERRITORY_LOSS_BLACKLIST);
 					}
 					config.territoryLossBlacklist.removeIf(t -> t == null || t.isBlank());
-					if (config.radianceGroupKey == null) {
-						config.radianceGroupKey = "";
-					}
 					config.radianceSelfTier = Math.max(0, Math.min(3, config.radianceSelfTier));
 					config.radiancePingVolume = Math.max(0.1f, Math.min(2.0f, config.radiancePingVolume));
 					config.radiancePingPitch = Math.max(0.5f, Math.min(2.0f, config.radiancePingPitch));

@@ -911,7 +911,7 @@ public final class EdenModClient implements ClientModInitializer {
 			}).then(ClientCommandManager.literal("download").executes(ctx -> {
 				updateDownload(ctx.getSource());
 				return 1;
-			}))).then(buildGiftCommand()).then(buildDeductCommand()).then(buildAllyCommand()).then(buildCycleCommand()).then(buildWikiCommand()).then(ClientCommandManager.literal("map").executes(ctx -> {
+			}))).then(buildGiftCommand()).then(buildDeductCommand()).then(buildAllyCommand()).then(buildRadianceCommand()).then(buildCycleCommand()).then(buildWikiCommand()).then(ClientCommandManager.literal("map").executes(ctx -> {
 				if (!onWynncraft) {
 					ctx.getSource().sendFeedback(Component.literal("You must be on Wynncraft to open the territory map.").withStyle(net.minecraft.ChatFormatting.RED));
 					return 0;
@@ -1364,19 +1364,62 @@ public final class EdenModClient implements ClientModInitializer {
 				}
 
 				@Override
-				public void onRadianceGroupCount(String groupKey, int count) {
-					String key = groupKey != null ? groupKey.trim() : "";
-					if (key.isEmpty()) {
-						Minecraft.getInstance().execute(() -> tel.eden.mod.war.radiance.RadianceTracker.setGroupMemberCount(0));
+				public void onRadianceRequest(String sender, int tier) {
+					String cleanSender = sender != null ? sender.trim() : "";
+					if (!cleanSender.matches("[A-Za-z0-9_]{1,16}")) {
 						return;
 					}
-					if (config.radianceGroupKey != null && config.radianceGroupKey.trim().equalsIgnoreCase(key)) {
-						Minecraft.getInstance().execute(() -> tel.eden.mod.war.radiance.RadianceTracker.setGroupMemberCount(count));
+					displayDirect(() -> {
+						MutableComponent acceptBtn = Component.literal("[Accept]").withStyle(Style.EMPTY.withColor(ChatFormatting.GREEN).withBold(true).withClickEvent(new ClickEvent.RunCommand("/eden radiance accept " + cleanSender)).withHoverEvent(new HoverEvent.ShowText(Component.literal("Accept Radiance link with " + cleanSender))));
+						MutableComponent denyBtn = Component.literal("[Deny]").withStyle(Style.EMPTY.withColor(ChatFormatting.RED).withBold(true).withClickEvent(new ClickEvent.RunCommand("/eden radiance deny " + cleanSender)).withHoverEvent(new HoverEvent.ShowText(Component.literal("Deny Radiance link from " + cleanSender))));
+						return Component.literal("[Radiance] ").withStyle(ChatFormatting.GOLD).append(Component.literal(cleanSender).withStyle(ChatFormatting.AQUA)).append(Component.literal(" wants to link Radiance (Aspect: " + tel.eden.mod.war.radiance.RadianceTracker.formatAspectTier(tier) + ") ").withStyle(ChatFormatting.YELLOW)).append(acceptBtn).append(Component.literal(" ")).append(denyBtn);
+					});
+				}
+
+				@Override
+				public void onRadianceLinked(String partner, int partnerTier, boolean mutual) {
+					Minecraft.getInstance().execute(() -> {
+						tel.eden.mod.war.radiance.RadianceTracker.setLinked(partner, partnerTier);
+						if (!config.radianceTracker) {
+							config.radianceTracker = true;
+							config.save();
+						}
+					});
+					displayDirect(() -> Component.literal("[Radiance] ").withStyle(ChatFormatting.GOLD).append(Component.literal((mutual ? "Mutual request accepted! " : "") + "Linked with ").withStyle(ChatFormatting.GREEN)).append(Component.literal(partner).withStyle(ChatFormatting.AQUA)).append(Component.literal(" (Aspect: " + tel.eden.mod.war.radiance.RadianceTracker.formatAspectTier(partnerTier) + ").").withStyle(ChatFormatting.GREEN)));
+				}
+
+				@Override
+				public void onRadianceDisconnected(String partner, boolean initiatedBySelf) {
+					Minecraft.getInstance().execute(tel.eden.mod.war.radiance.RadianceTracker::clearLink);
+					displayDirect(() -> {
+						String msg = initiatedBySelf ? "Disconnected Radiance link with " + partner + "." : partner + " disconnected your Radiance link.";
+						return Component.literal("[Radiance] ").withStyle(ChatFormatting.GOLD).append(Component.literal(msg).withStyle(ChatFormatting.YELLOW));
+					});
+				}
+
+				@Override
+				public void onRadianceStatus(String state, String partner, int partnerTier) {
+					Minecraft.getInstance().execute(() -> {
+						tel.eden.mod.war.radiance.RadianceTracker.LinkState prev = tel.eden.mod.war.radiance.RadianceTracker.getLinkState();
+						int prevTier = tel.eden.mod.war.radiance.RadianceTracker.getPartnerTier();
+						tel.eden.mod.war.radiance.RadianceTracker.setLinkStatus(state, partner, partnerTier);
+						if ("severed_unlinked".equals(state) && prev != tel.eden.mod.war.radiance.RadianceTracker.LinkState.SEVERED_UNLINKED && partner != null && !partner.isBlank()) {
+							displayDirect(() -> Component.literal("[Radiance] ").withStyle(ChatFormatting.GOLD).append(Component.literal("Radiance link with " + partner + " was severed (mod unlinked).").withStyle(ChatFormatting.RED)));
+						} else if ("linked".equals(state) && prev == tel.eden.mod.war.radiance.RadianceTracker.LinkState.LINKED && prevTier != tel.eden.mod.war.radiance.RadianceTracker.getPartnerTier() && partner != null && !partner.isBlank()) {
+							displayDirect(() -> Component.literal("[Radiance] ").withStyle(ChatFormatting.GOLD).append(Component.literal(partner + " updated their Radiance aspect to " + tel.eden.mod.war.radiance.RadianceTracker.formatAspectTier(partnerTier) + ".").withStyle(ChatFormatting.YELLOW)));
+						}
+					});
+				}
+
+				@Override
+				public void onRadianceFeedback(boolean ok, String message) {
+					if (message != null && !message.isBlank()) {
+						displayDirect(() -> Component.literal("[Radiance] ").withStyle(ChatFormatting.GOLD).append(Component.literal(message).withStyle(ok ? ChatFormatting.GREEN : ChatFormatting.RED)));
 					}
 				}
 
 				@Override
-				public void onRadianceCast(String sender, String senderUuid, String groupKey, int tier, long remainingMs, long timestamp) {
+				public void onRadianceCast(String sender, String senderUuid, int tier, long remainingMs, long timestamp) {
 					Minecraft mc = Minecraft.getInstance();
 					mc.execute(() -> {
 						if (mc.player == null) {
@@ -1392,7 +1435,7 @@ public final class EdenModClient implements ClientModInitializer {
 								return;
 							}
 						}
-						tel.eden.mod.war.radiance.RadianceTracker.onRemoteCast(config, groupKey, tier, remainingMs, System.currentTimeMillis(), 0L);
+						tel.eden.mod.war.radiance.RadianceTracker.onRemoteCast(config, tier, remainingMs, System.currentTimeMillis(), 0L);
 					});
 				}
 
@@ -1472,7 +1515,15 @@ public final class EdenModClient implements ClientModInitializer {
 				@Override
 				public void onConnectionRejected(String code) {
 					pendingConnectionCode = code;
-					Minecraft.getInstance().execute(() -> socket = null);
+					Minecraft.getInstance().execute(() -> {
+						socket = null;
+						tel.eden.mod.war.radiance.RadianceTracker.onServerDisconnected();
+					});
+				}
+
+				@Override
+				public void onSocketDisconnected() {
+					Minecraft.getInstance().execute(tel.eden.mod.war.radiance.RadianceTracker::onServerDisconnected);
 				}
 
 				@Override
@@ -1950,6 +2001,106 @@ public final class EdenModClient implements ClientModInitializer {
 			guildAllyManager.removeAlly(StringArgumentType.getString(ctx, "name"));
 			return 1;
 		})));
+	}
+
+	/** Build {@code /eden radiance (add <ign> | accept <ign> | deny <ign> | disconnect | view)}. */
+	private LiteralArgumentBuilder<FabricClientCommandSource> buildRadianceCommand() {
+		return ClientCommandManager.literal("radiance").requires(guildOnly).executes(ctx -> {
+			viewRadiance(ctx.getSource());
+			return 1;
+		}).then(ClientCommandManager.literal("view").executes(ctx -> {
+			viewRadiance(ctx.getSource());
+			return 1;
+		})).then(ClientCommandManager.literal("add").then(ClientCommandManager.argument("ign", StringArgumentType.word()).suggests(this::suggestMembers).executes(ctx -> {
+			addRadiance(ctx.getSource(), StringArgumentType.getString(ctx, "ign"));
+			return 1;
+		}))).then(ClientCommandManager.literal("accept").then(ClientCommandManager.argument("ign", StringArgumentType.word()).suggests(this::suggestMembers).executes(ctx -> {
+			respondRadiance(ctx.getSource(), StringArgumentType.getString(ctx, "ign"), true);
+			return 1;
+		}))).then(ClientCommandManager.literal("deny").then(ClientCommandManager.argument("ign", StringArgumentType.word()).suggests(this::suggestMembers).executes(ctx -> {
+			respondRadiance(ctx.getSource(), StringArgumentType.getString(ctx, "ign"), false);
+			return 1;
+		}))).then(ClientCommandManager.literal("disconnect").executes(ctx -> {
+			disconnectRadiance(ctx.getSource());
+			return 1;
+		}));
+	}
+
+	private boolean ensureRadianceMember(FabricClientCommandSource source) {
+		if (bridgeStatus == BridgeStatus.TRAVELER || bridgeStatus == BridgeStatus.NOT_LINKED || bridgeStatus == BridgeStatus.NOT_MEMBER) {
+			source.sendFeedback(Component.literal("[Radiance] ").withStyle(ChatFormatting.GOLD).append(Component.literal("Radiance is exclusive to linked Eden members.").withStyle(ChatFormatting.RED)));
+			return false;
+		}
+		BridgeWebSocketClient current = socket;
+		if (current == null || !current.isConnected() || bridgeStatus != BridgeStatus.FULL) {
+			source.sendFeedback(Component.literal("[Radiance] ").withStyle(ChatFormatting.GOLD).append(Component.literal("Unable to reach EdenBot right now — server connection is down.").withStyle(ChatFormatting.RED)));
+			return false;
+		}
+		return true;
+	}
+
+	private void addRadiance(FabricClientCommandSource source, String ign) {
+		if (!ensureRadianceMember(source)) {
+			return;
+		}
+		BridgeWebSocketClient current = socket;
+		if (current == null || !current.sendRadianceAdd(ign, config.radianceSelfTier)) {
+			source.sendFeedback(Component.literal("[Radiance] ").withStyle(ChatFormatting.GOLD).append(Component.literal("Failed to send Radiance request.").withStyle(ChatFormatting.RED)));
+		}
+	}
+
+	private void respondRadiance(FabricClientCommandSource source, String ign, boolean accept) {
+		if (!ensureRadianceMember(source)) {
+			return;
+		}
+		BridgeWebSocketClient current = socket;
+		if (current == null || !current.sendRadianceRespond(ign, accept, config.radianceSelfTier)) {
+			source.sendFeedback(Component.literal("[Radiance] ").withStyle(ChatFormatting.GOLD).append(Component.literal("Failed to send Radiance response.").withStyle(ChatFormatting.RED)));
+		}
+	}
+
+	private void disconnectRadiance(FabricClientCommandSource source) {
+		if (!ensureRadianceMember(source)) {
+			return;
+		}
+		BridgeWebSocketClient current = socket;
+		if (current == null || !current.sendRadianceDisconnect()) {
+			source.sendFeedback(Component.literal("[Radiance] ").withStyle(ChatFormatting.GOLD).append(Component.literal("Failed to disconnect Radiance link.").withStyle(ChatFormatting.RED)));
+		}
+	}
+
+	private void viewRadiance(FabricClientCommandSource source) {
+		if (isTraveler()) {
+			source.sendFeedback(Component.literal("[Radiance] ").withStyle(ChatFormatting.GOLD).append(Component.literal("Radiance is exclusive to linked Eden members.").withStyle(ChatFormatting.RED)));
+			return;
+		}
+		String partner = tel.eden.mod.war.radiance.RadianceTracker.getPartnerName();
+		int partnerTier = tel.eden.mod.war.radiance.RadianceTracker.getPartnerTier();
+		tel.eden.mod.war.radiance.RadianceTracker.LinkState state = tel.eden.mod.war.radiance.RadianceTracker.getLinkState();
+		BridgeWebSocketClient current = socket;
+		boolean serverConnected = current != null && current.isConnected();
+
+		MutableComponent statusLine;
+		if (bridgeStatus == BridgeStatus.NOT_LINKED) {
+			String msg = partner.isEmpty() ? "Unavailable (your mod is unlinked — exclusive to linked Eden members)" : "Severed with " + partner + " (your mod is unlinked)";
+			statusLine = Component.literal(msg).withStyle(ChatFormatting.RED);
+		} else if (bridgeStatus == BridgeStatus.NOT_MEMBER) {
+			statusLine = Component.literal("Unavailable (not an Eden member — exclusive to linked Eden members)").withStyle(ChatFormatting.RED);
+		} else if (!serverConnected || bridgeStatus == BridgeStatus.UNKNOWN || state == tel.eden.mod.war.radiance.RadianceTracker.LinkState.SERVER_DOWN) {
+			String msg = partner.isEmpty() ? "Severed / Unavailable (EdenBot server is down)" : "Severed with " + partner + " (EdenBot server is down)";
+			statusLine = Component.literal(msg).withStyle(ChatFormatting.RED);
+		} else {
+			statusLine = switch (state) {
+				case LINKED -> Component.literal("Linked to ").withStyle(ChatFormatting.GREEN).append(Component.literal(partner).withStyle(ChatFormatting.AQUA)).append(Component.literal(" (Partner Aspect: " + tel.eden.mod.war.radiance.RadianceTracker.formatAspectTier(partnerTier) + ")").withStyle(ChatFormatting.GREEN));
+				case PARTNER_OFFLINE -> Component.literal("Severed with " + partner + " (" + partner + " is offline; Aspect: " + tel.eden.mod.war.radiance.RadianceTracker.formatAspectTier(partnerTier) + ")").withStyle(ChatFormatting.GOLD);
+				case SEVERED_UNLINKED -> Component.literal("Severed with " + partner + " (partner mod unlinked)").withStyle(ChatFormatting.RED);
+				case SERVER_DOWN -> Component.literal("Severed with " + partner + " (EdenBot server is down)").withStyle(ChatFormatting.RED);
+				case UNLINKED -> Component.literal("Not linked (/eden radiance add <ign>)").withStyle(ChatFormatting.GRAY);
+			};
+		}
+
+		MutableComponent out = Component.literal("[Radiance] Status: ").withStyle(ChatFormatting.GOLD).append(statusLine).append(Component.literal("\n  Tracker: ").withStyle(ChatFormatting.GRAY)).append(Component.literal(config.radianceTracker ? "On" : "Off").withStyle(config.radianceTracker ? ChatFormatting.GREEN : ChatFormatting.RED)).append(Component.literal(" | Aspect: ").withStyle(ChatFormatting.GRAY)).append(Component.literal(tel.eden.mod.war.radiance.RadianceTracker.formatAspectTier(config.radianceSelfTier)).withStyle(ChatFormatting.AQUA)).append(Component.literal("\n  Grace: ").withStyle(ChatFormatting.GRAY)).append(Component.literal(String.format(Locale.ROOT, "%.2fs", config.radianceAdvanceNoticeSeconds)).withStyle(ChatFormatting.WHITE)).append(Component.literal(" | Require war: ").withStyle(ChatFormatting.GRAY)).append(Component.literal(config.radianceRequireWar ? "On" : "Off").withStyle(config.radianceRequireWar ? ChatFormatting.GREEN : ChatFormatting.YELLOW)).append(Component.literal("\n  Audio ping: ").withStyle(ChatFormatting.GRAY)).append(Component.literal(config.radiancePing ? String.format(Locale.ROOT, "On (vol %.1f, pitch %.1f)", config.radiancePingVolume, config.radiancePingPitch) : "Off").withStyle(config.radiancePing ? ChatFormatting.GREEN : ChatFormatting.RED)).append(Component.literal(" | Cast prompt: ").withStyle(ChatFormatting.GRAY)).append(Component.literal(String.format(Locale.ROOT, "%.1fs", config.radianceCastPromptSeconds)).withStyle(ChatFormatting.WHITE));
+		source.sendFeedback(out);
 	}
 
 	private void requestAllyView(FabricClientCommandSource source) {
@@ -3127,9 +3278,9 @@ public final class EdenModClient implements ClientModInitializer {
 	private record HelpEntry(String command, String description) {
 	}
 
-	private static final java.util.Set<String> GUILD_ONLY_COMMANDS = java.util.Set.of("online", "wars", "cycle", "aspects", "emeralds", "warpay", "rewards", "gift", "dump", "deduct", "ally", "reply", "logscan");
+	private static final java.util.Set<String> GUILD_ONLY_COMMANDS = java.util.Set.of("online", "wars", "cycle", "aspects", "emeralds", "warpay", "rewards", "gift", "dump", "deduct", "ally", "radiance", "reply", "logscan");
 
-	private static final List<HelpEntry> HELP_ENTRIES = List.of(new HelpEntry("/eden config", "open the config screen"), new HelpEntry("/eden online", "who's connected to the bridge"), new HelpEntry("/eden mail <player> <message>", "leave a member a message for their next login"), new HelpEntry("/eden cf", "flip a coin"), new HelpEntry("/eden diceroll", "roll a die"), new HelpEntry("/eden tc <message>", "chat with travelers and members (alias /e)"), new HelpEntry("/eden wars [days]", "guild war counts (same as Discord)"), new HelpEntry("/eden emojis", "open the chat emote picker"), new HelpEntry("/eden cycle", "open the promotion cycle leaderboard"), new HelpEntry("/eden wiki <query>", "look up a Wynncraft wiki page"), new HelpEntry("/eden party", "list open parties (click to join)"), new HelpEntry("/eden party create <raid> [note]", "open a raid party"), new HelpEntry("/eden party join <id>", "join a party"), new HelpEntry("/eden party leave [id]", "leave your party"), new HelpEntry("/eden party disband", "disband your hosted party"), new HelpEntry("/eden anni <size> [note]", "open an Annihilation party (2-10)"), new HelpEntry("/eden command alias", "open the command alias editor"), new HelpEntry("/eden command keybind", "open the command keybind editor"), new HelpEntry("/eden update", "check for a pending update"), new HelpEntry("/eden update download", "download the update now (applies on exit)"), new HelpEntry("/eden aspects pending", "members' pending aspects — Chiefs only"), new HelpEntry("/eden gift <member> <aspect|emerald|tome> <amount>", "gift guild rewards — Chiefs only"), new HelpEntry("/eden dump <member>", "gift all guild-bank emeralds to a member — Chiefs only"), new HelpEntry("/eden deduct <aspects|emeralds> <member> <amount>", "deduct a payout from pending rewards — Chiefs only"), new HelpEntry("/eden ally view", "view guild ally activity (most inactive to active)"), new HelpEntry("/eden ally add <name>", "add a guild ally — Strategist+ only"), new HelpEntry("/eden ally remove <name>", "remove a guild ally — Strategist+ only"), new HelpEntry("/eden rewards", "check your pending aspects/emeralds/warpay and opt-out status"), new HelpEntry("/eden aspects optout [true|false]", "opt out of or into receiving aspects"), new HelpEntry("/eden emeralds optout [true|false]", "opt out of or into receiving emeralds"), new HelpEntry("/eden warpay optout [true|false]", "opt out of or into receiving warpay"), new HelpEntry("/eden help", "this help screen"));
+	private static final List<HelpEntry> HELP_ENTRIES = List.of(new HelpEntry("/eden config", "open the config screen"), new HelpEntry("/eden online", "who's connected to the bridge"), new HelpEntry("/eden mail <player> <message>", "leave a member a message for their next login"), new HelpEntry("/eden cf", "flip a coin"), new HelpEntry("/eden diceroll", "roll a die"), new HelpEntry("/eden tc <message>", "chat with travelers and members (alias /e)"), new HelpEntry("/eden wars [days]", "guild war counts (same as Discord)"), new HelpEntry("/eden emojis", "open the chat emote picker"), new HelpEntry("/eden cycle", "open the promotion cycle leaderboard"), new HelpEntry("/eden wiki <query>", "look up a Wynncraft wiki page"), new HelpEntry("/eden party", "list open parties (click to join)"), new HelpEntry("/eden party create <raid> [note]", "open a raid party"), new HelpEntry("/eden party join <id>", "join a party"), new HelpEntry("/eden party leave [id]", "leave your party"), new HelpEntry("/eden party disband", "disband your hosted party"), new HelpEntry("/eden anni <size> [note]", "open an Annihilation party (2-10)"), new HelpEntry("/eden command alias", "open the command alias editor"), new HelpEntry("/eden command keybind", "open the command keybind editor"), new HelpEntry("/eden update", "check for a pending update"), new HelpEntry("/eden update download", "download the update now (applies on exit)"), new HelpEntry("/eden aspects pending", "members' pending aspects — Chiefs only"), new HelpEntry("/eden gift <member> <aspect|emerald|tome> <amount>", "gift guild rewards — Chiefs only"), new HelpEntry("/eden dump <member>", "gift all guild-bank emeralds to a member — Chiefs only"), new HelpEntry("/eden deduct <aspects|emeralds> <member> <amount>", "deduct a payout from pending rewards — Chiefs only"), new HelpEntry("/eden ally view", "view guild ally activity (most inactive to active)"), new HelpEntry("/eden ally add <name>", "add a guild ally — Strategist+ only"), new HelpEntry("/eden ally remove <name>", "remove a guild ally — Strategist+ only"), new HelpEntry("/eden radiance add <ign>", "send a 1-to-1 Radiance link request"), new HelpEntry("/eden radiance disconnect", "unlink from your Radiance partner"), new HelpEntry("/eden radiance view", "view Radiance link status and settings"), new HelpEntry("/eden rewards", "check your pending aspects/emeralds/warpay and opt-out status"), new HelpEntry("/eden aspects optout [true|false]", "opt out of or into receiving aspects"), new HelpEntry("/eden emeralds optout [true|false]", "opt out of or into receiving emeralds"), new HelpEntry("/eden warpay optout [true|false]", "opt out of or into receiving warpay"), new HelpEntry("/eden help", "this help screen"));
 
 	private static final class TrackedCommandKeybind {
 		private final String input;
@@ -3190,9 +3341,6 @@ public final class EdenModClient implements ClientModInitializer {
 		BridgeWebSocketClient current = socket;
 		if (current != null && onWynncraft) {
 			current.sendPresence(active);
-			if (active) {
-				syncRadianceGroup(config);
-			}
 		}
 	}
 
@@ -3301,7 +3449,10 @@ public final class EdenModClient implements ClientModInitializer {
 				current.sendPresence(inGameWorld); // send whatever state we already detected
 			}
 		}
-		syncRadianceGroup(config);
+		BridgeWebSocketClient connectedSocket = socket;
+		if (connectedSocket != null) {
+			connectedSocket.sendRadianceStatusRequest(config.radianceSelfTier);
+		}
 		queryRewardStatus(true);
 	}
 
@@ -3344,20 +3495,13 @@ public final class EdenModClient implements ClientModInitializer {
 		}
 	}
 
-	public static void syncRadianceGroup(BridgeConfig config) {
-		if (config == null || instance == null) {
+	public static void syncRadianceTier(BridgeConfig config) {
+		if (config == null || instance == null || !instance.isFullMember()) {
 			return;
 		}
 		BridgeWebSocketClient current = instance.socket;
-		if (current != null) {
-			if (config.radianceTracker && config.radianceGroupKey != null && !config.radianceGroupKey.isBlank()) {
-				current.sendRadianceGroup(config.radianceGroupKey);
-			} else {
-				tel.eden.mod.war.radiance.RadianceTracker.setGroupMemberCount(0);
-				current.sendRadianceGroup("");
-			}
-		} else {
-			tel.eden.mod.war.radiance.RadianceTracker.setGroupMemberCount(0);
+		if (current != null && current.isConnected()) {
+			current.sendRadianceTier(config.radianceSelfTier);
 		}
 	}
 
