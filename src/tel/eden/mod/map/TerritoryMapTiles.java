@@ -55,6 +55,7 @@ public final class TerritoryMapTiles {
 	private static final int MAX_MANIFEST_BYTES = 512 * 1024;
 	private static final int MAX_TILE_BYTES = 8 * 1024 * 1024;
 	private static final int MAX_GPU_TILES = 20;
+	static final int MAX_VISIBLE_FOR_DETAIL = 12;
 	private static final long MANIFEST_CACHE_TTL_MS = 24L * 60L * 60L * 1000L;
 	private static final long ERROR_BACKOFF_MS = 60_000L;
 
@@ -78,18 +79,33 @@ public final class TerritoryMapTiles {
 	private static volatile long manifestFailedUntilMs = 0L;
 	private static volatile boolean cdnFailed = false;
 
-	/** Return ready 1:1 textures intersecting the given world bounds and trigger loads for missing ones. */
-	public static List<ReadyTile> visibleTiles(double viewLeft, double viewTop, double viewRight, double viewBottom) {
-		ensureManifestRequested();
-		List<MapTileSpec> current = manifest;
-		if (current.isEmpty()) {
+	static List<MapTileSpec> filterIntersectingForDetail(List<MapTileSpec> specs, double viewLeft, double viewTop, double viewRight, double viewBottom) {
+		if (specs == null || specs.isEmpty()) {
 			return List.of();
 		}
-		List<ReadyTile> ready = new ArrayList<>();
-		for (MapTileSpec spec : current) {
+		List<MapTileSpec> intersecting = new ArrayList<>(MAX_VISIBLE_FOR_DETAIL);
+		for (MapTileSpec spec : specs) {
 			if (spec.x2() + 1.0 < viewLeft || spec.x1() > viewRight || spec.z2() + 1.0 < viewTop || spec.z1() > viewBottom) {
 				continue;
 			}
+			// Skip Tier-1 detail tiles whenever more than MAX_VISIBLE_FOR_DETAIL fit on screen to avoid LRU thrashing
+			if (intersecting.size() >= MAX_VISIBLE_FOR_DETAIL) {
+				return List.of();
+			}
+			intersecting.add(spec);
+		}
+		return intersecting;
+	}
+
+	/** Return ready 1:1 textures intersecting the given world bounds and trigger loads for missing ones. */
+	public static List<ReadyTile> visibleTiles(double viewLeft, double viewTop, double viewRight, double viewBottom) {
+		ensureManifestRequested();
+		List<MapTileSpec> intersecting = filterIntersectingForDetail(manifest, viewLeft, viewTop, viewRight, viewBottom);
+		if (intersecting.isEmpty()) {
+			return List.of();
+		}
+		List<ReadyTile> ready = new ArrayList<>(intersecting.size());
+		for (MapTileSpec spec : intersecting) {
 			Identifier texId = acquireUploadedTile(spec);
 			if (texId != null) {
 				ready.add(new ReadyTile(spec, texId));
