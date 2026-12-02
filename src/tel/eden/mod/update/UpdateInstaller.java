@@ -580,7 +580,7 @@ public final class UpdateInstaller {
 
 	// ── Sigstore DSSE verification ────────────────────────────────────────────
 
-	private static void verifySigstoreBundle(JsonObject bundle, String expectedSha256, String version, X509Certificate[] caChain) throws Exception {
+	static void verifySigstoreBundle(JsonObject bundle, String expectedSha256, String version, X509Certificate[] caChain) throws Exception {
 		JsonObject envelope = bundle.getAsJsonObject("dsseEnvelope");
 		if (envelope == null)
 			throw new IllegalArgumentException("bundle missing dsseEnvelope");

@@ -66,6 +66,11 @@ public class ImagePreviewManager {
 	// Animated GIFs decode every frame up front; cap the frame count so a
 	// pathological GIF can't blow up memory or the texture manager.
 	private static final int MAX_GIF_FRAMES = 60;
+	// A few KB can declare a huge canvas (a decompression bomb), so the declared
+	// size is checked before any decoder allocates pixels. 4096x4096 is far past any
+	// real chat image; the GIF budget bounds all decoded frames together.
+	static final long MAX_IMAGE_PIXELS = 4096L * 4096;
+	private static final long MAX_GIF_TOTAL_PIXELS = 32L * 1024 * 1024;
 	// Fallback per-frame delay (ms) for frames whose GIF metadata declares 0, which
 	// most viewers (browsers included) treat as "use a sane default" rather than 0.
 	private static final int DEFAULT_FRAME_DELAY_MS = 100;
@@ -437,6 +442,10 @@ public class ImagePreviewManager {
 		// Buffer the stream (bounded) so we can retry with a second decoder if the
 		// first one fails — InputStream is not resettable in general.
 		byte[] data = readBounded(is, MAX_IMAGE_BYTES);
+		long pixels = declaredPixels(data);
+		if (pixels < 0 || pixels > MAX_IMAGE_PIXELS) {
+			throw new java.io.IOException("Image size unknown or over the preview limit (" + pixels + " px): " + urlString);
+		}
 
 		if (isGif(data)) {
 			Frames animated = decodeAnimatedGif(data);
@@ -464,6 +473,40 @@ public class ImagePreviewManager {
 			throw new java.io.IOException("No decoder could read image: " + urlString);
 		}
 		return Frames.single(toNativeImage(frame));
+	}
+
+	/**
+	 * The pixel count the image's header declares (for a GIF, the larger of the
+	 * canvas and the first frame), read without decoding pixels, or -1 if no
+	 * ImageIO reader recognises the bytes.
+	 */
+	static long declaredPixels(byte[] data) {
+		try (javax.imageio.stream.ImageInputStream iis = javax.imageio.ImageIO.createImageInputStream(new java.io.ByteArrayInputStream(data))) {
+			if (iis == null) {
+				return -1;
+			}
+			java.util.Iterator<javax.imageio.ImageReader> readers = javax.imageio.ImageIO.getImageReaders(iis);
+			while (readers.hasNext()) {
+				javax.imageio.ImageReader reader = readers.next();
+				try {
+					iis.seek(0);
+					reader.setInput(iis, true, false);
+					long pixels = (long) reader.getWidth(0) * reader.getHeight(0);
+					if (isGif(data)) {
+						int[] canvas = logicalScreenSize(reader);
+						pixels = Math.max(pixels, (long) canvas[0] * canvas[1]);
+					}
+					return pixels;
+				} catch (Exception e) {
+					LOGGER.debug("ImageIO reader {} couldn't read the header: {}", reader.getClass().getSimpleName(), e.toString());
+				} finally {
+					reader.dispose();
+				}
+			}
+		} catch (java.io.IOException ignored) {
+			// Fall through: unknown size.
+		}
+		return -1;
 	}
 
 	/** True if {@code data} starts with the GIF87a/GIF89a magic bytes. */
@@ -503,6 +546,12 @@ public class ImagePreviewManager {
 				}
 
 				int[] canvasSize = logicalScreenSize(reader);
+				long canvasPixels = (long) (canvasSize[0] > 0 ? canvasSize[0] : reader.getWidth(0)) * (canvasSize[1] > 0 ? canvasSize[1] : reader.getHeight(0));
+				// Every frame is a full canvas copy, so bound frames x canvas, not just one frame.
+				frameCount = (int) Math.min(frameCount, MAX_GIF_TOTAL_PIXELS / Math.max(1, canvasPixels));
+				if (frameCount <= 1) {
+					return null;
+				}
 				java.awt.image.BufferedImage canvas = null;
 				java.awt.image.BufferedImage disposeSnapshot = null;
 				int[] prevRect = null; // {left, top, width, height} of the previous frame
@@ -512,6 +561,9 @@ public class ImagePreviewManager {
 				int[] delays = new int[frameCount];
 				try {
 					for (int i = 0; i < frameCount; i++) {
+						if ((long) reader.getWidth(i) * reader.getHeight(i) > MAX_IMAGE_PIXELS) {
+							throw new java.io.IOException("GIF frame " + i + " is over the preview size limit");
+						}
 						java.awt.image.BufferedImage patch = reader.read(i);
 						javax.imageio.metadata.IIOMetadata meta = reader.getImageMetadata(i);
 						int[] rect = frameRect(meta, patch);
