@@ -107,8 +107,19 @@ public final class BridgeConfigScreen extends EdenScreen {
 		linkButton = this.addRenderableWidget(Button.builder(Component.literal("Link account"), button -> startLinkFlow()).bounds(cx, 92, linkW, 20).build());
 		this.addRenderableWidget(Button.builder(Component.literal("Edit HUD"), button -> this.minecraft.setScreen(new HudLayoutScreen(this, config))).bounds(cx + linkW + 6, 92, hudW, 20).build());
 
-		EdenDropdown.PopupSettings popupSettings = new EdenDropdown.PopupSettings(114, this.height - FOOTER_HEIGHT, 20, Category.values().length);
-		categoryDropdown = this.addRenderableWidget(new EdenDropdown<>(cx + linkW + hudW + 12, 92, dropW, 20, this.font, List.of(Category.values()), selectedCategory, cat -> "Category: " + cat.label(), newCat -> {
+		boolean observer = mod.isObserver();
+		if (observer && selectedCategory == Category.WAR) {
+			selectedCategory = Category.ALL;
+		}
+		List<Category> categories = new ArrayList<>();
+		for (Category cat : Category.values()) {
+			if (observer && cat == Category.WAR) {
+				continue;
+			}
+			categories.add(cat);
+		}
+		EdenDropdown.PopupSettings popupSettings = new EdenDropdown.PopupSettings(114, this.height - FOOTER_HEIGHT, 20, categories.size());
+		categoryDropdown = this.addRenderableWidget(new EdenDropdown<>(cx + linkW + hudW + 12, 92, dropW, 20, this.font, categories, selectedCategory, cat -> "Category: " + cat.label(), newCat -> {
 			selectedCategory = newCat;
 			if (searchBox != null && !searchQuery.isEmpty()) {
 				searchBox.setValue("");
@@ -228,37 +239,39 @@ public final class BridgeConfigScreen extends EdenScreen {
 		addToggleRow(Category.PARTY_RAIDS, "Light Tower guide ring", () -> config.lightTowerRing, v -> config.lightTowerRing = v, "On", "Off", true);
 		addToggleRow(Category.PARTY_RAIDS, "Light Tower guide beam", () -> config.lightTowerBeam, v -> config.lightTowerBeam = v, "On", "Off", true);
 
-		// War & Territory
-		addToggleRow(Category.WAR, "Custom territory management screen", () -> config.customTerritoryManagementScreen, v -> config.customTerritoryManagementScreen = v, "On", "Off", true);
-		addToggleRow(Category.WAR, "Attack timers HUD", () -> config.warAttackTimers, v -> config.warAttackTimers = v, "On", "Off", true);
-		AttackTimerRowsSlider rowsSlider = new AttackTimerRowsSlider(CONTROL_W, 20);
-		addSliderRow(Category.WAR, "Max attack-timer rows", rowsSlider, rowsSlider::syncFromConfig, () -> config.warAttackTimerMaxRows = 14);
-		addToggleRow(Category.WAR, "Green beacon at soonest war", () -> config.warGreenBeacon, v -> config.warGreenBeacon = v, "On", "Off", true);
-		addToggleRow(Category.WAR, "War info overlay (DPS/EHP)", () -> config.warDpsHud, v -> config.warDpsHud = v, "On", "Off", true);
-		if (!traveler) {
-			addToggleRow(Category.WAR, "Weekly war count HUD", () -> config.warWeeklyCountHud, v -> config.warWeeklyCountHud = v, "On", "Off", false);
-		}
-		addToggleRow(Category.WAR, "War start bell (25s)", () -> config.warBattleStartBell, v -> config.warBattleStartBell = v, "On", "Off", false);
-		IntConfigSlider timerBellSlider = new IntConfigSlider(CONTROL_W, 20, 0, 120, 5, () -> config.warAttackTimerBellSeconds, v -> config.warAttackTimerBellSeconds = v, v -> Component.literal(v == 0 ? "Off" : v + "s"));
-		addSliderRow(Category.WAR, "Attack timer bell (in territory)", timerBellSlider, timerBellSlider::syncFromConfig, () -> config.warAttackTimerBellSeconds = 0);
-		addToggleRow(Category.WAR, "Hide economy messages", () -> config.hideEconomyMessages, v -> config.hideEconomyMessages = v, "On", "Off", false);
-		addToggleRow(Category.WAR, "Territory loss sound", () -> config.territoryLossSound, v -> config.territoryLossSound = v, "On", "Off", false);
-		addToggleRow(Category.WAR, "Territory loss blacklist", () -> config.territoryLossBlacklistEnabled, v -> config.territoryLossBlacklistEnabled = v, "On", "Off", true);
-		addButtonRow(Category.WAR, "Territory blacklist", () -> Component.literal("Edit (" + config.territoryLossBlacklist.size() + ")"), () -> this.minecraft.setScreen(new TerritoryLossBlacklistScreen(this, config)), () -> config.territoryLossBlacklist = new ArrayList<>(BridgeConfig.DEFAULT_TERRITORY_LOSS_BLACKLIST));
-		addToggleRow(Category.WAR, "Territory preset helper", () -> config.territoryMenuSuite, v -> config.territoryMenuSuite = v, "On", "Off", true);
-		if (!traveler) {
-			addToggleRow(Category.WAR, "Radiance tracker", () -> config.radianceTracker, v -> config.radianceTracker = v, "On", "Off", false);
-			addCycleRow(Category.WAR, "Radiance aspect", () -> radianceAspectLabel(config.radianceSelfTier), () -> {
-				config.radianceSelfTier = (config.radianceSelfTier + 1) % 4;
-				EdenModClient.syncRadianceTier(config);
-			}, () -> {
-				config.radianceSelfTier = 0;
-				EdenModClient.syncRadianceTier(config);
-			});
-			DoubleConfigSlider graceSlider = new DoubleConfigSlider(CONTROL_W, 20, 0.0, 3.0, 0.25, () -> config.radianceAdvanceNoticeSeconds, v -> config.radianceAdvanceNoticeSeconds = v, v -> Component.literal(formatGraceSeconds(v)));
-			addSliderRow(Category.WAR, "Radiance grace", graceSlider, graceSlider::syncFromConfig, () -> config.radianceAdvanceNoticeSeconds = 1.25);
-			addToggleRow(Category.WAR, "Radiance require war", () -> config.radianceRequireWar, v -> config.radianceRequireWar = v, "On", "Off", true);
-			addToggleRow(Category.WAR, "Radiance audio ping", () -> config.radiancePing, v -> config.radiancePing = v, "On", "Off", true);
+		// War & Territory (hidden from observers; travelers keep local war/territory tools)
+		if (!observer) {
+			addToggleRow(Category.WAR, "Custom territory management screen", () -> config.customTerritoryManagementScreen, v -> config.customTerritoryManagementScreen = v, "On", "Off", true);
+			addToggleRow(Category.WAR, "Attack timers HUD", () -> config.warAttackTimers, v -> config.warAttackTimers = v, "On", "Off", true);
+			AttackTimerRowsSlider rowsSlider = new AttackTimerRowsSlider(CONTROL_W, 20);
+			addSliderRow(Category.WAR, "Max attack-timer rows", rowsSlider, rowsSlider::syncFromConfig, () -> config.warAttackTimerMaxRows = 14);
+			addToggleRow(Category.WAR, "Green beacon at soonest war", () -> config.warGreenBeacon, v -> config.warGreenBeacon = v, "On", "Off", true);
+			addToggleRow(Category.WAR, "War info overlay (DPS/EHP)", () -> config.warDpsHud, v -> config.warDpsHud = v, "On", "Off", true);
+			if (!traveler) {
+				addToggleRow(Category.WAR, "Weekly war count HUD", () -> config.warWeeklyCountHud, v -> config.warWeeklyCountHud = v, "On", "Off", false);
+			}
+			addToggleRow(Category.WAR, "War start bell (25s)", () -> config.warBattleStartBell, v -> config.warBattleStartBell = v, "On", "Off", false);
+			IntConfigSlider timerBellSlider = new IntConfigSlider(CONTROL_W, 20, 0, 120, 5, () -> config.warAttackTimerBellSeconds, v -> config.warAttackTimerBellSeconds = v, v -> Component.literal(v == 0 ? "Off" : v + "s"));
+			addSliderRow(Category.WAR, "Attack timer bell (in territory)", timerBellSlider, timerBellSlider::syncFromConfig, () -> config.warAttackTimerBellSeconds = 0);
+			addToggleRow(Category.WAR, "Hide economy messages", () -> config.hideEconomyMessages, v -> config.hideEconomyMessages = v, "On", "Off", false);
+			addToggleRow(Category.WAR, "Territory loss sound", () -> config.territoryLossSound, v -> config.territoryLossSound = v, "On", "Off", false);
+			addToggleRow(Category.WAR, "Territory loss blacklist", () -> config.territoryLossBlacklistEnabled, v -> config.territoryLossBlacklistEnabled = v, "On", "Off", true);
+			addButtonRow(Category.WAR, "Territory blacklist", () -> Component.literal("Edit (" + config.territoryLossBlacklist.size() + ")"), () -> this.minecraft.setScreen(new TerritoryLossBlacklistScreen(this, config)), () -> config.territoryLossBlacklist = new ArrayList<>(BridgeConfig.DEFAULT_TERRITORY_LOSS_BLACKLIST));
+			addToggleRow(Category.WAR, "Territory preset helper", () -> config.territoryMenuSuite, v -> config.territoryMenuSuite = v, "On", "Off", true);
+			if (!traveler) {
+				addToggleRow(Category.WAR, "Radiance tracker", () -> config.radianceTracker, v -> config.radianceTracker = v, "On", "Off", false);
+				addCycleRow(Category.WAR, "Radiance aspect", () -> radianceAspectLabel(config.radianceSelfTier), () -> {
+					config.radianceSelfTier = (config.radianceSelfTier + 1) % 4;
+					EdenModClient.syncRadianceTier(config);
+				}, () -> {
+					config.radianceSelfTier = 0;
+					EdenModClient.syncRadianceTier(config);
+				});
+				DoubleConfigSlider graceSlider = new DoubleConfigSlider(CONTROL_W, 20, 0.0, 3.0, 0.25, () -> config.radianceAdvanceNoticeSeconds, v -> config.radianceAdvanceNoticeSeconds = v, v -> Component.literal(formatGraceSeconds(v)));
+				addSliderRow(Category.WAR, "Radiance grace", graceSlider, graceSlider::syncFromConfig, () -> config.radianceAdvanceNoticeSeconds = 1.25);
+				addToggleRow(Category.WAR, "Radiance require war", () -> config.radianceRequireWar, v -> config.radianceRequireWar = v, "On", "Off", true);
+				addToggleRow(Category.WAR, "Radiance audio ping", () -> config.radiancePing, v -> config.radiancePing = v, "On", "Off", true);
+			}
 		}
 
 		// Visuals & QoL

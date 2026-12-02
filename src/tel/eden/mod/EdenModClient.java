@@ -248,6 +248,15 @@ public final class EdenModClient implements ClientModInitializer {
 		return bridgeStatus == BridgeStatus.FULL;
 	}
 
+	/** Observers are players who are neither verified full members nor verified travelers. */
+	public static boolean isObserverStatus(BridgeStatus status) {
+		return status != BridgeStatus.FULL && status != BridgeStatus.TRAVELER;
+	}
+
+	public boolean isObserver() {
+		return isObserverStatus(bridgeStatus);
+	}
+
 	/** Guild-only commands are hidden from travelers; an unverified player keeps them, as before. */
 	private final java.util.function.Predicate<FabricClientCommandSource> guildOnly = source -> !isTraveler();
 	/** Member-only commands (events/cycle leaderboards) are hidden from travelers AND observers. */
@@ -826,7 +835,9 @@ public final class EdenModClient implements ClientModInitializer {
 		// War-suite 2D HUD overlays, drawn only while on Wynncraft.
 		HudRenderCallback.EVENT.register((graphics, tickCounter) -> {
 			if (onWynncraft) {
-				WarHud.render(config, graphics);
+				if (!isObserver()) {
+					WarHud.render(config, graphics);
+				}
 				tel.eden.mod.raid.tcc.TccLabyrinthMapHud.render(config, graphics);
 				tel.eden.mod.raid.WitnessCooldownTracker.render(config, graphics);
 				tel.eden.mod.raid.BloodPoolTracker.render(config, graphics);
@@ -838,7 +849,9 @@ public final class EdenModClient implements ClientModInitializer {
 		// entity rendering.
 		WorldRenderEvents.AFTER_ENTITIES.register(context -> {
 			if (onWynncraft) {
-				BeaconManager.render(config);
+				if (!isObserver()) {
+					BeaconManager.render(config);
+				}
 				tel.eden.mod.raid.LightTowerHelper.renderWorld(config);
 				TerritoryOutlineRenderer.render();
 			}
@@ -975,9 +988,13 @@ public final class EdenModClient implements ClientModInitializer {
 			TerritoryData.onTick();
 			TerritoryMenuKeybind.onTick(client);
 			TerritoryOutlineRenderer.onTick(client);
-			WarDPS.onTick(config);
+			if (!isObserver()) {
+				WarDPS.onTick(config);
+			}
 			WarTracker.onTick();
-			tel.eden.mod.war.radiance.RadianceTracker.onClientTick(config, client);
+			if (!isObserver()) {
+				tel.eden.mod.war.radiance.RadianceTracker.onClientTick(config, client);
+			}
 			RaidPartyTracker.onTick();
 			RaidReadyTracker.onClientTick();
 			tel.eden.mod.raid.tcc.TccLabyrinthTracker.tick(config, socket);
@@ -991,11 +1008,15 @@ public final class EdenModClient implements ClientModInitializer {
 			GuildMenuScraper.onTick(client);
 			tel.eden.mod.raid.PartyFinderGambitScraper.onTick(client);
 			tel.eden.mod.chat.CharacterInfoNickname.onTick(client);
-			AttackTimerMenu.onTick(socket);
+			if (!isObserver()) {
+				AttackTimerMenu.onTick(socket);
+			}
 			tel.eden.mod.emote.EmoteWheel.onTick(client);
 			tel.eden.mod.emote.UnlockedEmoteDetector.onTick(client);
 			tel.eden.mod.map.TerritoryMapService.tickBackground();
-			tel.eden.mod.map.TerritoryManageMapScreen.tickExternalManageFallback(client);
+			if (!isObserver()) {
+				tel.eden.mod.map.TerritoryManageMapScreen.tickExternalManageFallback(client);
+			}
 			BridgeWebSocketClient current = socket;
 			if (current != null) {
 				// Flush war reports that were detected while disconnected.
@@ -3630,11 +3651,13 @@ public final class EdenModClient implements ClientModInitializer {
 			String warLine = message.getString();
 			Minecraft.getInstance().execute(() -> {
 				WarTracker.onChat(warLine);
-				WarDPS.onChat(warLine);
-				tel.eden.mod.war.radiance.RadianceTracker.onChat(warLine);
-				tel.eden.mod.war.TerritoryLossTracker.onChat(warLine);
-				tel.eden.mod.war.WarStartPingTracker.onChat(warLine, config);
-				AttackTimerMenu.onChat(warLine);
+				if (!isObserver()) {
+					WarDPS.onChat(warLine);
+					tel.eden.mod.war.radiance.RadianceTracker.onChat(warLine);
+					tel.eden.mod.war.TerritoryLossTracker.onChat(warLine);
+					tel.eden.mod.war.WarStartPingTracker.onChat(warLine, config);
+					AttackTimerMenu.onChat(warLine);
+				}
 			});
 			// Auto /stream sits above the socket guard on purpose: it is a local
 			// convenience and has nothing to do with the bridge, so it keeps working
@@ -3797,7 +3820,7 @@ public final class EdenModClient implements ClientModInitializer {
 		// instead of normal guild-chat text; handle it before the text relay.
 		maybeRelayItemCard(current, message);
 		Optional<CapturedMessage> captured = GuildChatParser.parse(message);
-		if (captured.isPresent() && config.warAttackTimers) {
+		if (captured.isPresent() && config.warAttackTimers && !isObserver()) {
 			// Fold any "<territory> defense is <rating>" report (e.g. Wynntils') into the
 			// attack-timer HUD as fresher intel than the scraped advancement value. Marshal
 			// onto the client thread — the HUD reads chatDefenses on the render thread, and
