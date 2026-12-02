@@ -54,9 +54,8 @@ public final class BloodPoolTracker {
 	// Same gap RaidPartyTracker treats as a new raid: a shorter one is a room transition
 	// briefly clearing the sidebar, and the rows carry on through it.
 	static final long RAID_END_GRACE_MS = 10_000L;
-	// Below this the bar name's rounding can move the ratio to the wrong cap, so a cap
-	// already read is kept.
-	static final int MIN_PCT_FOR_CAP = 20;
+	// Float slack on the fill: a pool of 148 of 200 can arrive as 147.9999.
+	private static final float POOL_EPSILON = 0.01f;
 	private static final Pattern BAR_NAME = Pattern.compile("^Blood Pool \\[(\\d{1,3})%\\]$");
 	private static final int PANEL_BG = 0x80000000;
 	private static final int NAME_COLOR = 0xFFFFFFFF;
@@ -141,11 +140,33 @@ public final class BloodPoolTracker {
 		return m.matches() ? Integer.parseInt(m.group(1)) : -1;
 	}
 
-	/** The cap the bar's fill implies for {@code pct}, or {@code previous} when it can't tell. */
+	/**
+	 * The cap the bar's fill implies for {@code pct}, or {@code previous} when it can't tell.
+	 *
+	 * <p>The name shows the pool rounded down (20.8 of 200 reads "20%"), so the real cap is one
+	 * where fill times cap lands from {@code pct} up to {@code pct + 1}. A low pool fits several
+	 * caps; then the cap already read wins, else the smallest.
+	 */
 	static int capFor(int pct, float progress, int previous) {
-		if (pct <= 0 || progress <= 0f || (previous > 0 && pct < MIN_PCT_FOR_CAP)) {
+		if (pct <= 0 || progress <= 0f) {
 			return atLeast(previous, pct);
 		}
+		int fit = 0;
+		for (int cap = MIN_CAP; cap <= MAX_CAP; cap += CAP_STEP) {
+			float pool = progress * cap;
+			if (pool + POOL_EPSILON >= pct && pool < pct + 1 + POOL_EPSILON) {
+				if (cap == previous) {
+					return cap;
+				}
+				if (fit == 0) {
+					fit = cap;
+				}
+			}
+		}
+		if (fit > 0) {
+			return fit;
+		}
+		// No cap fits (a pool past the highest cap): fall back to the nearest one.
 		return atLeast(clampCap(Math.round(pct / progress / CAP_STEP) * CAP_STEP), pct);
 	}
 

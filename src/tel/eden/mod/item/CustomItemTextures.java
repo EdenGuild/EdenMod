@@ -171,17 +171,24 @@ public final class CustomItemTextures {
 
 	/** Full rule scan for an item (only on a cache miss). Returns the decision or null. */
 	private static Decision resolve(ItemStack stack, String name, List<String> lore) {
-		String type = itemType(stack, lore);
-		if (type == null) {
-			return null;
-		}
-		List<Rule> rules = RULES_BY_TYPE.get(type);
+		Rule rule = firstRule(itemType(stack, lore), name, lore);
+		return rule == null ? null : new Decision(rule.texture(), rule.label());
+	}
+
+	/** The slot label the rule table gives a consumable of this type, or null. For tests. */
+	static String labelFor(String type, String name, List<String> lore) {
+		Rule rule = firstRule(type, name, lore);
+		return rule == null ? null : rule.label();
+	}
+
+	private static Rule firstRule(String type, String name, List<String> lore) {
+		List<Rule> rules = type == null ? null : RULES_BY_TYPE.get(type);
 		if (rules == null) {
 			return null;
 		}
 		for (Rule rule : rules) {
 			if (nameMatches(rule.names(), name) && loreMatches(rule.lores(), lore)) {
-				return new Decision(rule.texture(), rule.label());
+				return rule;
 			}
 		}
 		return null;
