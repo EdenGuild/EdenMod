@@ -87,4 +87,12 @@ class BridgeConfigTest {
 		BridgeConfig.migrateLegacyFields(loadedTrue);
 		assertEquals(BridgeConfig.LoginLogoutMode.ALL, loadedTrue.loginLogoutMode);
 	}
+
+	@Test
+	void ignoresRemovedEventAnnouncementsFieldOnLoad() {
+		BridgeConfig loaded = new Gson().fromJson("{\"enabled\":true,\"eventAnnouncements\":false,\"partyAnnounce\":false}", BridgeConfig.class);
+		BridgeConfig.migrateLegacyFields(loaded);
+		assertTrue(loaded.enabled);
+		assertFalse(loaded.partyAnnounce);
+	}
 }
