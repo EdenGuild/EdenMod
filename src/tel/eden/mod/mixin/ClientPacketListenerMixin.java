@@ -111,8 +111,13 @@ public class ClientPacketListenerMixin {
 	@Inject(method = "handleContainerContent", at = @At("TAIL"))
 	private void edenmod$forwardManagementContainerContent(ClientboundContainerSetContentPacket packet, CallbackInfo ci) {
 		Minecraft minecraft = Minecraft.getInstance();
-		if (minecraft.isSameThread() && minecraft.screen instanceof tel.eden.mod.map.TerritoryManageMapScreen scr) {
+		if (!minecraft.isSameThread()) {
+			return;
+		}
+		if (minecraft.screen instanceof tel.eden.mod.map.TerritoryManageMapScreen scr) {
 			scr.onContainerContent(packet.containerId(), packet.items());
+		} else {
+			tel.eden.mod.map.TerritoryManageMapScreen.onBackRedirectContainerContent(minecraft, packet.containerId(), packet.items());
 		}
 	}
 

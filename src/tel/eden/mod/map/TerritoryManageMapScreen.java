@@ -25,6 +25,7 @@ import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.ClickType;
+import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import org.lwjgl.glfw.GLFW;
 import tel.eden.mod.EdenModClient;
@@ -40,6 +41,7 @@ import tel.eden.mod.map.TerritoryMapData.ResourceType;
 import tel.eden.mod.map.TerritoryMapData.TerritoryMapSnapshot;
 import tel.eden.mod.mixin.BossHealthOverlayAccessor;
 import tel.eden.mod.war.WarDPS;
+import tel.eden.mod.war.eco.TerritoryContainerScanner;
 import tel.eden.mod.war.eco.TerritoryGuideController;
 import tel.eden.mod.war.eco.TerritoryGuideController.ActionType;
 import tel.eden.mod.war.eco.TerritoryGuideController.GuideStep;
@@ -53,6 +55,7 @@ public final class TerritoryManageMapScreen extends Screen {
 	private static final String WYNNTILS_SCREEN_CLASS = "com.wynntils.screens.territorymanagement.TerritoryManagementScreen";
 	private static final long SHIFT_BYPASS_WINDOW_MS = 1_500L;
 	private static final long COMMAND_FALLBACK_DELAY_TICKS = 12L;
+	private static final long BACK_REDIRECT_TIMEOUT_MS = 4_000L;
 	private static final long EXT_MANAGE_DELAY_MS = 750L;
 	private static final long EXT_MANAGE_TIMEOUT_MS = 6_000L;
 	private static final int COMPASS_INVENTORY_SLOT = 43;
@@ -68,6 +71,7 @@ public final class TerritoryManageMapScreen extends Screen {
 	private static final float WYNNTILS_WORLD_CENTER_Z = -3000f;
 	private static final float WYNNTILS_DEFAULT_ZOOM_LEVEL = 60f;
 	private static final float WYNNTILS_WORLD_ZOOM_LEVEL = 20f;
+	private static final float START_ZOOM_DIVISOR = 3.0f;
 
 	@FunctionalInterface
 	private interface ClickHandler {
@@ -90,14 +94,13 @@ public final class TerritoryManageMapScreen extends Screen {
 	private record ManagedEdge(MapTerritory a, MapTerritory b) {
 	}
 
-	private static boolean hasSavedCamera = false;
-	private static float savedCenterX;
-	private static float savedCenterZ;
-	private static float savedScale;
-	private static java.util.UUID savedCameraAccount;
 	private static InfoMode infoMode = InfoMode.DEFENSE;
 	private static boolean showOutputPanel = true;
+	private static boolean outputCollapsed = false;
 	private static long lastShiftClickMs = 0L;
+	private static boolean customScreenSessionActive = false;
+	private static long backRedirectDeadlineMs = 0L;
+	private static int backRedirectLastContainerId = -1;
 
 	// Pending fallback when opening a territory's Manage menu from TerritoryMapScreen
 	private static String pendingExtTarget = null;
@@ -112,12 +115,64 @@ public final class TerritoryManageMapScreen extends Screen {
 	}
 
 	public static void resetSavedState() {
-		hasSavedCamera = false;
-		savedCameraAccount = null;
 		infoMode = InfoMode.DEFENSE;
 		showOutputPanel = true;
+		outputCollapsed = false;
 		lastShiftClickMs = 0L;
+		clearBackRedirectState();
 		clearExternalManageFallback();
+	}
+
+	private static void clearBackRedirectState() {
+		customScreenSessionActive = false;
+		backRedirectDeadlineMs = 0L;
+		backRedirectLastContainerId = -1;
+	}
+
+	/** Track Back button clicks inside submenus opened from the custom territory screen. */
+	public static void onContainerSlotClicked(AbstractContainerMenu menu, Slot slot) {
+		if (!customScreenSessionActive || menu == null || slot == null || !slot.hasItem() || !TerritoryContainerScanner.isContainerSlot(menu, slot)) {
+			return;
+		}
+		String clean = TerritoryManagementSession.cleanHoverName(slot.getItem().getHoverName().getString());
+		if ("Back".equalsIgnoreCase(clean)) {
+			backRedirectDeadlineMs = System.currentTimeMillis() + BACK_REDIRECT_TIMEOUT_MS;
+			backRedirectLastContainerId = -1;
+		}
+	}
+
+	/** Clear the custom-screen session when the user closes chest menus back to gameplay. */
+	public static void onScreenChanged(Screen incoming) {
+		if (incoming == null && System.currentTimeMillis() > backRedirectDeadlineMs) {
+			clearBackRedirectState();
+		}
+	}
+
+	/** Auto-click Territories (slot 14) on Guild Manage so Back returns to this screen like Wynntils. */
+	public static void onBackRedirectContainerContent(Minecraft mc, int containerId, List<ItemStack> items) {
+		if (backRedirectDeadlineMs == 0L || mc == null || mc.player == null || mc.gameMode == null) {
+			return;
+		}
+		if (System.currentTimeMillis() > backRedirectDeadlineMs) {
+			backRedirectDeadlineMs = 0L;
+			backRedirectLastContainerId = -1;
+			return;
+		}
+		if (containerId == backRedirectLastContainerId) {
+			return;
+		}
+		if (itemsContain(items, TERRITORY_MANAGEMENT_SLOT, "territories")) {
+			backRedirectLastContainerId = containerId;
+			backRedirectDeadlineMs = 0L;
+			mc.gameMode.handleInventoryMouseClick(containerId, TERRITORY_MANAGEMENT_SLOT, 0, ClickType.PICKUP, mc.player);
+		} else if (itemsContain(items, GUILD_MANAGEMENT_SLOT, "guild")) {
+			backRedirectLastContainerId = containerId;
+			mc.gameMode.handleInventoryMouseClick(containerId, GUILD_MANAGEMENT_SLOT, 0, ClickType.PICKUP, mc.player);
+		} else if (hasAnyContainerItem(items)) {
+			// Landed on an intermediate menu (e.g., Upgrades Back -> <Territory>: Manage); keep session active.
+			backRedirectDeadlineMs = 0L;
+			backRedirectLastContainerId = -1;
+		}
 	}
 
 	/** Check whether a guild war tower boss bar is active even if WarDPS HUD is disabled. */
@@ -217,15 +272,19 @@ public final class TerritoryManageMapScreen extends Screen {
 	}
 
 	private static boolean slotContains(AbstractContainerMenu menu, int slot, String needle) {
-		if (menu == null || slot < 0 || slot >= menu.getItems().size()) {
+		return menu != null && itemsContain(menu.getItems(), slot, needle);
+	}
+
+	private static boolean itemsContain(List<ItemStack> items, int slot, String needle) {
+		if (items == null || slot < 0 || slot >= items.size()) {
 			return false;
 		}
-		ItemStack st = menu.getItems().get(slot);
+		ItemStack st = items.get(slot);
 		if (st == null || st.isEmpty()) {
 			return false;
 		}
-		String clean = ChatFormatting.stripFormatting(st.getHoverName().getString());
-		return clean != null && clean.toLowerCase(Locale.ROOT).contains(needle);
+		String clean = TerritoryManagementSession.cleanHoverName(st.getHoverName().getString());
+		return !clean.isEmpty() && clean.toLowerCase(Locale.ROOT).contains(needle);
 	}
 
 	/** Block Wynntils from replacing this screen while EdenMod's toggle is enabled. */
@@ -257,6 +316,9 @@ public final class TerritoryManageMapScreen extends Screen {
 		if (consumeShiftBypass(mc)) {
 			return null;
 		}
+		customScreenSessionActive = true;
+		backRedirectDeadlineMs = 0L;
+		backRedirectLastContainerId = -1;
 		return new TerritoryManageMapScreen(cs.getMenu(), title, mod);
 	}
 
@@ -295,7 +357,6 @@ public final class TerritoryManageMapScreen extends Screen {
 	private boolean fitted = false;
 	private boolean centeredOnHq = false;
 	private boolean userMovedCamera = false;
-	private boolean keepSavedCameraOnClose = false;
 
 	private boolean flying = false;
 	private float flyFromCx;
@@ -384,8 +445,6 @@ public final class TerritoryManageMapScreen extends Screen {
 	private void tryConsumeExternalManageTarget(String target) {
 		if (session.byKey(target) != null) {
 			clearExternalManageFallback();
-			keepSavedCameraOnClose = true;
-			saveCameraNow();
 			session.requestTerritoryClick(target, this::clickSlot);
 		} else if (session.isInitialLoadFinished()) {
 			clearExternalManageFallback();
@@ -528,29 +587,18 @@ public final class TerritoryManageMapScreen extends Screen {
 		}
 	}
 
-	/** Center fresh opens on Guild HQ (matching Wynntils), restoring submenu camera when returning. */
+	private static float defaultHqScale(Minecraft mc) {
+		double guiScale = (mc != null && mc.getWindow() != null) ? mc.getWindow().getGuiScale() : 2.0;
+		return TerritoryMapScreen.clamp(TerritoryManagementSession.wynntilsZoomScale(WYNNTILS_DEFAULT_ZOOM_LEVEL, guiScale) / START_ZOOM_DIVISOR, TerritoryMapScreen.MIN_SCALE, TerritoryMapScreen.MAX_SCALE);
+	}
+
+	/** Center fresh opens on Guild HQ (3x zoomed out from Wynntils default) without remembering prior cameras. */
 	private void tryInitialCamera() {
-		if (this.width <= 0 || this.height <= 0 || polyByKey.isEmpty()) {
-			return;
-		}
-		if (!fitted) {
-			Minecraft mc = Minecraft.getInstance();
-			java.util.UUID account = (mc != null && mc.player != null) ? mc.player.getUUID() : null;
-			if (hasSavedCamera && account != null && account.equals(savedCameraAccount)) {
-				setCenter(savedCenterX, savedCenterZ, TerritoryMapScreen.clamp(savedScale, TerritoryMapScreen.MIN_SCALE, TerritoryMapScreen.MAX_SCALE));
-				hasSavedCamera = false;
-				fitted = true;
-				centeredOnHq = true;
-				userMovedCamera = true;
-				return;
-			}
-		}
-		if (userMovedCamera || centeredOnHq) {
+		if (this.width <= 0 || this.height <= 0 || polyByKey.isEmpty() || userMovedCamera || centeredOnHq) {
 			return;
 		}
 		Minecraft mc = Minecraft.getInstance();
-		double guiScale = (mc != null && mc.getWindow() != null) ? mc.getWindow().getGuiScale() : 2.0;
-		float hqScale = TerritoryMapScreen.clamp(TerritoryManagementSession.wynntilsZoomScale(WYNNTILS_DEFAULT_ZOOM_LEVEL, guiScale), TerritoryMapScreen.MIN_SCALE, TerritoryMapScreen.MAX_SCALE);
+		float hqScale = defaultHqScale(mc);
 		MapTerritory hqPoly = findPoly(session.hqTerritory());
 		if (hqPoly != null) {
 			setCenter(hqPoly.centerX(), hqPoly.centerZ(), hqScale);
@@ -560,25 +608,25 @@ public final class TerritoryManageMapScreen extends Screen {
 		}
 		if (session.isInitialLoadFinished()) {
 			if (!fitted) {
-				setFallbackStartCamera(mc, guiScale);
+				setFallbackStartCamera(mc);
 			}
 			centeredOnHq = true;
 			fitted = true;
 			return;
 		}
 		if (!fitted) {
-			setFallbackStartCamera(mc, guiScale);
+			setFallbackStartCamera(mc);
 			fitted = true;
 		}
 	}
 
-	private void setFallbackStartCamera(Minecraft mc, double guiScale) {
+	private void setFallbackStartCamera(Minecraft mc) {
+		double guiScale = (mc != null && mc.getWindow() != null) ? mc.getWindow().getGuiScale() : 2.0;
 		if (mc != null && mc.player != null) {
 			int px = (int) Math.floor(mc.player.getX());
 			int pz = (int) Math.floor(mc.player.getZ());
 			if (px >= WYNNTILS_MIN_X && px <= WYNNTILS_MAX_X && pz >= WYNNTILS_MIN_Z && pz <= WYNNTILS_MAX_Z) {
-				float scale = TerritoryMapScreen.clamp(TerritoryManagementSession.wynntilsZoomScale(WYNNTILS_DEFAULT_ZOOM_LEVEL, guiScale), TerritoryMapScreen.MIN_SCALE, TerritoryMapScreen.MAX_SCALE);
-				setCenter((float) mc.player.getX(), (float) mc.player.getZ(), scale);
+				setCenter((float) mc.player.getX(), (float) mc.player.getZ(), defaultHqScale(mc));
 				return;
 			}
 		}
@@ -589,10 +637,7 @@ public final class TerritoryManageMapScreen extends Screen {
 	private void centerOnHq(boolean animate) {
 		MapTerritory hqPoly = findPoly(session.hqTerritory());
 		if (hqPoly != null) {
-			Minecraft mc = Minecraft.getInstance();
-			double guiScale = (mc != null && mc.getWindow() != null) ? mc.getWindow().getGuiScale() : 2.0;
-			float targetScale = Math.max(camScale, TerritoryManagementSession.wynntilsZoomScale(WYNNTILS_DEFAULT_ZOOM_LEVEL, guiScale));
-			flyTo(hqPoly.centerX(), hqPoly.centerZ(), TerritoryMapScreen.clamp(targetScale, TerritoryMapScreen.MIN_SCALE, TerritoryMapScreen.MAX_SCALE), animate, 320L);
+			flyTo(hqPoly.centerX(), hqPoly.centerZ(), defaultHqScale(Minecraft.getInstance()), animate, 320L);
 			centeredOnHq = true;
 			fitted = true;
 		} else {
@@ -809,7 +854,7 @@ public final class TerritoryManageMapScreen extends Screen {
 		hoveredKey = hoveredPair != null && !isMouseOverChrome(mouseX, mouseY, presetsOn) ? hoveredPair.managed().canonicalKey() : null;
 
 		if (showOutputPanel) {
-			renderGuildOutputPanel(g);
+			renderGuildOutputPanel(g, mouseX, mouseY);
 		}
 		if (hoveredKey != null) {
 			renderRightTerritoryInfoPanel(g, hoveredPair.managed(), hoveredPair.poly(), now);
@@ -1088,15 +1133,17 @@ public final class TerritoryManageMapScreen extends Screen {
 	}
 
 	/** Left fixed "Guild Output" panel matching Wynntils' GuildOverallProductionWidget with Eden's resource icons. */
-	private void renderGuildOutputPanel(GuiGraphics g) {
+	private void renderGuildOutputPanel(GuiGraphics g, int mouseX, int mouseY) {
 		int x = mapLeft() + 6;
 		int y = toolbarBottomY + 6;
 		int w = Math.min(232, Math.max(180, mapWidth() / 3));
 		int lineH = 10;
-		int h = 16 + 12 + 5 * 21 + 6 + 12 + 5 * 11 + 6;
-		if (y + h > mapBottom() - 6) {
-			h = Math.max(40, mapBottom() - 6 - y);
+		int headerH = 18;
+		int expandedH = 20 + 12 + 5 * 21 + 4 + 12 + 5 * 11 + 8;
+		if (y + expandedH > mapBottom() - 6) {
+			expandedH = Math.max(40, mapBottom() - 6 - y);
 		}
+		int h = outputCollapsed ? headerH : expandedH;
 		outLeft = x;
 		outTop = y;
 		outRight = x + w;
@@ -1104,12 +1151,24 @@ public final class TerritoryManageMapScreen extends Screen {
 
 		g.fill(x, y, x + w, y + h, 0xE80B100D);
 		TerritoryMapScreen.drawRectOutline(g, x, y, x + w, y + h, 1, TerritoryMapScreen.PANEL_BORDER);
+		boolean headerHover = mouseX >= x && mouseX <= x + w && mouseY >= y && mouseY <= y + headerH;
+		if (headerHover) {
+			g.fill(x + 1, y + 1, x + w - 1, y + headerH, 0x18FFFFFF);
+		}
 
-		int ry = y + 6;
-		g.drawString(this.font, "\u00A7lGuild Output", x + 7, ry, 0xFFFFFFFF, false);
+		g.drawString(this.font, "\u00A7lGuild Output", x + 7, y + 5, 0xFFFFFFFF, false);
+		String toggleStr = outputCollapsed ? "[+]" : "[-]";
+		int toggleW = this.font.width(toggleStr);
+		g.drawString(this.font, toggleStr, x + w - 7 - toggleW, y + 5, headerHover ? 0xFFFFFFFF : 0xFF8C948E, false);
 		String countStr = session.territories().size() + " terrs";
-		g.drawString(this.font, countStr, x + w - 7 - this.font.width(countStr), ry, 0xFF8C948E, false);
-		ry += 13;
+		g.drawString(this.font, countStr, x + w - 12 - toggleW - this.font.width(countStr), y + 5, 0xFF8C948E, false);
+		uiClickTargets.add(new ClickRect(x, y, x + w, y + headerH, () -> outputCollapsed = !outputCollapsed));
+		if (outputCollapsed) {
+			return;
+		}
+		g.fill(x + 1, y + headerH - 1, x + w - 1, y + headerH, 0x22FFFFFF);
+
+		int ry = y + 20;
 		g.drawString(this.font, "Total resource output", x + 7, ry, TerritoryManagementSession.COLOR_GRAY, false);
 		ry += 12;
 
@@ -1308,9 +1367,8 @@ public final class TerritoryManageMapScreen extends Screen {
 		if (session.isSelectionMode()) {
 			TerritoryGuideController.clearPendingBatch();
 		}
+		clearBackRedirectState();
 		clearExternalManageFallback();
-		hasSavedCamera = false;
-		keepSavedCameraOnClose = false;
 		clickSlot(TerritoryManagementSession.SLOT_BACK);
 	}
 
@@ -1320,13 +1378,9 @@ public final class TerritoryManageMapScreen extends Screen {
 				appliedConfirmed = true;
 				TerritoryGuideController.commitPendingBatch();
 			}
-			keepSavedCameraOnClose = true;
-			saveCameraNow();
 			clickSlot(TerritoryManagementSession.SLOT_APPLY);
 			return;
 		}
-		keepSavedCameraOnClose = true;
-		saveCameraNow();
 		clickSlot(TerritoryManagementSession.SLOT_LOADOUTS);
 	}
 
@@ -1389,8 +1443,6 @@ public final class TerritoryManageMapScreen extends Screen {
 		TerritoryMapScreen.playClickSound();
 		String name = hit.managed().name();
 		if (!session.isSelectionMode()) {
-			keepSavedCameraOnClose = true;
-			saveCameraNow();
 			TerritoryGuideController.setLastSelectedTerritory(name);
 			Minecraft mc = this.minecraft != null ? this.minecraft : Minecraft.getInstance();
 			var conn = mc != null ? mc.getConnection() : null;
@@ -1667,25 +1719,10 @@ public final class TerritoryManageMapScreen extends Screen {
 		setCenter(flyFromCx + (flyToCx - flyFromCx) * eased, flyFromCz + (flyToCz - flyFromCz) * eased, flyFromScale + (flyToScale - flyFromScale) * eased);
 	}
 
-	private void saveCameraNow() {
-		if (this.width <= 0 || this.height <= 0 || camScale <= 0f) {
-			return;
-		}
-		savedCenterX = TerritoryMapScreen.clamp(flying ? flyToCx : (camX + viewCenterX() / camScale), TerritoryMapData.MAP_X, TerritoryMapData.MAP_X + TerritoryMapData.MAP_W);
-		savedCenterZ = TerritoryMapScreen.clamp(flying ? flyToCz : (camZ + viewCenterY() / camScale), TerritoryMapData.MAP_Z, TerritoryMapData.MAP_Z + TerritoryMapData.MAP_H);
-		savedScale = TerritoryMapScreen.clamp(flying ? flyToScale : camScale, TerritoryMapScreen.MIN_SCALE, TerritoryMapScreen.MAX_SCALE);
-		Minecraft mc = Minecraft.getInstance();
-		if (mc != null && mc.player != null) {
-			savedCameraAccount = mc.player.getUUID();
-		}
-		hasSavedCamera = true;
-	}
-
 	@Override
 	public void onClose() {
+		clearBackRedirectState();
 		clearExternalManageFallback();
-		hasSavedCamera = false;
-		keepSavedCameraOnClose = false;
 		Minecraft mc = this.minecraft != null ? this.minecraft : Minecraft.getInstance();
 		if (mc.player != null && menu != null && mc.player.containerMenu == menu) {
 			mc.player.closeContainer();
@@ -1699,9 +1736,6 @@ public final class TerritoryManageMapScreen extends Screen {
 		super.removed();
 		TerritoryMapScreen.syncMovementKeyHolds();
 		TerritoryMenuPanel.closeDropdown();
-		if (keepSavedCameraOnClose) {
-			saveCameraNow();
-		}
 		if (session.isSelectionMode() && !appliedConfirmed) {
 			TerritoryGuideController.clearPendingBatch();
 		}

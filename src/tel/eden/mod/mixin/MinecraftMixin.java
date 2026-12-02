@@ -33,6 +33,7 @@ public abstract class MinecraftMixin {
 			ci.cancel();
 			return;
 		}
+		TerritoryManageMapScreen.onScreenChanged(screen);
 		Screen replacement = TerritoryManageMapScreen.interceptScreen(mc, screen);
 		if (replacement != null) {
 			ci.cancel();

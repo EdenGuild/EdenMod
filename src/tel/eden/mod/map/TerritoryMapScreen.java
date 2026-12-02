@@ -764,6 +764,10 @@ public final class TerritoryMapScreen extends Screen {
 		drawPlayerCursor(g, camX, camZ, camScale, mapLeft(), mapTop(), mapRight(), mapBottom());
 	}
 
+	static float playerFacingAngleRad(float yawDeg) {
+		return (float) Math.toRadians(yawDeg + 90.0);
+	}
+
 	static void drawPlayerCursor(GuiGraphics g, float camX, float camZ, float camScale, int ml, int mt, int mr, int mb) {
 		Minecraft mc = Minecraft.getInstance();
 		if (mc.player == null) {
@@ -788,6 +792,21 @@ public final class TerritoryMapScreen extends Screen {
 		g.fill(hx - 2, hy - 2, hx + headSize + 2, hy + headSize + 2, 0xE60B100D);
 		PlayerFaceRenderer.draw(g, skin, hx, hy, headSize);
 		drawRectOutline(g, hx - 1, hy - 1, hx + headSize + 1, hy + headSize + 1, 1, 0xFFFFFFFF);
+
+		// Directional facing arrowhead ahead of the skin icon
+		float angle = playerFacingAngleRad(mc.player.getYRot());
+		g.pose().pushMatrix();
+		g.pose().translate(Math.round(sx), Math.round(sz));
+		g.pose().rotate(angle);
+		for (int dx = 0; dx <= 8; dx++) {
+			int arrowHalf = Math.max(1, 6 - (dx * 6) / 8);
+			g.fill(12 + dx, -arrowHalf, 13 + dx, arrowHalf, 0xFF000000);
+		}
+		for (int dx = 0; dx <= 6; dx++) {
+			int arrowHalf = Math.max(1, 4 - (dx * 4) / 6);
+			g.fill(13 + dx, -arrowHalf, 14 + dx, arrowHalf, 0xFFFFFFFF);
+		}
+		g.pose().popMatrix();
 	}
 
 	private boolean matchesTierFilters(MapTerritory t) {

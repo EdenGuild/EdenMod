@@ -267,6 +267,7 @@ public abstract class AbstractContainerScreenMixin {
 		if (clickType == ClickType.QUICK_MOVE && slot != null && TerritoryContainerScanner.isContainerSlot(getMenu(), slot)) {
 			tel.eden.mod.map.TerritoryManageMapScreen.noteShiftClick();
 		}
+		tel.eden.mod.map.TerritoryManageMapScreen.onContainerSlotClicked(getMenu(), slot);
 		edenmod$lastSlotClickTime = System.currentTimeMillis();
 		edenmod$upgradesDirty = true;
 		try {

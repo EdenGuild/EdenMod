@@ -416,4 +416,22 @@ class TerritoryManagementSessionTest {
 		assertTrue(s.isInitialLoadFinished());
 		assertNotNull(s.byKey("Ragni"));
 	}
+
+	@Test
+	void testFacingArrowAnglesAndThreeTimesZoomOutScale() {
+		// Minecraft yaw: 0=South (+Z / down), 90=West (-X / left), 180=North (-Z / up), -90=East (+X / right)
+		assertEquals(0.0, Math.cos(TerritoryMapScreen.playerFacingAngleRad(0f)), 1e-5);
+		assertEquals(1.0, Math.sin(TerritoryMapScreen.playerFacingAngleRad(0f)), 1e-5);
+		assertEquals(-1.0, Math.cos(TerritoryMapScreen.playerFacingAngleRad(90f)), 1e-5);
+		assertEquals(0.0, Math.sin(TerritoryMapScreen.playerFacingAngleRad(90f)), 1e-5);
+		assertEquals(0.0, Math.cos(TerritoryMapScreen.playerFacingAngleRad(180f)), 1e-5);
+		assertEquals(-1.0, Math.sin(TerritoryMapScreen.playerFacingAngleRad(180f)), 1e-5);
+		assertEquals(1.0, Math.cos(TerritoryMapScreen.playerFacingAngleRad(-90f)), 1e-5);
+		assertEquals(0.0, Math.sin(TerritoryMapScreen.playerFacingAngleRad(-90f)), 1e-5);
+
+		float defaultWynntilsScale = TerritoryManagementSession.wynntilsZoomScale(60f, 2.0);
+		float zoomedOut3x = TerritoryMapScreen.clamp(defaultWynntilsScale / 3.0f, TerritoryMapScreen.MIN_SCALE, TerritoryMapScreen.MAX_SCALE);
+		assertTrue(zoomedOut3x >= TerritoryMapScreen.MIN_SCALE && zoomedOut3x <= TerritoryMapScreen.MAX_SCALE);
+		assertEquals(defaultWynntilsScale / 3.0f, zoomedOut3x, 1e-5f);
+	}
 }
