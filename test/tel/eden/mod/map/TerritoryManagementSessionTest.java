@@ -506,5 +506,14 @@ class TerritoryManagementSessionTest {
 		assertTrue(cfg.presetsEnabled());
 		cfg.wasMember = Boolean.FALSE;
 		assertFalse(cfg.presetsEnabled());
+
+		// Alerts filter and search combination
+		ManagedTerritory noAlert = TerritoryManagementSession.parseTerritoryItem(0, "Ragni", VIEW_LORE, false, null);
+		ManagedTerritory withAlert = TerritoryManagementSession.parseTerritoryItem(1, "Detlas", List.of("- No route to HQ", "Left-Click to view territory"), false, null);
+		assertTrue(TerritoryManageMapScreen.matchesTerritoryFilter(noAlert, "", false));
+		assertFalse(TerritoryManageMapScreen.matchesTerritoryFilter(noAlert, "", true));
+		assertTrue(TerritoryManageMapScreen.matchesTerritoryFilter(withAlert, "", true));
+		assertTrue(TerritoryManageMapScreen.matchesTerritoryFilter(withAlert, "det", true));
+		assertFalse(TerritoryManageMapScreen.matchesTerritoryFilter(withAlert, "rag", true));
 	}
 }

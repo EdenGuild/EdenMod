@@ -100,6 +100,7 @@ public final class TerritoryManageMapScreen extends Screen {
 	private static InfoMode infoMode = InfoMode.DEFENSE;
 	private static boolean showOutputPanel = true;
 	private static boolean outputCollapsed = false;
+	private static boolean presetBarCollapsed = false;
 	private static long lastShiftClickMs = 0L;
 	private static boolean customScreenSessionActive = false;
 	private static long backRedirectDeadlineMs = 0L;
@@ -372,6 +373,7 @@ public final class TerritoryManageMapScreen extends Screen {
 	private long flyDurationNs;
 
 	private boolean showRoutes = true;
+	private boolean filterAlertsOnly = false;
 	private boolean appliedConfirmed = false;
 	private long tickCounter = 0L;
 	private String hoveredKey = null;
@@ -739,6 +741,7 @@ public final class TerritoryManageMapScreen extends Screen {
 
 		BridgeConfig cfg = mod != null ? mod.config() : null;
 		boolean presetsOn = cfg != null && cfg.presetsEnabled();
+		boolean showPresetBar = presetsOn && !presetBarCollapsed;
 		if (presetsOn) {
 			if (session.dataVersion() != cachedGuideVersion || TerritoryGuideController.activePreset() != cachedGuidePreset) {
 				refreshGuideStep();
@@ -780,7 +783,7 @@ public final class TerritoryManageMapScreen extends Screen {
 		}
 
 		long now = System.currentTimeMillis();
-		String searchFilter = searchBox != null ? searchBox.getValue().trim().toLowerCase(Locale.ROOT) : "";
+		String searchFilter = currentSearchFilter();
 		boolean showResIcons = camScale >= 0.14f;
 		RenderPair hoveredDrawPair = null;
 
@@ -800,7 +803,7 @@ public final class TerritoryManageMapScreen extends Screen {
 			int x2 = Math.round(sx + sw);
 			int y2 = Math.round(sy + sh);
 
-			if (!searchFilter.isEmpty() && !matchesSearch(terr, searchFilter)) {
+			if (!matchesTerritoryFilter(terr, searchFilter, filterAlertsOnly)) {
 				TerritoryMapScreen.drawRectOutline(g, x1, y1, x2, y2, 1, 0x24FFFFFF);
 				continue;
 			}
@@ -835,7 +838,7 @@ public final class TerritoryManageMapScreen extends Screen {
 				if (poly.minX() > viewRight || poly.maxX() < viewLeft || poly.minZ() > viewBottom || poly.maxZ() < viewTop) {
 					continue;
 				}
-				if (!searchFilter.isEmpty() && !matchesSearch(terr, searchFilter)) {
+				if (!matchesTerritoryFilter(terr, searchFilter, filterAlertsOnly)) {
 					continue;
 				}
 				int x1 = Math.round((poly.minX() - camX) * camScale);
@@ -853,7 +856,7 @@ public final class TerritoryManageMapScreen extends Screen {
 			if (poly.minX() > viewRight || poly.maxX() < viewLeft || poly.minZ() > viewBottom || poly.maxZ() < viewTop) {
 				continue;
 			}
-			if (!searchFilter.isEmpty() && !matchesSearch(terr, searchFilter)) {
+			if (!matchesTerritoryFilter(terr, searchFilter, filterAlertsOnly)) {
 				continue;
 			}
 			float sx = (poly.minX() - camX) * camScale;
@@ -883,7 +886,7 @@ public final class TerritoryManageMapScreen extends Screen {
 		renderToolbar(g, mouseX, mouseY, presetsOn, cachedGuideStep);
 		renderZoomButtons(g, mouseX, mouseY);
 		RenderPair hoveredPair = findPairAtScreen(mouseX, mouseY);
-		hoveredKey = hoveredPair != null && !isMouseOverChrome(mouseX, mouseY, presetsOn) ? hoveredPair.managed().canonicalKey() : null;
+		hoveredKey = hoveredPair != null && !isMouseOverChrome(mouseX, mouseY, showPresetBar) ? hoveredPair.managed().canonicalKey() : null;
 
 		if (showOutputPanel) {
 			renderGuildOutputPanel(g, mouseX, mouseY);
@@ -905,12 +908,26 @@ public final class TerritoryManageMapScreen extends Screen {
 		g.disableScissor();
 		TerritoryMapScreen.drawFramedBorder(g, frameLeft(), frameTop(), frameRight(), frameBottom());
 
-		if (presetsOn) {
+		if (showPresetBar) {
 			TerritoryMenuPanel.renderDockedBar(this, g, presetBarX, presetBarY, presetBarW, mouseX, mouseY, cachedGuideStep, !cachedGuideTargetKeys.isEmpty());
 		}
 		if (hoveredToolbarTip != null) {
 			renderToolbarTooltip(g, hoveredToolbarTip, ml, mt, mr, mb);
 		}
+	}
+
+	private String currentSearchFilter() {
+		return searchBox != null ? searchBox.getValue().trim().toLowerCase(Locale.ROOT) : "";
+	}
+
+	static boolean matchesTerritoryFilter(ManagedTerritory terr, String searchFilter, boolean alertsOnly) {
+		if (terr == null) {
+			return false;
+		}
+		if (alertsOnly && terr.alerts().isEmpty()) {
+			return false;
+		}
+		return searchFilter == null || searchFilter.isEmpty() || matchesSearch(terr, searchFilter);
 	}
 
 	private static boolean matchesSearch(ManagedTerritory terr, String searchFilter) {
@@ -968,11 +985,7 @@ public final class TerritoryManageMapScreen extends Screen {
 		boolean sel = terr.selected();
 
 		// Center icon / checkmark / short initials (exact ManageTerritoryPoi priority)
-		if (pending && !sel) {
-			if (sw >= 8f && sh >= 8f) {
-				TerritoryUpgradeGuideOverlay.renderPixelCheckmark(g, Math.round(cx), Math.round(cy), 0xFFD0D0D0, 0xFF9E9E9E, 0xFF707070);
-			}
-		} else if (!pending && sel) {
+		if ((pending && !sel) || (!pending && sel)) {
 			if (sw >= 8f && sh >= 8f) {
 				TerritoryUpgradeGuideOverlay.renderGreenCheckmark(g, Math.round(cx), Math.round(cy));
 			}
@@ -1080,6 +1093,7 @@ public final class TerritoryManageMapScreen extends Screen {
 		String actionLabel = session.isSelectionMode() ? applyButtonLabel() : "Loadouts";
 
 		int backW = this.font.width("Back") + 12;
+		int alertsW = this.font.width("Alerts") + 12;
 		int modeDefW = this.font.width("Def") + 10;
 		int modeProdW = this.font.width("Prod") + 10;
 		int modeTresW = this.font.width("Tres") + 10;
@@ -1091,9 +1105,10 @@ public final class TerritoryManageMapScreen extends Screen {
 		int fitW = this.font.width("Fit") + 12;
 		int refreshW = this.font.width("Refresh") + 12;
 		int presetsW = showPresetsToggle ? (this.font.width("Presets") + 12) : 0;
+		int presetCollapseW = (showPresetsToggle && presetsOn) ? 14 : 0;
 		int actionW = this.font.width(actionLabel) + 12;
 
-		int fixedW = 4 + backW + 4 + 5 + modesW + 5 + outW + 4 + routesW + 4 + hqW + 4 + fitW + 4 + refreshW + 4 + (showPresetsToggle ? presetsW + 4 : 0) + actionW + 4;
+		int fixedW = 4 + backW + 4 + 5 + alertsW + 4 + modesW + 5 + outW + 4 + routesW + 4 + hqW + 4 + fitW + 4 + refreshW + 4 + (showPresetsToggle ? presetsW + 4 : 0) + (presetCollapseW > 0 ? presetCollapseW + 2 : 0) + actionW + 4;
 		int maxToolbarW = Math.max(260, mapWidth() - TerritoryMapScreen.TOOLBAR_PAD * 2);
 		int searchW = Math.max(54, Math.min(130, maxToolbarW - fixedW));
 		int totalW = Math.min(maxToolbarW, fixedW + searchW);
@@ -1101,7 +1116,7 @@ public final class TerritoryManageMapScreen extends Screen {
 		presetBarX = x;
 		presetBarY = toolbarBottomY + 4;
 		presetBarW = Math.min(maxToolbarW, Math.max(totalW, Math.min(maxToolbarW, 560)));
-		panelsTopY = presetsOn ? (presetBarY + TerritoryMenuPanel.BAR_HEIGHT + 6) : (toolbarBottomY + 6);
+		panelsTopY = (presetsOn && !presetBarCollapsed) ? (presetBarY + TerritoryMenuPanel.BAR_HEIGHT + 6) : (toolbarBottomY + 6);
 
 		g.fill(x, y, x + totalW, y + TerritoryMapScreen.TOOLBAR_H, TerritoryMapScreen.PANEL_BG);
 		TerritoryMapScreen.drawRectOutline(g, x, y, x + totalW, y + TerritoryMapScreen.TOOLBAR_H, 1, TerritoryMapScreen.PANEL_BORDER);
@@ -1127,7 +1142,8 @@ public final class TerritoryManageMapScreen extends Screen {
 				searchBox.setFocused(false);
 			}));
 		}
-		bx += searchW + 5;
+		bx += searchW + 4;
+		bx = addButton(g, bx, by, alertsW, 18, "Alerts", filterAlertsOnly, TerritoryMapScreen.ATTACK_RED, mouseX, mouseY, "Filter Alert Territories", null, (btn, s, c) -> filterAlertsOnly = !filterAlertsOnly);
 
 		bx = addModePill(g, bx, by, modeDefW, "Def", InfoMode.DEFENSE, mouseX, mouseY, "Defense Level", "1");
 		bx = addModePill(g, bx, by, modeProdW, "Prod", InfoMode.PRODUCTION, mouseX, mouseY, "Production Upgrades", "2");
@@ -1146,7 +1162,17 @@ public final class TerritoryManageMapScreen extends Screen {
 		}) - 1;
 		bx = addButton(g, bx, by, refreshW, 18, "Refresh", false, 0xFF60AAD6, mouseX, mouseY, "Force Refresh", "R", (btn, s, c) -> forceRefresh()) - 1;
 		if (showPresetsToggle) {
-			bx = addButton(g, bx, by, presetsW, 18, "Presets", presetsOn, TerritoryMapScreen.BRAND_GREEN, mouseX, mouseY, "Toggle Territory Presets", "P", (btn, s, c) -> togglePresets()) - 1;
+			bx = addButton(g, bx, by, presetsW, 18, "Presets", presetsOn, TerritoryMapScreen.BRAND_GREEN, mouseX, mouseY, "Toggle Territory Presets", "P", (btn, s, c) -> togglePresets());
+			if (presetsOn) {
+				bx = addButton(g, bx - 3, by, presetCollapseW, 18, presetBarCollapsed ? "\u25BC" : "\u25B2", !presetBarCollapsed, TerritoryMapScreen.BRAND_GREEN, mouseX, mouseY, presetBarCollapsed ? "Expand Preset Bar" : "Collapse Preset Bar", null, (btn, s, c) -> {
+					presetBarCollapsed = !presetBarCollapsed;
+					if (presetBarCollapsed) {
+						TerritoryMenuPanel.closeDropdown();
+					}
+				}) - 1;
+			} else {
+				bx -= 1;
+			}
 		}
 
 		actionBtnX = bx;
@@ -1525,7 +1551,11 @@ public final class TerritoryManageMapScreen extends Screen {
 		}
 		double wx = camX + screenX / camScale;
 		double wz = camZ + screenY / camScale;
+		String searchFilter = currentSearchFilter();
 		for (RenderPair pair : cachedPairs) {
+			if (!matchesTerritoryFilter(pair.managed(), searchFilter, filterAlertsOnly)) {
+				continue;
+			}
 			MapTerritory p = pair.poly();
 			if (wx >= p.minX() && wx <= p.maxX() && wz >= p.minZ() && wz <= p.maxZ()) {
 				return pair;
@@ -1572,7 +1602,7 @@ public final class TerritoryManageMapScreen extends Screen {
 		double my = event.y();
 
 		BridgeConfig cfg = mod != null ? mod.config() : null;
-		if (cfg != null && cfg.presetsEnabled()) {
+		if (cfg != null && cfg.presetsEnabled() && !presetBarCollapsed) {
 			if (!TerritoryMenuPanel.handleDockedMouseClick(this, presetBarX, presetBarY, presetBarW, mx, my, event.button(), session.currentLoadouts(), this::focusGuideTargets)) {
 				cachedGuideVersion = -1;
 				return true;
@@ -1779,13 +1809,13 @@ public final class TerritoryManageMapScreen extends Screen {
 	}
 
 	private void flyToFirstSearchMatch() {
-		String q = searchBox != null ? searchBox.getValue().trim().toLowerCase(Locale.ROOT) : "";
+		String q = currentSearchFilter();
 		if (q.isEmpty()) {
 			return;
 		}
 		List<RenderPair> matches = new ArrayList<>();
 		for (RenderPair p : cachedPairs) {
-			if (matchesSearch(p.managed(), q)) {
+			if (matchesTerritoryFilter(p.managed(), q, filterAlertsOnly)) {
 				matches.add(p);
 			}
 		}

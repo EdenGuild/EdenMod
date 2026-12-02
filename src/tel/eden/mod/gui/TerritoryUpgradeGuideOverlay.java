@@ -11,10 +11,15 @@ import net.minecraft.client.gui.GuiGraphics;
 public final class TerritoryUpgradeGuideOverlay {
 	public static final int CHECKMARK_W = 11;
 	public static final int CHECKMARK_H = 9;
+	public static final int MINI_CHECKMARK_W = 7;
+	public static final int MINI_CHECKMARK_H = 6;
 	private static final int PIXEL_OUTLINE = 0xFF0A0A0A;
 
 	// 11x9 crisp pixel-art checkmark with watertight 1px black outline and 3-tone shading
 	static final String[] CHECKMARK_ROWS = {"........##.", ".......#HH#", "......#HM##", ".##..#HM#..", "#HH##HM#...", "#MHHML#....", ".#MML#.....", "..#LL#.....", "...##......"};
+
+	// Compact 7x6 softer checkmark for chest slots so underlying item models stay clear
+	static final String[] MINI_CHECKMARK_ROWS = {".....#.", "....#H#", ".#.#HM#", "#H#HM#.", "#MMM#..", ".###..."};
 
 	private TerritoryUpgradeGuideOverlay() {
 	}
@@ -30,17 +35,23 @@ public final class TerritoryUpgradeGuideOverlay {
 		renderPixelCheckmark(graphics, centerX, centerY, 0xFF5CFF5C, 0xFF32D632, 0xFF1EA31E);
 	}
 
+	public static void renderSoftSlotCheckmark(GuiGraphics graphics, int x, int y) {
+		renderMask(graphics, MINI_CHECKMARK_ROWS, MINI_CHECKMARK_W, MINI_CHECKMARK_H, x, y, 0x880C180C, 0xD866F266, 0xD834C834, 0xD8249E24);
+	}
+
 	public static void renderPixelCheckmark(GuiGraphics graphics, int centerX, int centerY, int hiColor, int midColor, int loColor) {
-		int x0 = centerX - CHECKMARK_W / 2;
-		int y0 = centerY - CHECKMARK_H / 2;
-		for (int py = 0; py < CHECKMARK_H; py++) {
-			String row = CHECKMARK_ROWS[py];
+		renderMask(graphics, CHECKMARK_ROWS, CHECKMARK_W, CHECKMARK_H, centerX - CHECKMARK_W / 2, centerY - CHECKMARK_H / 2, PIXEL_OUTLINE, hiColor, midColor, loColor);
+	}
+
+	private static void renderMask(GuiGraphics graphics, String[] rows, int w, int h, int x0, int y0, int outlineColor, int hiColor, int midColor, int loColor) {
+		for (int py = 0; py < h; py++) {
+			String row = rows[py];
 			int runStart = -1;
 			int runColor = 0;
-			for (int px = 0; px <= CHECKMARK_W; px++) {
-				char ch = px < CHECKMARK_W ? row.charAt(px) : '.';
+			for (int px = 0; px <= w; px++) {
+				char ch = px < w ? row.charAt(px) : '.';
 				int color = switch (ch) {
-					case '#' -> PIXEL_OUTLINE;
+					case '#' -> outlineColor;
 					case 'H' -> hiColor;
 					case 'M' -> midColor;
 					case 'L' -> loColor;
@@ -131,7 +142,7 @@ public final class TerritoryUpgradeGuideOverlay {
 
 	public static void renderClickBadge(GuiGraphics graphics, Font font, int slotX, int slotY, int diff, boolean matches) {
 		if (matches || diff == 0) {
-			renderGreenCheckmark(graphics, slotX + 12, slotY + 3);
+			renderSoftSlotCheckmark(graphics, slotX + 10, slotY - 1);
 		} else {
 			String badge = (diff > 0) ? ("+" + diff) : String.valueOf(diff);
 			int color = (diff > 0) ? 0xFFFFAA00 : 0xFFFF5555;
