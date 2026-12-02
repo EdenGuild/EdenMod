@@ -12,6 +12,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
+import tel.eden.mod.config.BridgeConfig;
+import tel.eden.mod.gui.TerritoryUpgradeGuideOverlay;
 import tel.eden.mod.map.TerritoryManagementSession.ApplyState;
 import tel.eden.mod.map.TerritoryManagementSession.ConnectionType;
 import tel.eden.mod.map.TerritoryManagementSession.InfoMode;
@@ -145,6 +147,16 @@ class TerritoryManagementSessionTest {
 		assertEquals(ConnectionType.DIRECT_HQ, conns.get("nemract"));
 		assertEquals(ConnectionType.CONNECTED, conns.get("selchar"));
 		assertEquals(ConnectionType.DISCONNECTED, conns.get("ahmsord"));
+
+		Map<String, Integer> dists = TerritoryManagementSession.computeHqDistances(List.of(hq, neighbor, hop2, island), adj);
+		assertEquals(0, dists.get("detlas"));
+		assertEquals(1, dists.get("nemract"));
+		assertEquals(2, dists.get("selchar"));
+		assertNull(dists.get("ahmsord"));
+		assertEquals("0:00", TerritoryManagementSession.formatTravelTime(dists.get("detlas")));
+		assertEquals("1:00", TerritoryManagementSession.formatTravelTime(dists.get("nemract")));
+		assertEquals("2:00", TerritoryManagementSession.formatTravelTime(dists.get("selchar")));
+		assertEquals("No route", TerritoryManagementSession.formatTravelTime(dists.get("ahmsord")));
 	}
 
 	@Test
@@ -451,5 +463,74 @@ class TerritoryManagementSessionTest {
 		assertEquals(6, TerritoryManagementSession.fitResourceIconSize(3, 20f, 10f));
 		assertEquals(0, TerritoryManagementSession.fitResourceIconSize(1, 20f, 5f));
 		assertEquals(0, TerritoryManagementSession.fitResourceIconSize(0, 20f, 10f));
+	}
+
+	@Test
+	void testPresetPixelArtGuideAndConfigToggle() {
+		// Pulsing outer radius across slot sizes and animation phases
+		assertEquals(8, TerritoryUpgradeGuideOverlay.pulseOuterRadius(16, 16, 0.0));
+		assertEquals(12, TerritoryUpgradeGuideOverlay.pulseOuterRadius(16, 16, 1.0));
+		assertTrue(TerritoryUpgradeGuideOverlay.pulseOuterRadius(4, 4, 0.0) >= 5);
+		assertTrue(TerritoryUpgradeGuideOverlay.pulseOuterRadius(200, 200, 1.0) <= 26);
+
+		// Pixel-art circle has colored body pixels and a watertight 1px black outline
+		for (int r : new int[]{8, 10, 14}) {
+			int coloredCount = 0;
+			for (int dy = -r; dy <= r; dy++) {
+				for (int dx = -r; dx <= r; dx++) {
+					int cell = TerritoryUpgradeGuideOverlay.pixelCircleCell(dx, dy, r);
+					if (cell >= 2) {
+						coloredCount++;
+						assertTrue(TerritoryUpgradeGuideOverlay.pixelCircleCell(dx - 1, dy, r) != 0);
+						assertTrue(TerritoryUpgradeGuideOverlay.pixelCircleCell(dx + 1, dy, r) != 0);
+						assertTrue(TerritoryUpgradeGuideOverlay.pixelCircleCell(dx, dy - 1, r) != 0);
+						assertTrue(TerritoryUpgradeGuideOverlay.pixelCircleCell(dx, dy + 1, r) != 0);
+					}
+				}
+			}
+			assertTrue(coloredCount > 0);
+		}
+
+		// Pixel-art checkmark has colored pixels and a watertight 1px black outline
+		int checkColored = 0;
+		for (int y = 0; y < TerritoryUpgradeGuideOverlay.CHECKMARK_H; y++) {
+			for (int x = 0; x < TerritoryUpgradeGuideOverlay.CHECKMARK_W; x++) {
+				char ch = TerritoryUpgradeGuideOverlay.checkmarkChar(x, y);
+				if (ch == 'H' || ch == 'M' || ch == 'L') {
+					checkColored++;
+					assertTrue(TerritoryUpgradeGuideOverlay.checkmarkChar(x - 1, y) != '.');
+					assertTrue(TerritoryUpgradeGuideOverlay.checkmarkChar(x + 1, y) != '.');
+					assertTrue(TerritoryUpgradeGuideOverlay.checkmarkChar(x, y - 1) != '.');
+					assertTrue(TerritoryUpgradeGuideOverlay.checkmarkChar(x, y + 1) != '.');
+				}
+			}
+		}
+		assertTrue(checkColored > 0);
+
+		BridgeConfig cfg = new BridgeConfig();
+		assertTrue(cfg.presetsEnabled());
+		cfg.territoryMenuSuite = false;
+		assertFalse(cfg.presetsEnabled());
+		cfg.territoryMenuSuite = true;
+		cfg.wasMember = Boolean.TRUE;
+		assertTrue(cfg.presetsEnabled());
+		cfg.wasMember = Boolean.FALSE;
+		assertTrue(cfg.presetsEnabled());
+
+		assertTrue(TerritoryManageMapScreen.isBackSlotName("Back"));
+		assertTrue(TerritoryManageMapScreen.isBackSlotName("Go Back"));
+		assertTrue(TerritoryManageMapScreen.isBackSlotName("Back to Manage"));
+		assertTrue(TerritoryManageMapScreen.isBackSlotName("Return"));
+		assertFalse(TerritoryManageMapScreen.isBackSlotName("Apply"));
+		assertFalse(TerritoryManageMapScreen.isBackSlotName(null));
+
+		// Alerts filter and search combination
+		ManagedTerritory noAlert = TerritoryManagementSession.parseTerritoryItem(0, "Ragni", VIEW_LORE, false, null);
+		ManagedTerritory withAlert = TerritoryManagementSession.parseTerritoryItem(1, "Detlas", List.of("- No route to HQ", "Left-Click to view territory"), false, null);
+		assertTrue(TerritoryManageMapScreen.matchesTerritoryFilter(noAlert, "", false));
+		assertFalse(TerritoryManageMapScreen.matchesTerritoryFilter(noAlert, "", true));
+		assertTrue(TerritoryManageMapScreen.matchesTerritoryFilter(withAlert, "", true));
+		assertTrue(TerritoryManageMapScreen.matchesTerritoryFilter(withAlert, "det", true));
+		assertFalse(TerritoryManageMapScreen.matchesTerritoryFilter(withAlert, "rag", true));
 	}
 }

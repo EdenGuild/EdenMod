@@ -248,6 +248,7 @@ public final class BridgeConfigScreen extends EdenScreen {
 		addToggleRow(Category.WAR, "Territory loss sound", () -> config.territoryLossSound, v -> config.territoryLossSound = v, "On", "Off", false);
 		addToggleRow(Category.WAR, "Territory loss blacklist", () -> config.territoryLossBlacklistEnabled, v -> config.territoryLossBlacklistEnabled = v, "On", "Off", true);
 		addButtonRow(Category.WAR, "Territory blacklist", () -> Component.literal("Edit (" + config.territoryLossBlacklist.size() + ")"), () -> this.minecraft.setScreen(new TerritoryLossBlacklistScreen(this, config)), () -> config.territoryLossBlacklist = new ArrayList<>(BridgeConfig.DEFAULT_TERRITORY_LOSS_BLACKLIST));
+		addToggleRow(Category.WAR, "Territory preset helper", () -> config.territoryMenuSuite, v -> config.territoryMenuSuite = v, "On", "Off", true);
 		if (!traveler) {
 			addToggleRow(Category.WAR, "Radiance tracker", () -> config.radianceTracker, v -> {
 				config.radianceTracker = v;
@@ -272,7 +273,6 @@ public final class BridgeConfigScreen extends EdenScreen {
 				config.save();
 				EdenModClient.syncRadianceGroup(config);
 			});
-			addToggleRow(Category.WAR, "Territory preset helper", () -> config.territoryMenuSuite, v -> config.territoryMenuSuite = v, "On", "Off", true);
 		}
 
 		// Visuals & QoL

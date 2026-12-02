@@ -255,8 +255,8 @@ public final class BridgeConfig {
 	/** Territories excluded from playing the territory loss sound when captured. */
 	public List<String> territoryLossBlacklist = new ArrayList<>(DEFAULT_TERRITORY_LOSS_BLACKLIST);
 
-	// ---- Territory Preset Helper (Wynntils Add-on) ----
-	/** Master toggle for the Territory Preset Helper Wynntils add-on. On by default. */
+	// ---- Territory Preset Helper ----
+	/** Master toggle for the Territory Preset Helper. On by default. */
 	public boolean territoryMenuSuite = true;
 
 	/**
@@ -265,9 +265,9 @@ public final class BridgeConfig {
 	 */
 	public Boolean wasMember = null;
 
-	/** Preset UI is for guild members only; wasMember is refreshed on every authOk, so it also covers an outage. */
+	/** Preset helper is controlled solely by {@link #territoryMenuSuite} (including for travelers). */
 	public boolean presetsEnabled() {
-		return territoryMenuSuite && (wasMember == null || wasMember);
+		return territoryMenuSuite;
 	}
 
 	/** Active territory preset encoded Base64 or JSON string, or empty. */
