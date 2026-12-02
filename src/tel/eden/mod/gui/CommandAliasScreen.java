@@ -77,7 +77,7 @@ public final class CommandAliasScreen extends EdenReferenceScreen {
 
 	private void loadRows() {
 		rows.clear();
-		for (BridgeConfig.CommandAlias alias : mod.commandAliases()) {
+		for (BridgeConfig.CommandAlias alias : mod.commandShortcuts().commandAliases()) {
 			rows.add(new AliasRow(alias.command, alias.alias));
 		}
 	}
@@ -109,7 +109,7 @@ public final class CommandAliasScreen extends EdenReferenceScreen {
 		for (AliasRow row : rows) {
 			aliases.add(new BridgeConfig.CommandAlias(row.alias, row.command));
 		}
-		return mod.replaceCommandAliases(aliases);
+		return mod.commandShortcuts().replaceCommandAliases(aliases);
 	}
 
 	private void refreshButtons() {

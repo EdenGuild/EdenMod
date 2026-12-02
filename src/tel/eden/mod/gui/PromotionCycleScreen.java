@@ -158,9 +158,9 @@ public class PromotionCycleScreen extends EdenReferenceScreen {
 
 		if (!initialRequestSent && mod != null) {
 			initialRequestSent = true;
-			seenCycleGen = mod.cycleLeaderboardGeneration();
-			seenLifetimeGen = mod.lifetimeLeaderboardGeneration();
-			mod.requestCycleLeaderboard(selectedCycleCode);
+			seenCycleGen = mod.cycleLeaderboards().cycleLeaderboardGeneration();
+			seenLifetimeGen = mod.cycleLeaderboards().lifetimeLeaderboardGeneration();
+			mod.cycleLeaderboards().requestCycleLeaderboard(selectedCycleCode);
 		}
 		syncControlState();
 	}
@@ -171,20 +171,20 @@ public class PromotionCycleScreen extends EdenReferenceScreen {
 		if (mod == null) {
 			return;
 		}
-		int cycleGen = mod.cycleLeaderboardGeneration();
+		int cycleGen = mod.cycleLeaderboards().cycleLeaderboardGeneration();
 		if (seenCycleGen != cycleGen) {
 			seenCycleGen = cycleGen;
 			raidsScroll = 0;
 			warsScroll = 0;
-			CycleLeaderboardData.CycleSnapshot snap = mod.knownCycleLeaderboard();
-			if (!mod.recentCycleLeaderboardError().isEmpty()) {
+			CycleLeaderboardData.CycleSnapshot snap = mod.cycleLeaderboards().knownCycleLeaderboard();
+			if (!mod.cycleLeaderboards().recentCycleLeaderboardError().isEmpty()) {
 				selectedCycleCode = (snap != null && !snap.cycleCode().isEmpty()) ? snap.cycleCode() : null;
 			} else if (snap != null && !snap.cycleCode().isEmpty() && snap.error().isEmpty()) {
 				selectedCycleCode = snap.cycleCode();
 			}
 			syncControlState();
 		}
-		int lifeGen = mod.lifetimeLeaderboardGeneration();
+		int lifeGen = mod.cycleLeaderboards().lifetimeLeaderboardGeneration();
 		if (seenLifetimeGen != lifeGen) {
 			seenLifetimeGen = lifeGen;
 			raidsScroll = 0;
@@ -203,7 +203,7 @@ public class PromotionCycleScreen extends EdenReferenceScreen {
 		validationError = "";
 		if (tab == Tab.LIFETIME && !lifetimeRequested && mod != null) {
 			lifetimeRequested = true;
-			mod.requestLifetimeLeaderboard(null, null);
+			mod.cycleLeaderboards().requestLifetimeLeaderboard(null, null);
 		}
 		syncControlState();
 	}
@@ -217,7 +217,7 @@ public class PromotionCycleScreen extends EdenReferenceScreen {
 		if (mod == null) {
 			return;
 		}
-		CycleLeaderboardData.CycleSnapshot snap = mod.knownCycleLeaderboard();
+		CycleLeaderboardData.CycleSnapshot snap = mod.cycleLeaderboards().knownCycleLeaderboard();
 		if (snap == null || snap.cycles().isEmpty()) {
 			return;
 		}
@@ -230,7 +230,7 @@ public class PromotionCycleScreen extends EdenReferenceScreen {
 		int target = idx + step;
 		if (target >= 0 && target < cycles.size()) {
 			selectedCycleCode = cycles.get(target);
-			mod.requestCycleLeaderboard(selectedCycleCode);
+			mod.cycleLeaderboards().requestCycleLeaderboard(selectedCycleCode);
 			syncControlState();
 		}
 	}
@@ -243,7 +243,7 @@ public class PromotionCycleScreen extends EdenReferenceScreen {
 		}
 		validationError = "";
 		if (mod != null) {
-			mod.requestLifetimeLeaderboard(parsed.fromDays(), parsed.toDays());
+			mod.cycleLeaderboards().requestLifetimeLeaderboard(parsed.fromDays(), parsed.toDays());
 		}
 	}
 
@@ -252,7 +252,7 @@ public class PromotionCycleScreen extends EdenReferenceScreen {
 		toBox.setValue("");
 		validationError = "";
 		if (mod != null) {
-			mod.requestLifetimeLeaderboard(null, null);
+			mod.cycleLeaderboards().requestLifetimeLeaderboard(null, null);
 		}
 	}
 
@@ -273,7 +273,7 @@ public class PromotionCycleScreen extends EdenReferenceScreen {
 		nextCycleButton.visible = isCycle && archiveOpen;
 
 		if (isCycle && archiveOpen) {
-			CycleLeaderboardData.CycleSnapshot snap = mod != null ? mod.knownCycleLeaderboard() : null;
+			CycleLeaderboardData.CycleSnapshot snap = mod != null ? mod.cycleLeaderboards().knownCycleLeaderboard() : null;
 			List<String> cycles = snap != null ? snap.cycles() : List.of();
 			String activeCode = (selectedCycleCode != null && !selectedCycleCode.isEmpty()) ? selectedCycleCode : (snap != null ? snap.cycleCode() : "");
 			int idx = currentCycleIndex(cycles, activeCode);
@@ -332,8 +332,8 @@ public class PromotionCycleScreen extends EdenReferenceScreen {
 	}
 
 	private void renderCycleTab(GuiGraphics g) {
-		CycleLeaderboardData.CycleSnapshot snap = mod != null ? mod.knownCycleLeaderboard() : null;
-		String err = mod != null ? mod.recentCycleLeaderboardError() : "";
+		CycleLeaderboardData.CycleSnapshot snap = mod != null ? mod.cycleLeaderboards().knownCycleLeaderboard() : null;
+		String err = mod != null ? mod.cycleLeaderboards().recentCycleLeaderboardError() : "";
 
 		String cycleHeader = (snap != null && !snap.cycleCode().isEmpty()) ? "Cycle " + snap.cycleCode() : "Loading...";
 		String trimmedHeader = trimToWidth(cycleHeader, Math.max(40, virtualWidth - 232));
@@ -405,8 +405,8 @@ public class PromotionCycleScreen extends EdenReferenceScreen {
 			drawTrimmedWithHover(g, validationError, 12, virtualHeight - 36, Math.max(60, virtualWidth - 24), 0xFFFF5555);
 		}
 
-		CycleLeaderboardData.LifetimeSnapshot snap = mod != null ? mod.knownLifetimeLeaderboard() : null;
-		String err = mod != null ? mod.recentLifetimeLeaderboardError() : "";
+		CycleLeaderboardData.LifetimeSnapshot snap = mod != null ? mod.cycleLeaderboards().knownLifetimeLeaderboard() : null;
+		String err = mod != null ? mod.cycleLeaderboards().recentLifetimeLeaderboardError() : "";
 		if (!err.isEmpty()) {
 			g.drawCenteredString(this.font, err, virtualWidth / 2, virtualHeight / 2 + 12, 0xFFFF5555);
 			return;
@@ -678,10 +678,10 @@ public class PromotionCycleScreen extends EdenReferenceScreen {
 			return List.of();
 		}
 		if (activeTab == Tab.CYCLE) {
-			CycleLeaderboardData.CycleSnapshot snap = mod.knownCycleLeaderboard();
+			CycleLeaderboardData.CycleSnapshot snap = mod.cycleLeaderboards().knownCycleLeaderboard();
 			return snap != null ? snap.raids() : List.of();
 		}
-		CycleLeaderboardData.LifetimeSnapshot snap = mod.knownLifetimeLeaderboard();
+		CycleLeaderboardData.LifetimeSnapshot snap = mod.cycleLeaderboards().knownLifetimeLeaderboard();
 		if (snap == null) {
 			return List.of();
 		}
@@ -693,10 +693,10 @@ public class PromotionCycleScreen extends EdenReferenceScreen {
 			return List.of();
 		}
 		if (activeTab == Tab.CYCLE) {
-			CycleLeaderboardData.CycleSnapshot snap = mod.knownCycleLeaderboard();
+			CycleLeaderboardData.CycleSnapshot snap = mod.cycleLeaderboards().knownCycleLeaderboard();
 			return snap != null ? snap.wars() : List.of();
 		}
-		CycleLeaderboardData.LifetimeSnapshot snap = mod.knownLifetimeLeaderboard();
+		CycleLeaderboardData.LifetimeSnapshot snap = mod.cycleLeaderboards().knownLifetimeLeaderboard();
 		if (snap == null) {
 			return List.of();
 		}

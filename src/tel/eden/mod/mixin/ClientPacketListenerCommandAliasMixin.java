@@ -21,7 +21,7 @@ public abstract class ClientPacketListenerCommandAliasMixin {
 			return;
 		}
 		mod.onOutgoingCommand(command);
-		String rewritten = mod.rewriteOutgoingCommand(command);
+		String rewritten = mod.commandShortcuts().rewriteOutgoingCommand(command);
 		if (rewritten == null || rewritten.equals(command)) {
 			return;
 		}

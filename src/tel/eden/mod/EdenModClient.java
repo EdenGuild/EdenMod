@@ -42,8 +42,6 @@ import tel.eden.mod.guild.GuildRewardStorageSnapshot;
 import tel.eden.mod.guild.BackgroundContainerSession;
 import tel.eden.mod.gui.AspectGiveawayScreen;
 import tel.eden.mod.gui.BridgeConfigScreen;
-import tel.eden.mod.gui.CommandAliasScreen;
-import tel.eden.mod.gui.CommandKeybindScreen;
 import tel.eden.mod.gui.PartyCreateScreen;
 import tel.eden.mod.gui.PartyListScreen;
 import tel.eden.mod.gui.PartyManageScreen;
@@ -88,7 +86,6 @@ import com.mojang.brigadier.suggestion.Suggestions;
 import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 import java.util.ArrayList;
 import java.util.Base64;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -168,6 +165,8 @@ public final class EdenModClient implements ClientModInitializer {
 	});
 	// Invalidates delayed party commands when the client changes server/world, so invites
 	// queued for one session can never be delivered to the next connection.
+	private final CommandShortcuts commandShortcuts = new CommandShortcuts(this);
+	private final CycleLeaderboards cycleLeaderboards = new CycleLeaderboards(this, partyCommandExecutor);
 	private final java.util.concurrent.atomic.AtomicInteger partyCommandGeneration = new java.util.concurrent.atomic.AtomicInteger();
 	private final java.util.concurrent.atomic.AtomicLong allyViewRequestId = new java.util.concurrent.atomic.AtomicLong();
 	private final java.util.concurrent.atomic.AtomicLong allyViewPendingId = new java.util.concurrent.atomic.AtomicLong();
@@ -192,7 +191,6 @@ public final class EdenModClient implements ClientModInitializer {
 	private final GuildRewards guildRewards = new GuildRewards(backgroundContainers);
 	private final GuildLogSync guildLogSync = new GuildLogSync(backgroundContainers);
 	private final GuildAllyManager guildAllyManager = new GuildAllyManager(backgroundContainers);
-	private final List<TrackedCommandKeybind> trackedCommandKeybinds = new ArrayList<>();
 	private KeyMapping openConfigKey;
 	private KeyMapping createPartyKey;
 	private KeyMapping openEmotePickerKey;
@@ -216,6 +214,16 @@ public final class EdenModClient implements ClientModInitializer {
 
 	public BridgeWebSocketClient socket() {
 		return socket;
+	}
+
+	/** Command aliases and keybinds. */
+	public CommandShortcuts commandShortcuts() {
+		return commandShortcuts;
+	}
+
+	/** Promotion-cycle and lifetime leaderboards. */
+	public CycleLeaderboards cycleLeaderboards() {
+		return cycleLeaderboards;
 	}
 
 	/** This player's backend standing, learned live from {@code authOk} (never stored). */
@@ -263,7 +271,6 @@ public final class EdenModClient implements ClientModInitializer {
 	/** Guild-only commands are hidden from travelers; an unverified player keeps them, as before. */
 	private final java.util.function.Predicate<FabricClientCommandSource> guildOnly = source -> !isTraveler();
 	/** Member-only commands (events/cycle leaderboards) are hidden from travelers AND observers. */
-	private final java.util.function.Predicate<FabricClientCommandSource> fullMemberOnly = source -> isFullMember();
 
 	/** In-game guild rank last reported by the backend, or empty if unknown. */
 	public String liveGuildRank() {
@@ -305,34 +312,8 @@ public final class EdenModClient implements ClientModInitializer {
 	private volatile int giveawayStorageAspects;
 	private volatile String giveawayError;
 	private final java.util.concurrent.atomic.AtomicInteger giveawayGeneration = new java.util.concurrent.atomic.AtomicInteger();
-	private volatile tel.eden.mod.net.CycleLeaderboardData.CycleSnapshot knownCycleLeaderboard;
-	private volatile String cycleLeaderboardError = "";
-	private volatile long cycleLeaderboardErrorAtMs;
-	private final java.util.concurrent.atomic.AtomicInteger cycleLeaderboardGeneration = new java.util.concurrent.atomic.AtomicInteger();
-	private volatile tel.eden.mod.net.CycleLeaderboardData.LifetimeSnapshot knownLifetimeLeaderboard;
-	private volatile String lifetimeLeaderboardError = "";
-	private volatile long lifetimeLeaderboardErrorAtMs;
-	private final java.util.concurrent.atomic.AtomicInteger lifetimeLeaderboardGeneration = new java.util.concurrent.atomic.AtomicInteger();
-	private final java.util.Map<String, tel.eden.mod.net.CycleLeaderboardData.ConcludedCycleSummary> concludedCyclesByCode = new java.util.concurrent.ConcurrentHashMap<>();
-
-	private record LifetimeFilter(Double fromDays, Double toDays) {
-	}
-
-	private volatile String pendingCyclePrintCode;
-	private volatile String pendingCycleGuiCode;
-	private volatile LifetimeFilter pendingLifetimeFilter;
-	private static final long LEADERBOARD_TIMEOUT_SECONDS = 15L;
-	private final java.util.concurrent.atomic.AtomicLong cycleGuiSeq = new java.util.concurrent.atomic.AtomicLong();
-	private final java.util.concurrent.atomic.AtomicLong cycleGuiPendingId = new java.util.concurrent.atomic.AtomicLong();
-	private final java.util.concurrent.atomic.AtomicLong cyclePrintSeq = new java.util.concurrent.atomic.AtomicLong();
-	private final java.util.concurrent.atomic.AtomicLong cyclePrintPendingId = new java.util.concurrent.atomic.AtomicLong();
-	private final java.util.concurrent.atomic.AtomicLong lifetimeRequestSeq = new java.util.concurrent.atomic.AtomicLong();
-	private final java.util.concurrent.atomic.AtomicLong lifetimeRequestPendingId = new java.util.concurrent.atomic.AtomicLong();
 	private final java.util.concurrent.atomic.AtomicLong wikiRequestSeq = new java.util.concurrent.atomic.AtomicLong();
 	private final java.util.concurrent.atomic.AtomicLong wikiPendingId = new java.util.concurrent.atomic.AtomicLong();
-	private final Object cycleSendLock = new Object();
-	private volatile long lastCycleQueryAtMs;
-	private volatile long lastLifetimeQueryAtMs;
 	private volatile long lastWikiQueryAtMs;
 	private static final long WIKI_CLIENT_COOLDOWN_MS = 1000L;
 	// GitHub update check: run once per game session; the prompt offers a one-click
@@ -601,42 +582,6 @@ public final class EdenModClient implements ClientModInitializer {
 		return giveawayGeneration.get();
 	}
 
-	/** Latest promotion-cycle leaderboard snapshot, or {@code null} before first reply. */
-	public tel.eden.mod.net.CycleLeaderboardData.CycleSnapshot knownCycleLeaderboard() {
-		return knownCycleLeaderboard;
-	}
-
-	/** Last cycle leaderboard error while no snapshot is loaded or within 30s, else {@code ""}. */
-	public String recentCycleLeaderboardError() {
-		if (cycleLeaderboardError.isEmpty()) {
-			return "";
-		}
-		return (knownCycleLeaderboard == null || System.currentTimeMillis() - cycleLeaderboardErrorAtMs < 30_000L) ? cycleLeaderboardError : "";
-	}
-
-	/** Bumped on every cycle leaderboard snapshot or error update. */
-	public int cycleLeaderboardGeneration() {
-		return cycleLeaderboardGeneration.get();
-	}
-
-	/** Latest lifetime/interval leaderboard snapshot, or {@code null} before first reply. */
-	public tel.eden.mod.net.CycleLeaderboardData.LifetimeSnapshot knownLifetimeLeaderboard() {
-		return knownLifetimeLeaderboard;
-	}
-
-	/** Last lifetime leaderboard error while no snapshot is loaded or within 30s, else {@code ""}. */
-	public String recentLifetimeLeaderboardError() {
-		if (lifetimeLeaderboardError.isEmpty()) {
-			return "";
-		}
-		return (knownLifetimeLeaderboard == null || System.currentTimeMillis() - lifetimeLeaderboardErrorAtMs < 30_000L) ? lifetimeLeaderboardError : "";
-	}
-
-	/** Bumped on every lifetime leaderboard snapshot or error update. */
-	public int lifetimeLeaderboardGeneration() {
-		return lifetimeLeaderboardGeneration.get();
-	}
-
 	/** The guild reward helper (rank lookups + gifting). */
 	public GuildRewards guildRewards() {
 		return guildRewards;
@@ -709,7 +654,7 @@ public final class EdenModClient implements ClientModInitializer {
 			} catch (Exception ignored) {
 			}
 		}
-		refreshCommandKeybinds();
+		commandShortcuts.refreshCommandKeybinds();
 
 		// Relay the guild's live reward storage to the backend counter: the exact value
 		// after a gift run, and (in onClientTick) whenever a Chief opens the menu.
@@ -921,13 +866,13 @@ public final class EdenModClient implements ClientModInitializer {
 			})).then(ClientCommandManager.literal("tc").then(ClientCommandManager.argument("message", StringArgumentType.greedyString()).executes(ctx -> sendTravelerChat(ctx.getSource(), StringArgumentType.getString(ctx, "message"))))).then(ClientCommandManager.literal("emojis").executes(ctx -> {
 				showEmojis(ctx.getSource());
 				return 1;
-			})).then(buildPartyCommand()).then(buildAnnihilationCommand()).then(buildCommandCommand()).then(ClientCommandManager.literal("reply").requires(guildOnly).then(ClientCommandManager.argument("messageId", StringArgumentType.word()).executes(ctx -> handleReplyCommand(StringArgumentType.getString(ctx, "messageId"))))).then(ClientCommandManager.literal("treply").then(ClientCommandManager.argument("messageId", StringArgumentType.word()).executes(ctx -> handleTravelerReplyCommand(StringArgumentType.getString(ctx, "messageId"))))).then(ClientCommandManager.literal("update").executes(ctx -> {
+			})).then(buildPartyCommand()).then(buildAnnihilationCommand()).then(commandShortcuts.buildCommandCommand()).then(ClientCommandManager.literal("reply").requires(guildOnly).then(ClientCommandManager.argument("messageId", StringArgumentType.word()).executes(ctx -> handleReplyCommand(StringArgumentType.getString(ctx, "messageId"))))).then(ClientCommandManager.literal("treply").then(ClientCommandManager.argument("messageId", StringArgumentType.word()).executes(ctx -> handleTravelerReplyCommand(StringArgumentType.getString(ctx, "messageId"))))).then(ClientCommandManager.literal("update").executes(ctx -> {
 				updatePrompt(ctx.getSource());
 				return 1;
 			}).then(ClientCommandManager.literal("download").executes(ctx -> {
 				updateDownload(ctx.getSource());
 				return 1;
-			}))).then(buildGiftCommand()).then(buildDeductCommand()).then(buildAllyCommand()).then(buildRadianceCommand()).then(buildCycleCommand()).then(buildWikiCommand()).then(ClientCommandManager.literal("map").executes(ctx -> {
+			}))).then(buildGiftCommand()).then(buildDeductCommand()).then(buildAllyCommand()).then(buildRadianceCommand()).then(cycleLeaderboards.buildCycleCommand()).then(buildWikiCommand()).then(ClientCommandManager.literal("map").executes(ctx -> {
 				if (!onWynncraft) {
 					ctx.getSource().sendFeedback(Component.literal("You must be on Wynncraft to open the territory map.").withStyle(net.minecraft.ChatFormatting.RED));
 					return 0;
@@ -1064,7 +1009,7 @@ public final class EdenModClient implements ClientModInitializer {
 				display(() -> Component.literal("You must be on Wynncraft to open the territory map.").withStyle(net.minecraft.ChatFormatting.RED));
 			}
 		}
-		pollCommandKeybinds(client);
+		commandShortcuts.pollCommandKeybinds(client);
 		if (pendingUpdateNotification && client.player != null) {
 			pendingUpdateNotification = false;
 			UpdateInfo update = pendingUpdate;
@@ -1640,79 +1585,17 @@ public final class EdenModClient implements ClientModInitializer {
 
 				@Override
 				public void onCycleLeaderboard(tel.eden.mod.net.CycleLeaderboardData.CycleSnapshot snapshot) {
-					if (!isFullMember()) {
-						return;
-					}
-					if (snapshot.error() != null && !snapshot.error().isEmpty()) {
-						cycleGuiPendingId.set(0);
-						cyclePrintPendingId.set(0);
-						pendingCycleGuiCode = null;
-						String err = snapshot.error();
-						cycleLeaderboardError = err;
-						cycleLeaderboardErrorAtMs = System.currentTimeMillis();
-						cycleLeaderboardGeneration.incrementAndGet();
-						if (pendingCyclePrintCode != null) {
-							pendingCyclePrintCode = null;
-							display(() -> DiscordChatFormatter.systemLine(err, ChatFormatting.RED));
-						}
-						return;
-					}
-					String printTarget = pendingCyclePrintCode;
-					if (printTarget != null && tel.eden.mod.net.CycleLeaderboardData.matchesRequestedCycle(snapshot, printTarget)) {
-						pendingCyclePrintCode = null;
-						cyclePrintPendingId.set(0);
-						tel.eden.mod.net.CycleLeaderboardData.ConcludedCycleSummary derived = tel.eden.mod.net.CycleLeaderboardData.summaryFromSnapshot(snapshot);
-						display(() -> DiscordChatFormatter.formatCyclePrint(derived));
-					}
-					String guiTarget = pendingCycleGuiCode;
-					if (guiTarget == null && cycleGuiPendingId.get() == 0 && knownCycleLeaderboard != null) {
-						return;
-					}
-					if (guiTarget != null && !tel.eden.mod.net.CycleLeaderboardData.matchesRequestedCycle(snapshot, guiTarget)) {
-						return;
-					}
-					cycleGuiPendingId.set(0);
-					pendingCycleGuiCode = null;
-					cycleLeaderboardError = "";
-					cycleLeaderboardErrorAtMs = 0L;
-					knownCycleLeaderboard = snapshot;
-					cycleLeaderboardGeneration.incrementAndGet();
+					cycleLeaderboards.onCycleLeaderboard(snapshot);
 				}
 
 				@Override
 				public void onLifetimeLeaderboard(tel.eden.mod.net.CycleLeaderboardData.LifetimeSnapshot snapshot) {
-					if (!isFullMember()) {
-						return;
-					}
-					if (snapshot.error() != null && !snapshot.error().isEmpty()) {
-						lifetimeRequestPendingId.set(0);
-						pendingLifetimeFilter = null;
-						lifetimeLeaderboardError = snapshot.error();
-						lifetimeLeaderboardErrorAtMs = System.currentTimeMillis();
-						lifetimeLeaderboardGeneration.incrementAndGet();
-						return;
-					}
-					LifetimeFilter expected = pendingLifetimeFilter;
-					if (expected != null && !tel.eden.mod.net.CycleLeaderboardData.matchesRequestedInterval(snapshot, expected.fromDays(), expected.toDays())) {
-						return;
-					}
-					lifetimeRequestPendingId.set(0);
-					pendingLifetimeFilter = null;
-					lifetimeLeaderboardError = "";
-					lifetimeLeaderboardErrorAtMs = 0L;
-					knownLifetimeLeaderboard = snapshot;
-					lifetimeLeaderboardGeneration.incrementAndGet();
+					cycleLeaderboards.onLifetimeLeaderboard(snapshot);
 				}
 
 				@Override
 				public void onCycleConcluded(tel.eden.mod.net.CycleLeaderboardData.ConcludedCycleSummary summary) {
-					if (!isFullMember()) {
-						return;
-					}
-					if (summary.cycleCode() != null && !summary.cycleCode().isEmpty()) {
-						concludedCyclesByCode.put(summary.cycleCode(), summary);
-					}
-					display(() -> DiscordChatFormatter.cycleConcluded(summary.cycleCode()));
+					cycleLeaderboards.onCycleConcluded(summary);
 				}
 
 				@Override
@@ -2205,183 +2088,6 @@ public final class EdenModClient implements ClientModInitializer {
 		return 1;
 	}
 
-	private LiteralArgumentBuilder<FabricClientCommandSource> buildCycleCommand() {
-		return ClientCommandManager.literal("cycle").requires(fullMemberOnly).executes(ctx -> openCycleGui(null)).then(ClientCommandManager.literal("view").executes(ctx -> openCycleGui(null)).then(ClientCommandManager.argument("cycle", StringArgumentType.word()).executes(ctx -> openCycleGui(StringArgumentType.getString(ctx, "cycle"))))).then(ClientCommandManager.literal("print").executes(ctx -> printCycleSummary(ctx.getSource(), null)).then(ClientCommandManager.argument("cycle", StringArgumentType.word()).executes(ctx -> printCycleSummary(ctx.getSource(), StringArgumentType.getString(ctx, "cycle")))));
-	}
-
-	private int openCycleGui(String cycleCode) {
-		if (!isFullMember()) {
-			return 0;
-		}
-		Minecraft mc = Minecraft.getInstance();
-		mc.execute(() -> mc.setScreen(new tel.eden.mod.gui.PromotionCycleScreen(mc.screen, this, cycleCode)));
-		return 1;
-	}
-
-	private int printCycleSummary(FabricClientCommandSource source, String cycleCode) {
-		if (!isFullMember()) {
-			return 0;
-		}
-		String trimmed = (cycleCode != null && !cycleCode.isBlank()) ? cycleCode.trim() : "";
-		tel.eden.mod.net.CycleLeaderboardData.ConcludedCycleSummary cached = !trimmed.isEmpty() ? concludedCyclesByCode.get(trimmed) : null;
-		if (cached != null) {
-			source.sendFeedback(DiscordChatFormatter.formatCyclePrint(cached));
-			return 1;
-		}
-		tel.eden.mod.net.CycleLeaderboardData.CycleSnapshot snap = knownCycleLeaderboard;
-		if (tel.eden.mod.net.CycleLeaderboardData.isHistoricalCycle(snap, trimmed)) {
-			source.sendFeedback(DiscordChatFormatter.formatCyclePrint(tel.eden.mod.net.CycleLeaderboardData.summaryFromSnapshot(snap)));
-			return 1;
-		}
-		requestCycleLeaderboard(trimmed, true);
-		return 1;
-	}
-
-	/** Request promotion cycle leaderboard data (current if null/blank), debounced safely above server throttle. */
-	public void requestCycleLeaderboard(String cycleCode) {
-		requestCycleLeaderboard(cycleCode, false);
-	}
-
-	private void requestCycleLeaderboard(String cycleCode, boolean forPrint) {
-		String target = (cycleCode != null && !cycleCode.isBlank()) ? cycleCode.trim() : "";
-		long seq = forPrint ? cyclePrintSeq.incrementAndGet() : cycleGuiSeq.incrementAndGet();
-		if (forPrint) {
-			pendingCyclePrintCode = target;
-		} else {
-			pendingCycleGuiCode = target;
-		}
-		BridgeWebSocketClient current = socket;
-		if (!isFullMember() || current == null || !current.isConnected()) {
-			failCycleLeaderboardRequest(forPrint);
-			return;
-		}
-		long delayMs = knownCycleLeaderboard == null && lastCycleQueryAtMs == 0L ? 0L : Math.max(0L, (lastCycleQueryAtMs + 950L) - System.currentTimeMillis());
-		if (delayMs == 0L) {
-			dispatchCycleLeaderboardRequest(target, seq, forPrint);
-			return;
-		}
-		scheduleCycleLeaderboardDispatch(target, seq, forPrint, delayMs);
-	}
-
-	private void scheduleCycleLeaderboardDispatch(String cycleCode, long seq, boolean forPrint, long delayMs) {
-		partyCommandExecutor.schedule(() -> {
-			long latest = forPrint ? cyclePrintSeq.get() : cycleGuiSeq.get();
-			if (latest == seq) {
-				dispatchCycleLeaderboardRequest(cycleCode, seq, forPrint);
-			}
-		}, delayMs, TimeUnit.MILLISECONDS);
-	}
-
-	private void dispatchCycleLeaderboardRequest(String cycleCode, long seq, boolean forPrint) {
-		BridgeWebSocketClient current = socket;
-		if (!isFullMember() || current == null || !current.isConnected()) {
-			long latest = forPrint ? cyclePrintSeq.get() : cycleGuiSeq.get();
-			if (latest == seq) {
-				failCycleLeaderboardRequest(forPrint);
-			}
-			return;
-		}
-		long remainingCooldownMs;
-		synchronized (cycleSendLock) {
-			long now = System.currentTimeMillis();
-			remainingCooldownMs = (lastCycleQueryAtMs + 950L) - now;
-			if (remainingCooldownMs <= 0L) {
-				lastCycleQueryAtMs = now;
-			}
-		}
-		if (remainingCooldownMs > 0L) {
-			scheduleCycleLeaderboardDispatch(cycleCode, seq, forPrint, remainingCooldownMs);
-			return;
-		}
-		java.util.concurrent.atomic.AtomicLong pendingSlot = forPrint ? cyclePrintPendingId : cycleGuiPendingId;
-		pendingSlot.set(seq);
-		if (!forPrint) {
-			cycleLeaderboardError = "";
-			cycleLeaderboardErrorAtMs = 0L;
-		}
-		if (!current.sendCycleLeaderboardRequest(cycleCode)) {
-			if (pendingSlot.compareAndSet(seq, 0)) {
-				failCycleLeaderboardRequest(forPrint);
-			}
-			return;
-		}
-		partyCommandExecutor.schedule(() -> {
-			if (pendingSlot.compareAndSet(seq, 0)) {
-				failCycleLeaderboardRequest(forPrint);
-			}
-		}, LEADERBOARD_TIMEOUT_SECONDS, TimeUnit.SECONDS);
-	}
-
-	private void failCycleLeaderboardRequest(boolean forPrint) {
-		if (forPrint) {
-			cyclePrintPendingId.set(0);
-			if (pendingCyclePrintCode != null) {
-				pendingCyclePrintCode = null;
-				display(() -> DiscordChatFormatter.systemLine("Failed to fetch cycle leaderboard", ChatFormatting.RED));
-			}
-			return;
-		}
-		cycleGuiPendingId.set(0);
-		pendingCycleGuiCode = null;
-		cycleLeaderboardError = "Failed to fetch cycle leaderboard";
-		cycleLeaderboardErrorAtMs = System.currentTimeMillis();
-		cycleLeaderboardGeneration.incrementAndGet();
-	}
-
-	/** Request lifetime or interval Raids/Wars leaderboards, debounced safely above server throttle. */
-	public void requestLifetimeLeaderboard(Double fromDays, Double toDays) {
-		long seq = lifetimeRequestSeq.incrementAndGet();
-		pendingLifetimeFilter = new LifetimeFilter(fromDays, toDays);
-		BridgeWebSocketClient current = socket;
-		if (!isFullMember() || current == null || !current.isConnected()) {
-			failLifetimeLeaderboardRequest();
-			return;
-		}
-		long delayMs = knownLifetimeLeaderboard == null ? 0L : Math.max(0L, (lastLifetimeQueryAtMs + 950L) - System.currentTimeMillis());
-		if (delayMs == 0L) {
-			dispatchLifetimeLeaderboardRequest(fromDays, toDays, seq);
-			return;
-		}
-		partyCommandExecutor.schedule(() -> {
-			if (lifetimeRequestSeq.get() == seq) {
-				dispatchLifetimeLeaderboardRequest(fromDays, toDays, seq);
-			}
-		}, delayMs, TimeUnit.MILLISECONDS);
-	}
-
-	private void dispatchLifetimeLeaderboardRequest(Double fromDays, Double toDays, long seq) {
-		BridgeWebSocketClient current = socket;
-		if (!isFullMember() || current == null || !current.isConnected()) {
-			if (lifetimeRequestSeq.get() == seq) {
-				failLifetimeLeaderboardRequest();
-			}
-			return;
-		}
-		lifetimeRequestPendingId.set(seq);
-		lastLifetimeQueryAtMs = System.currentTimeMillis();
-		lifetimeLeaderboardError = "";
-		lifetimeLeaderboardErrorAtMs = 0L;
-		if (!current.sendLifetimeLeaderboardRequest(fromDays, toDays)) {
-			if (lifetimeRequestPendingId.compareAndSet(seq, 0)) {
-				failLifetimeLeaderboardRequest();
-			}
-			return;
-		}
-		partyCommandExecutor.schedule(() -> {
-			if (lifetimeRequestPendingId.compareAndSet(seq, 0)) {
-				failLifetimeLeaderboardRequest();
-			}
-		}, LEADERBOARD_TIMEOUT_SECONDS, TimeUnit.SECONDS);
-	}
-
-	private void failLifetimeLeaderboardRequest() {
-		lifetimeRequestPendingId.set(0);
-		pendingLifetimeFilter = null;
-		lifetimeLeaderboardError = "Failed to fetch leaderboard stats";
-		lifetimeLeaderboardErrorAtMs = System.currentTimeMillis();
-		lifetimeLeaderboardGeneration.incrementAndGet();
-	}
-
 	private CompletableFuture<Suggestions> suggestMembers(CommandContext<FabricClientCommandSource> context, SuggestionsBuilder builder) {
 		String remaining = builder.getRemaining().toLowerCase(Locale.ROOT);
 		for (String name : guildRewards.memberNames()) {
@@ -2606,18 +2312,6 @@ public final class EdenModClient implements ClientModInitializer {
 		return null;
 	}
 
-	private int openCommandAliasGui(FabricClientCommandSource source) {
-		Minecraft mc = Minecraft.getInstance();
-		mc.execute(() -> mc.setScreen(new CommandAliasScreen(mc.screen, this)));
-		return 1;
-	}
-
-	private int openCommandKeybindGui(FabricClientCommandSource source) {
-		Minecraft mc = Minecraft.getInstance();
-		mc.execute(() -> mc.setScreen(new CommandKeybindScreen(mc.screen, this)));
-		return 1;
-	}
-
 	public KeyMapping openTerritoryMapKey() {
 		return openTerritoryMapKey;
 	}
@@ -2629,18 +2323,6 @@ public final class EdenModClient implements ClientModInitializer {
 			return;
 		}
 		mc.setScreen(new tel.eden.mod.map.TerritoryMapScreen(mc.screen, this));
-	}
-
-	private LiteralArgumentBuilder<FabricClientCommandSource> buildCommandCommand() {
-		return ClientCommandManager.literal("command").executes(ctx -> showCommandSectionHelp(ctx.getSource())).then(buildCommandAliasCommand()).then(buildCommandKeybindCommand());
-	}
-
-	private LiteralArgumentBuilder<FabricClientCommandSource> buildCommandAliasCommand() {
-		return ClientCommandManager.literal("alias").executes(ctx -> openCommandAliasGui(ctx.getSource())).then(ClientCommandManager.literal("list").executes(ctx -> listCommandAliases(ctx.getSource()))).then(ClientCommandManager.literal("add").then(ClientCommandManager.argument("alias", StringArgumentType.word()).then(ClientCommandManager.argument("command", StringArgumentType.greedyString()).executes(ctx -> upsertCommandAlias(ctx.getSource(), StringArgumentType.getString(ctx, "alias"), StringArgumentType.getString(ctx, "command")))))).then(ClientCommandManager.literal("remove").executes(ctx -> openCommandAliasGui(ctx.getSource())).then(ClientCommandManager.argument("alias", StringArgumentType.word()).suggests(this::suggestCommandAliases).executes(ctx -> removeCommandAlias(ctx.getSource(), StringArgumentType.getString(ctx, "alias"))))).then(ClientCommandManager.literal("clear").executes(ctx -> clearCommandAliases(ctx.getSource())));
-	}
-
-	private LiteralArgumentBuilder<FabricClientCommandSource> buildCommandKeybindCommand() {
-		return ClientCommandManager.literal("keybind").executes(ctx -> openCommandKeybindGui(ctx.getSource())).then(ClientCommandManager.literal("list").executes(ctx -> listCommandKeybinds(ctx.getSource()))).then(ClientCommandManager.literal("remove").executes(ctx -> openCommandKeybindGui(ctx.getSource())).then(ClientCommandManager.argument("input", StringArgumentType.word()).suggests(this::suggestCommandKeybindInputs).executes(ctx -> removeCommandKeybind(ctx.getSource(), StringArgumentType.getString(ctx, "input"))))).then(ClientCommandManager.literal("clear").executes(ctx -> clearCommandKeybinds(ctx.getSource())));
 	}
 
 	private LiteralArgumentBuilder<FabricClientCommandSource> otherLiteral() {
@@ -2706,154 +2388,9 @@ public final class EdenModClient implements ClientModInitializer {
 		}), delayMs, TimeUnit.MILLISECONDS);
 	}
 
-	public synchronized List<BridgeConfig.CommandAlias> commandAliases() {
-		return config.commandAliases.stream().map(alias -> new BridgeConfig.CommandAlias(alias.alias, alias.command)).toList();
-	}
-
-	public synchronized List<BridgeConfig.CommandKeybind> commandKeybinds() {
-		return config.commandKeybinds.stream().map(keybind -> new BridgeConfig.CommandKeybind(keybind.input, keybind.command)).toList();
-	}
-
-	public synchronized boolean saveCommandAlias(String alias, String command) {
-		String normalizedAlias = normalizeAlias(alias);
-		String normalizedCommand = normalizeStoredCommand(command);
-		if (normalizedAlias == null || normalizedCommand == null) {
-			return false;
-		}
-		String aliasCommandForm = normalizeStoredCommand(normalizedAlias);
-		if (aliasCommandForm != null && aliasCommandForm.equalsIgnoreCase(normalizedCommand)) {
-			return false;
-		}
-		for (BridgeConfig.CommandAlias entry : config.commandAliases) {
-			if (entry.alias.equalsIgnoreCase(normalizedAlias)) {
-				entry.alias = normalizedAlias;
-				entry.command = normalizedCommand;
-				config.save();
-				return true;
-			}
-		}
-		config.commandAliases.add(new BridgeConfig.CommandAlias(normalizedAlias, normalizedCommand));
-		config.save();
-		return true;
-	}
-
-	public synchronized boolean deleteCommandAlias(String alias) {
-		String normalizedAlias = normalizeAlias(alias);
-		if (normalizedAlias == null) {
-			return false;
-		}
-		boolean removed = config.commandAliases.removeIf(entry -> entry.alias.equalsIgnoreCase(normalizedAlias));
-		if (removed) {
-			config.save();
-		}
-		return removed;
-	}
-
-	public synchronized void clearAllCommandAliases() {
-		if (!config.commandAliases.isEmpty()) {
-			config.commandAliases.clear();
-			config.save();
-		}
-	}
-
-	public synchronized boolean deleteCommandKeybind(String input) {
-		String normalizedInput = normalizeKeybindInput(input);
-		if (normalizedInput == null) {
-			return false;
-		}
-		boolean removed = config.commandKeybinds.removeIf(entry -> entry.input.equalsIgnoreCase(normalizedInput));
-		if (removed) {
-			config.save();
-			refreshCommandKeybinds();
-		}
-		return removed;
-	}
-
-	public synchronized void clearAllCommandKeybinds() {
-		if (!config.commandKeybinds.isEmpty()) {
-			config.commandKeybinds.clear();
-			config.save();
-			refreshCommandKeybinds();
-		}
-	}
-
-	public synchronized boolean replaceCommandAliases(List<BridgeConfig.CommandAlias> aliases) {
-		List<BridgeConfig.CommandAlias> normalized = new ArrayList<>();
-		for (BridgeConfig.CommandAlias alias : aliases) {
-			String normalizedAlias = normalizeAlias(alias.alias);
-			String normalizedCommand = normalizeStoredCommand(alias.command);
-			if (normalizedAlias == null && normalizedCommand == null) {
-				continue;
-			}
-			if (normalizedAlias == null || normalizedCommand == null) {
-				return false;
-			}
-			String aliasCommandForm = normalizeStoredCommand(normalizedAlias);
-			if (aliasCommandForm != null && aliasCommandForm.equalsIgnoreCase(normalizedCommand)) {
-				return false;
-			}
-			boolean duplicate = normalized.stream().anyMatch(entry -> entry.alias.equalsIgnoreCase(normalizedAlias));
-			if (duplicate) {
-				return false;
-			}
-			normalized.add(new BridgeConfig.CommandAlias(normalizedAlias, normalizedCommand));
-		}
-		config.commandAliases.clear();
-		config.commandAliases.addAll(normalized);
-		config.save();
-		return true;
-	}
-
-	public synchronized boolean replaceCommandKeybinds(List<BridgeConfig.CommandKeybind> keybinds) {
-		List<BridgeConfig.CommandKeybind> normalized = new ArrayList<>();
-		for (BridgeConfig.CommandKeybind keybind : keybinds) {
-			String normalizedInput = normalizeKeybindInput(keybind.input);
-			String normalizedCommand = normalizeStoredCommand(keybind.command);
-			if (normalizedInput == null && normalizedCommand == null) {
-				continue;
-			}
-			if (normalizedInput == null || normalizedCommand == null) {
-				return false;
-			}
-			boolean duplicate = normalized.stream().anyMatch(entry -> entry.input.equalsIgnoreCase(normalizedInput));
-			if (duplicate) {
-				return false;
-			}
-			normalized.add(new BridgeConfig.CommandKeybind(normalizedInput, normalizedCommand));
-		}
-		config.commandKeybinds.clear();
-		config.commandKeybinds.addAll(normalized);
-		config.save();
-		refreshCommandKeybinds();
-		return true;
-	}
-
-	public synchronized String rewriteOutgoingCommand(String commandLine) {
-		String normalizedInput = normalizeCommandInput(commandLine);
-		if (normalizedInput == null) {
-			return null;
-		}
-		String resolved = normalizedInput;
-		boolean changed = false;
-		Set<String> seen = new HashSet<>();
-		seen.add(normalizedInput.toLowerCase(Locale.ROOT));
-		for (int depth = 0; depth < 16; depth++) {
-			String next = rewriteCommandAliasOnce(resolved);
-			if (next == null || next.equalsIgnoreCase(resolved)) {
-				break;
-			}
-			if (!seen.add(next.toLowerCase(Locale.ROOT))) {
-				break;
-			}
-			resolved = next;
-			changed = true;
-		}
-		return changed ? resolved : null;
-	}
-
 	/** Observe the player's /class aliases before their server command is sent. */
 	public void onOutgoingCommand(String commandLine) {
-		String normalized = normalizeCommandInput(commandLine);
+		String normalized = CommandShortcuts.normalizeCommandInput(commandLine);
 		if (normalized == null) {
 			return;
 		}
@@ -2983,304 +2520,6 @@ public final class EdenModClient implements ClientModInitializer {
 		return Component.literal("Not connected to the Eden bridge.").withStyle(net.minecraft.ChatFormatting.RED);
 	}
 
-	private int showCommandSectionHelp(FabricClientCommandSource source) {
-		source.sendFeedback(Component.literal("Command tools: /eden command alias, /eden command keybind").withStyle(ChatFormatting.GREEN));
-		return 1;
-	}
-
-	private int upsertCommandAlias(FabricClientCommandSource source, String alias, String command) {
-		if (!saveCommandAlias(alias, command)) {
-			source.sendFeedback(Component.literal("Alias and command must both be non-empty, and they cannot be identical.").withStyle(ChatFormatting.RED));
-			return 0;
-		}
-		String normalizedAlias = normalizeAlias(alias);
-		String normalizedCommand = normalizeCommandDisplay(command);
-		source.sendFeedback(Component.literal("Saved command alias ").withStyle(ChatFormatting.GREEN).append(Component.literal(normalizedAlias).withStyle(ChatFormatting.AQUA)).append(Component.literal(" -> ").withStyle(ChatFormatting.GRAY)).append(Component.literal(normalizedCommand).withStyle(ChatFormatting.AQUA)));
-		return 1;
-	}
-
-	private int removeCommandAlias(FabricClientCommandSource source, String alias) {
-		String normalizedAlias = normalizeAlias(alias);
-		if (normalizedAlias == null || !deleteCommandAlias(alias)) {
-			source.sendFeedback(Component.literal("No command alias exists for " + alias + ".").withStyle(ChatFormatting.RED));
-			return 0;
-		}
-		source.sendFeedback(Component.literal("Removed command alias " + normalizedAlias + ".").withStyle(ChatFormatting.GREEN));
-		return 1;
-	}
-
-	private int clearCommandAliases(FabricClientCommandSource source) {
-		if (commandAliases().isEmpty()) {
-			source.sendFeedback(Component.literal("No command aliases are configured.").withStyle(ChatFormatting.YELLOW));
-			return 1;
-		}
-		clearAllCommandAliases();
-		source.sendFeedback(Component.literal("Cleared all command aliases.").withStyle(ChatFormatting.GREEN));
-		return 1;
-	}
-
-	private int listCommandAliases(FabricClientCommandSource source) {
-		List<BridgeConfig.CommandAlias> aliases = commandAliases();
-		if (aliases.isEmpty()) {
-			source.sendFeedback(Component.literal("No command aliases configured. Use /eden command alias to add one.").withStyle(ChatFormatting.YELLOW));
-			return 1;
-		}
-		MutableComponent out = Component.literal("Command aliases:").withStyle(ChatFormatting.GREEN);
-		for (BridgeConfig.CommandAlias entry : aliases) {
-			Style aliasStyle = Style.EMPTY.withColor(ChatFormatting.AQUA).withClickEvent(new ClickEvent.SuggestCommand(entry.alias)).withHoverEvent(new HoverEvent.ShowText(Component.literal("Click to put " + entry.alias + " in your chat box")));
-			String removeAlias = normalizeCommandInput(entry.alias);
-			Style removeStyle = Style.EMPTY.withColor(ChatFormatting.RED).withUnderlined(true).withClickEvent(new ClickEvent.RunCommand("/eden command alias remove " + removeAlias)).withHoverEvent(new HoverEvent.ShowText(Component.literal("Remove " + entry.alias)));
-			out.append(Component.literal("\n  ")).append(Component.literal(entry.alias).setStyle(aliasStyle)).append(Component.literal(" -> ").withStyle(ChatFormatting.GRAY)).append(Component.literal(normalizeCommandDisplay(entry.command)).withStyle(ChatFormatting.WHITE)).append(Component.literal(" ")).append(Component.literal("[remove]").setStyle(removeStyle));
-		}
-		source.sendFeedback(out);
-		return 1;
-	}
-
-	private CompletableFuture<Suggestions> suggestCommandAliases(CommandContext<FabricClientCommandSource> context, SuggestionsBuilder builder) {
-		String remaining = builder.getRemainingLowerCase();
-		for (BridgeConfig.CommandAlias entry : commandAliases()) {
-			if (entry.alias.toLowerCase(Locale.ROOT).startsWith(remaining)) {
-				builder.suggest(entry.alias);
-			}
-		}
-		return builder.buildFuture();
-	}
-
-	private int removeCommandKeybind(FabricClientCommandSource source, String input) {
-		String normalizedInput = normalizeKeybindInput(input);
-		if (normalizedInput == null || !deleteCommandKeybind(input)) {
-			source.sendFeedback(Component.literal("No command keybind exists for " + input + ".").withStyle(ChatFormatting.RED));
-			return 0;
-		}
-		source.sendFeedback(Component.literal("Removed command keybind ").withStyle(ChatFormatting.GREEN).append(Component.literal(describeKeybindInput(normalizedInput)).withStyle(ChatFormatting.AQUA)).append(Component.literal(".").withStyle(ChatFormatting.GREEN)));
-		return 1;
-	}
-
-	private int clearCommandKeybinds(FabricClientCommandSource source) {
-		if (commandKeybinds().isEmpty()) {
-			source.sendFeedback(Component.literal("No command keybinds are configured.").withStyle(ChatFormatting.YELLOW));
-			return 1;
-		}
-		clearAllCommandKeybinds();
-		source.sendFeedback(Component.literal("Cleared all command keybinds.").withStyle(ChatFormatting.GREEN));
-		return 1;
-	}
-
-	private int listCommandKeybinds(FabricClientCommandSource source) {
-		List<BridgeConfig.CommandKeybind> keybinds = commandKeybinds();
-		if (keybinds.isEmpty()) {
-			source.sendFeedback(Component.literal("No command keybinds configured. Use /eden command keybind to add one.").withStyle(ChatFormatting.YELLOW));
-			return 1;
-		}
-		MutableComponent out = Component.literal("Command keybinds:").withStyle(ChatFormatting.GREEN);
-		for (BridgeConfig.CommandKeybind entry : keybinds) {
-			String displayInput = describeKeybindInput(entry.input);
-			Style removeStyle = Style.EMPTY.withColor(ChatFormatting.RED).withUnderlined(true).withClickEvent(new ClickEvent.RunCommand("/eden command keybind remove " + entry.input)).withHoverEvent(new HoverEvent.ShowText(Component.literal("Remove " + displayInput)));
-			out.append(Component.literal("\n  ")).append(Component.literal(displayInput).withStyle(ChatFormatting.AQUA)).append(Component.literal(" -> ").withStyle(ChatFormatting.GRAY)).append(Component.literal(normalizeCommandDisplay(entry.command)).withStyle(ChatFormatting.WHITE)).append(Component.literal(" ")).append(Component.literal("[remove]").setStyle(removeStyle));
-		}
-		source.sendFeedback(out);
-		return 1;
-	}
-
-	private CompletableFuture<Suggestions> suggestCommandKeybindInputs(CommandContext<FabricClientCommandSource> context, SuggestionsBuilder builder) {
-		String remaining = builder.getRemainingLowerCase();
-		for (BridgeConfig.CommandKeybind entry : commandKeybinds()) {
-			if (entry.input.toLowerCase(Locale.ROOT).startsWith(remaining)) {
-				builder.suggest(entry.input);
-			}
-		}
-		return builder.buildFuture();
-	}
-
-	private static String normalizeAlias(String alias) {
-		String normalized = normalizeCommandInput(alias);
-		return normalized == null ? null : "/" + normalized.toLowerCase(Locale.ROOT);
-	}
-
-	private synchronized void refreshCommandKeybinds() {
-		trackedCommandKeybinds.clear();
-		for (BridgeConfig.CommandKeybind entry : config.commandKeybinds) {
-			String normalizedInput = normalizeKeybindInput(entry.input);
-			String normalizedCommand = normalizeCommandInput(entry.command);
-			if (normalizedInput == null || normalizedCommand == null) {
-				continue;
-			}
-			InputConstants.Key key = parseInputKey(normalizedInput);
-			if (key == null) {
-				continue;
-			}
-			trackedCommandKeybinds.add(new TrackedCommandKeybind(normalizedInput, normalizedCommand, key));
-		}
-	}
-
-	private void pollCommandKeybinds(Minecraft client) {
-		if (client.player == null || client.getConnection() == null || client.screen != null) {
-			releaseAllCommandKeybinds();
-			return;
-		}
-		var window = client.getWindow();
-		List<TrackedCommandKeybind> pressed = new ArrayList<>();
-		synchronized (this) {
-			for (TrackedCommandKeybind keybind : trackedCommandKeybinds) {
-				boolean down = isInputDown(window, keybind.key());
-				if (down && !keybind.down()) {
-					pressed.add(keybind);
-				}
-				keybind.setDown(down);
-			}
-		}
-		for (TrackedCommandKeybind keybind : pressed) {
-			sendConfiguredCommand(keybind.command());
-		}
-	}
-
-	private synchronized void releaseAllCommandKeybinds() {
-		for (TrackedCommandKeybind keybind : trackedCommandKeybinds) {
-			keybind.setDown(false);
-		}
-	}
-
-	private void sendConfiguredCommand(String commandLine) {
-		Minecraft client = Minecraft.getInstance();
-		var connection = client.getConnection();
-		if (connection == null) {
-			return;
-		}
-		String outgoing = rewriteOutgoingCommand(commandLine);
-		connection.sendCommand(outgoing != null ? outgoing : normalizeTargetCommand(commandLine));
-	}
-
-	private String rewriteCommandAliasOnce(String normalizedInput) {
-		BridgeConfig.CommandAlias best = null;
-		for (BridgeConfig.CommandAlias entry : config.commandAliases) {
-			String alias = normalizeCommandInput(entry.alias);
-			String target = normalizeCommandInput(entry.command);
-			if (alias == null || target == null || alias.equalsIgnoreCase(target)) {
-				continue;
-			}
-			if (normalizedInput.equalsIgnoreCase(alias) || normalizedInput.toLowerCase(Locale.ROOT).startsWith(alias.toLowerCase(Locale.ROOT) + " ")) {
-				if (best == null || alias.length() > best.alias.length()) {
-					best = new BridgeConfig.CommandAlias(alias, target);
-				}
-			}
-		}
-		if (best == null) {
-			return null;
-		}
-		if (normalizedInput.length() == best.alias.length()) {
-			return best.command;
-		}
-		return best.command + normalizedInput.substring(best.alias.length());
-	}
-
-	public static String describeKeybindInput(String input) {
-		InputConstants.Key key = parseInputKey(input);
-		return key == null ? input : key.getDisplayName().getString();
-	}
-
-	public static String normalizeKeybindInput(String input) {
-		if (input == null) {
-			return null;
-		}
-		String normalized = input.trim();
-		if (normalized.isEmpty()) {
-			return null;
-		}
-		String lower = normalized.toLowerCase(Locale.ROOT);
-		if (lower.startsWith("key.keyboard.") || lower.startsWith("key.mouse.") || lower.startsWith("scancode.")) {
-			return lower;
-		}
-		if (lower.startsWith("mouse:")) {
-			return normalizeMouseInput(lower.substring("mouse:".length()).trim());
-		}
-		if (lower.startsWith("mouse.")) {
-			return normalizeMouseInput(lower.substring("mouse.".length()).trim());
-		}
-		if (lower.startsWith("keyboard:")) {
-			return normalizeKeyboardInput(lower.substring("keyboard:".length()).trim());
-		}
-		if (lower.startsWith("key:")) {
-			return normalizeKeyboardInput(lower.substring("key:".length()).trim());
-		}
-		if (normalized.length() == 1) {
-			return normalizeKeyboardInput(normalized);
-		}
-		InputConstants.Key key = parseInputKey(normalized);
-		return key == null ? null : key.getName();
-	}
-
-	private static String normalizeKeyboardInput(String token) {
-		if (token.isEmpty()) {
-			return null;
-		}
-		if (token.length() == 1) {
-			char value = Character.toLowerCase(token.charAt(0));
-			if ((value >= 'a' && value <= 'z') || (value >= '0' && value <= '9')) {
-				return parseInputKey("key.keyboard." + value).getName();
-			}
-		}
-		InputConstants.Key key = parseInputKey(token.startsWith("key.keyboard.") ? token : "key.keyboard." + token.toLowerCase(Locale.ROOT));
-		return key == null ? null : key.getName();
-	}
-
-	private static String normalizeMouseInput(String token) {
-		if (token.isEmpty()) {
-			return null;
-		}
-		return switch (token) {
-			case "left", "1" -> InputConstants.Type.MOUSE.getOrCreate(GLFW.GLFW_MOUSE_BUTTON_LEFT).getName();
-			case "right", "2" -> InputConstants.Type.MOUSE.getOrCreate(GLFW.GLFW_MOUSE_BUTTON_RIGHT).getName();
-			case "middle", "3" -> InputConstants.Type.MOUSE.getOrCreate(GLFW.GLFW_MOUSE_BUTTON_MIDDLE).getName();
-			case "4", "button4", "back" -> InputConstants.Type.MOUSE.getOrCreate(GLFW.GLFW_MOUSE_BUTTON_4).getName();
-			case "5", "button5", "forward" -> InputConstants.Type.MOUSE.getOrCreate(GLFW.GLFW_MOUSE_BUTTON_5).getName();
-			default -> {
-				InputConstants.Key key = parseInputKey(token.startsWith("key.mouse.") ? token : "key.mouse." + token.toLowerCase(Locale.ROOT));
-				yield key == null ? null : key.getName();
-			}
-		};
-	}
-
-	private static InputConstants.Key parseInputKey(String input) {
-		try {
-			InputConstants.Key key = InputConstants.getKey(input);
-			return key.equals(InputConstants.UNKNOWN) ? null : key;
-		} catch (IllegalArgumentException ex) {
-			return null;
-		}
-	}
-
-	private static boolean isInputDown(com.mojang.blaze3d.platform.Window window, InputConstants.Key key) {
-		return key.getType() == InputConstants.Type.MOUSE ? GLFW.glfwGetMouseButton(window.handle(), key.getValue()) == GLFW.GLFW_PRESS : InputConstants.isKeyDown(window, key.getValue());
-	}
-
-	private static String normalizeTargetCommand(String command) {
-		return normalizeCommandInput(command);
-	}
-
-	private static String normalizeStoredCommand(String command) {
-		String normalized = normalizeCommandInput(command);
-		return normalized == null ? null : "/" + normalized;
-	}
-
-	private static String normalizeCommandInput(String command) {
-		if (command == null) {
-			return null;
-		}
-		String normalized = command.trim();
-		if (normalized.isEmpty()) {
-			return null;
-		}
-		if (normalized.startsWith("/")) {
-			normalized = normalized.substring(1).trim();
-		}
-		return normalized.isEmpty() ? null : normalized;
-	}
-
-	private static String normalizeCommandDisplay(String command) {
-		String normalized = normalizeStoredCommand(command);
-		return normalized == null ? "/" : normalized;
-	}
-
 	/** Open the chat emote picker, centered in the chat screen. */
 	private int showEmojis(FabricClientCommandSource source) {
 		java.util.List<String> codes = EmoteRegistry.shortcodes();
@@ -3324,39 +2563,6 @@ public final class EdenModClient implements ClientModInitializer {
 	private static final java.util.Set<String> GUILD_ONLY_COMMANDS = java.util.Set.of("online", "wars", "cycle", "aspects", "emeralds", "warpay", "rewards", "gift", "dump", "deduct", "ally", "radiance", "reply", "logscan");
 
 	private static final List<HelpEntry> HELP_ENTRIES = List.of(new HelpEntry("/eden config", "open the config screen"), new HelpEntry("/eden online", "who's connected to the bridge"), new HelpEntry("/eden mail <player> <message>", "leave a member a message for their next login"), new HelpEntry("/eden mail open", "read your unread mail"), new HelpEntry("/eden cf", "flip a coin"), new HelpEntry("/eden diceroll", "roll a die"), new HelpEntry("/eden tc <message>", "chat with travelers and members (alias /e)"), new HelpEntry("/eden wars [days]", "guild war counts (same as Discord)"), new HelpEntry("/eden emojis", "open the chat emote picker"), new HelpEntry("/eden cycle", "open the promotion cycle leaderboard"), new HelpEntry("/eden wiki <query>", "look up a Wynncraft wiki page"), new HelpEntry("/eden party", "list open parties (click to join)"), new HelpEntry("/eden party create <raid> [note]", "open a raid party"), new HelpEntry("/eden party join <id>", "join a party"), new HelpEntry("/eden party leave [id]", "leave your party"), new HelpEntry("/eden party disband", "disband your hosted party"), new HelpEntry("/eden anni <size> [note]", "open an Annihilation party (2-10)"), new HelpEntry("/eden command alias", "open the command alias editor"), new HelpEntry("/eden command keybind", "open the command keybind editor"), new HelpEntry("/eden update", "check for a pending update"), new HelpEntry("/eden update download", "download the update now (applies on exit)"), new HelpEntry("/eden aspects pending", "members' pending aspects — Chiefs only"), new HelpEntry("/eden gift <member> <aspect|emerald|tome> <amount>", "gift guild rewards — Chiefs only"), new HelpEntry("/eden dump <member>", "gift all guild-bank emeralds to a member — Chiefs only"), new HelpEntry("/eden deduct <aspects|emeralds> <member> <amount>", "deduct a payout from pending rewards — Chiefs only"), new HelpEntry("/eden ally view", "view guild ally activity (most inactive to active)"), new HelpEntry("/eden ally add <name>", "add a guild ally — Strategist+ only"), new HelpEntry("/eden ally remove <name>", "remove a guild ally — Strategist+ only"), new HelpEntry("/eden radiance add <ign>", "send a 1-to-1 Radiance link request"), new HelpEntry("/eden radiance disconnect", "unlink from your Radiance partner"), new HelpEntry("/eden radiance view", "view Radiance link status and settings"), new HelpEntry("/eden rewards", "check your pending aspects/emeralds/warpay and opt-out status"), new HelpEntry("/eden aspects optout [true|false]", "opt out of or into receiving aspects"), new HelpEntry("/eden emeralds optout [true|false]", "opt out of or into receiving emeralds"), new HelpEntry("/eden warpay optout [true|false]", "opt out of or into receiving warpay"), new HelpEntry("/eden help", "this help screen"));
-
-	private static final class TrackedCommandKeybind {
-		private final String input;
-		private final String command;
-		private final InputConstants.Key key;
-		private boolean down;
-
-		private TrackedCommandKeybind(String input, String command, InputConstants.Key key) {
-			this.input = input;
-			this.command = command;
-			this.key = key;
-		}
-
-		private String input() {
-			return input;
-		}
-
-		private String command() {
-			return command;
-		}
-
-		private InputConstants.Key key() {
-			return key;
-		}
-
-		private boolean down() {
-			return down;
-		}
-
-		private void setDown(boolean down) {
-			this.down = down;
-		}
-	}
 
 	/** Print the in-game command list client-side. */
 	private void showHelp(FabricClientCommandSource source) {
@@ -3594,28 +2800,9 @@ public final class EdenModClient implements ClientModInitializer {
 		tel.eden.mod.map.TerritoryMapScreen.resetSavedFilters();
 		tel.eden.mod.map.TerritoryManageMapScreen.resetSavedState();
 		Minecraft.getInstance().execute(tel.eden.mod.map.TerritoryMapTexture::releaseNow);
-		cycleGuiSeq.incrementAndGet();
-		cycleGuiPendingId.set(0);
-		cyclePrintSeq.incrementAndGet();
-		cyclePrintPendingId.set(0);
-		lifetimeRequestSeq.incrementAndGet();
-		lifetimeRequestPendingId.set(0);
+		cycleLeaderboards.reset();
 		wikiRequestSeq.incrementAndGet();
 		wikiPendingId.set(0);
-		knownCycleLeaderboard = null;
-		cycleLeaderboardGeneration.set(0);
-		cycleLeaderboardError = "";
-		cycleLeaderboardErrorAtMs = 0L;
-		knownLifetimeLeaderboard = null;
-		lifetimeLeaderboardGeneration.set(0);
-		lifetimeLeaderboardError = "";
-		lifetimeLeaderboardErrorAtMs = 0L;
-		concludedCyclesByCode.clear();
-		pendingCyclePrintCode = null;
-		pendingCycleGuiCode = null;
-		pendingLifetimeFilter = null;
-		lastCycleQueryAtMs = 0L;
-		lastLifetimeQueryAtMs = 0L;
 		tel.eden.mod.chat.ImagePreviewManager.clear();
 		// Before the socket goes: an outstanding deduct must not outlive the session that
 		// made it, or it resurfaces at the next connect naming a player from another
@@ -3964,7 +3151,7 @@ public final class EdenModClient implements ClientModInitializer {
 	 * built inside {@code execute} because the formatter touches the font/text
 	 * splitter, which must run on the client thread (not the WebSocket thread).
 	 */
-	private void display(java.util.function.Supplier<Component> builder) {
+	void display(java.util.function.Supplier<Component> builder) {
 		display(builder, true);
 	}
 

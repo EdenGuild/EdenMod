@@ -11,6 +11,7 @@ import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 import org.lwjgl.glfw.GLFW;
+import tel.eden.mod.CommandShortcuts;
 import tel.eden.mod.EdenModClient;
 import tel.eden.mod.config.BridgeConfig;
 
@@ -80,7 +81,7 @@ public final class CommandKeybindScreen extends EdenReferenceScreen {
 
 	private void loadRows() {
 		rows.clear();
-		for (BridgeConfig.CommandKeybind keybind : mod.commandKeybinds()) {
+		for (BridgeConfig.CommandKeybind keybind : mod.commandShortcuts().commandKeybinds()) {
 			rows.add(new KeybindRow(keybind.command, keybind.input));
 		}
 	}
@@ -113,7 +114,7 @@ public final class CommandKeybindScreen extends EdenReferenceScreen {
 		for (KeybindRow row : rows) {
 			keybinds.add(new BridgeConfig.CommandKeybind(row.input, row.command));
 		}
-		return mod.replaceCommandKeybinds(keybinds);
+		return mod.commandShortcuts().replaceCommandKeybinds(keybinds);
 	}
 
 	private void refreshButtons() {
@@ -312,7 +313,7 @@ public final class CommandKeybindScreen extends EdenReferenceScreen {
 			stopCapturingKeybind();
 			return;
 		}
-		String normalizedInput = EdenModClient.normalizeKeybindInput(input);
+		String normalizedInput = CommandShortcuts.normalizeKeybindInput(input);
 		if (normalizedInput == null) {
 			stopCapturingKeybind();
 			return;
@@ -465,7 +466,7 @@ public final class CommandKeybindScreen extends EdenReferenceScreen {
 	}
 
 	private String displayKeybind(String value) {
-		return value == null || value.isBlank() ? KEYBIND_EXAMPLE : EdenModClient.describeKeybindInput(value);
+		return value == null || value.isBlank() ? KEYBIND_EXAMPLE : CommandShortcuts.describeKeybindInput(value);
 	}
 
 	private String normalizeForDisplay(String value) {
