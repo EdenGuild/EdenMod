@@ -299,4 +299,14 @@ class TerritoryMapDataTest {
 		assertEquals("detlas", TerritoryMapData.normalizeTerritoryKey("Detlas"));
 		assertEquals("", TerritoryMapData.normalizeTerritoryKey(null));
 	}
+
+	@Test
+	void detailTilesSkipViewportExceedingCap() {
+		List<TerritoryMapData.MapTileSpec> specs = new java.util.ArrayList<>();
+		for (int i = 0; i < TerritoryMapTiles.MAX_VISIBLE_FOR_DETAIL + 1; i++) {
+			specs.add(new TerritoryMapData.MapTileSpec("Tile-" + i, "Reference/maps/t-" + i + ".png", i * 100, 0, i * 100 + 99, 99, "0123456789abcdef0123456789abcdef"));
+		}
+		assertEquals(TerritoryMapTiles.MAX_VISIBLE_FOR_DETAIL, TerritoryMapTiles.filterIntersectingForDetail(specs, 0, 0, 1199, 99).size());
+		assertTrue(TerritoryMapTiles.filterIntersectingForDetail(specs, 0, 0, 1299, 99).isEmpty());
+	}
 }
