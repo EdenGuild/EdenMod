@@ -30,6 +30,7 @@ import net.minecraft.world.item.ItemStack;
 import org.lwjgl.glfw.GLFW;
 import tel.eden.mod.EdenModClient;
 import tel.eden.mod.config.BridgeConfig;
+import tel.eden.mod.gui.EdenBackdrop;
 import tel.eden.mod.gui.TerritoryMenuPanel;
 import tel.eden.mod.gui.TerritoryUpgradeGuideOverlay;
 import tel.eden.mod.map.TerritoryManagementSession.ApplyState;
@@ -51,7 +52,7 @@ import tel.eden.mod.war.eco.TerritoryPreset;
  * Custom guild territory management map screen mirroring Wynntils' scheme, HQ startup,
  * lore parser, colors, and in-menu Manage fallback on top of Eden Map.
  */
-public final class TerritoryManageMapScreen extends Screen {
+public final class TerritoryManageMapScreen extends Screen implements EdenBackdrop {
 	private static final String WYNNTILS_SCREEN_CLASS = "com.wynntils.screens.territorymanagement.TerritoryManagementScreen";
 	private static final long SHIFT_BYPASS_WINDOW_MS = 1_500L;
 	private static final long COMMAND_FALLBACK_DELAY_TICKS = 12L;

@@ -28,6 +28,7 @@ import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.entity.player.PlayerSkin;
 import org.lwjgl.glfw.GLFW;
 import tel.eden.mod.EdenModClient;
+import tel.eden.mod.gui.EdenBackdrop;
 import tel.eden.mod.map.TerritoryMapData.ColorMode;
 import tel.eden.mod.map.TerritoryMapData.MapGuild;
 import tel.eden.mod.map.TerritoryMapData.MapResource;
@@ -50,7 +51,7 @@ import tel.eden.mod.war.AttackTimerMenu.ActiveAttack;
  * with Wynntils-style in-game shortcuts ({@code Shift+Right-Click} to manage,
  * {@code Middle-Click} for compass, and live player cursor).
  */
-public final class TerritoryMapScreen extends Screen {
+public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 	static final Identifier HQ_ICON = Identifier.parse("edenmod:textures/map/icons/hq.png");
 	static final float MIN_SCALE = 0.04f;
 	static final float MAX_SCALE = 6.0f;
