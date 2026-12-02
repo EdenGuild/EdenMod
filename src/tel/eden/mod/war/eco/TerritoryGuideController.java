@@ -508,6 +508,10 @@ public final class TerritoryGuideController {
 	}
 
 	private static final java.util.regex.Pattern CLEAN_NAME_REGEX = java.util.regex.Pattern.compile("([A-Za-z0-9][A-Za-z0-9'\\-\\.\\s]+)");
+	private static List<String> cachedKnownNamesRef = null;
+	private static Map<String, String> cachedKnownCanonical = Map.of();
+	private static TerritoryPreset cachedPresetRef = null;
+	private static Map<String, String> cachedPresetCanonical = Map.of();
 
 	public static String cleanName(String name) {
 		if (name == null) {
@@ -528,24 +532,37 @@ public final class TerritoryGuideController {
 		return clean;
 	}
 
+	private static Map<String, String> buildCanonicalLookup(Iterable<String> names) {
+		Map<String, String> map = new HashMap<>();
+		for (String raw : names) {
+			String cleaned = cleanName(raw);
+			map.putIfAbsent(cleaned.toLowerCase(java.util.Locale.ROOT), cleaned);
+		}
+		return map;
+	}
+
 	public static String canonicalTerritoryName(String name) {
 		if (name == null || name.isBlank()) {
 			return "";
 		}
 		String clean = cleanName(name);
-		for (String known : tel.eden.mod.war.TerritoryData.territoryNames()) {
-			if (cleanName(known).equalsIgnoreCase(clean)) {
-				return cleanName(known);
-			}
+		String key = clean.toLowerCase(java.util.Locale.ROOT);
+		List<String> knownRef = tel.eden.mod.war.TerritoryData.territoryNames();
+		if (knownRef != cachedKnownNamesRef) {
+			cachedKnownCanonical = knownRef != null ? buildCanonicalLookup(knownRef) : Map.of();
+			cachedKnownNamesRef = knownRef;
 		}
-		if (activePreset != null && activePreset.territories() != null) {
-			for (String presetTerr : activePreset.territories().keySet()) {
-				if (cleanName(presetTerr).equalsIgnoreCase(clean)) {
-					return cleanName(presetTerr);
-				}
-			}
+		String match = cachedKnownCanonical.get(key);
+		if (match != null) {
+			return match;
 		}
-		return clean;
+		TerritoryPreset preset = activePreset;
+		if (preset != cachedPresetRef) {
+			cachedPresetCanonical = (preset != null && preset.territories() != null) ? buildCanonicalLookup(preset.territories().keySet()) : Map.of();
+			cachedPresetRef = preset;
+		}
+		match = cachedPresetCanonical.get(key);
+		return match != null ? match : clean;
 	}
 
 	public static int remainingClicks(TerritoryPreset.TerritoryLoadout current, TerritoryPreset.TerritoryLoadout target) {

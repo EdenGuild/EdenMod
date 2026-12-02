@@ -232,6 +232,7 @@ public final class BridgeConfigScreen extends EdenScreen {
 		addToggleRow(Category.PARTY_RAIDS, "Light Tower guide beam", () -> config.lightTowerBeam, v -> config.lightTowerBeam = v, "On", "Off", true);
 
 		// War & Territory
+		addToggleRow(Category.WAR, "Custom territory management screen", () -> config.customTerritoryManagementScreen, v -> config.customTerritoryManagementScreen = v, "On", "Off", true);
 		addToggleRow(Category.WAR, "Attack timers HUD", () -> config.warAttackTimers, v -> config.warAttackTimers = v, "On", "Off", true);
 		AttackTimerRowsSlider rowsSlider = new AttackTimerRowsSlider(CONTROL_W, 20);
 		addSliderRow(Category.WAR, "Max attack-timer rows", rowsSlider, rowsSlider::syncFromConfig, () -> config.warAttackTimerMaxRows = 14);

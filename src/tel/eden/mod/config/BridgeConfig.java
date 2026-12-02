@@ -149,6 +149,9 @@ public final class BridgeConfig {
 	/** Green in-world beacon marking the soonest upcoming territory attack. */
 	public boolean warGreenBeacon = true;
 
+	/** Replace Wynncraft/Wynntils' guild territory management chest menu with Eden's map screen. */
+	public boolean customTerritoryManagementScreen = true;
+
 	// ---- Dropped item scaling ---------------------------------------------------
 
 	public static final float GROUND_ITEM_MIN_SCALE = 0.1f;
