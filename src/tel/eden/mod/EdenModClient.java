@@ -198,8 +198,11 @@ public final class EdenModClient implements ClientModInitializer {
 	private KeyMapping openEmotePickerKey;
 	private KeyMapping openTerritoryMapKey;
 	private BridgeWebSocketClient socket;
-	// Mail ids already shown this session; the bot can re-send before our ack lands.
+	// Mail ids already announced this connection, so a world swap's re-send stays quiet;
+	// cleared on disconnect so the next login announces unread mail again.
 	private final Set<Long> shownMailIds = java.util.concurrent.ConcurrentHashMap.newKeySet();
+	// Unread mail from the bot's latest push, shown and acked by /eden mail open.
+	private volatile List<MailEntry> mailInbox = List.of();
 	// The in-flight giftLockAcquire's result slot: onGiftLockReply completes it (from
 	// the bridge's read thread), GuildRewards.GiftLockGateway.acquire() blocks on it
 	// (from the reward worker thread). At most one acquire is ever outstanding —
@@ -893,7 +896,7 @@ public final class EdenModClient implements ClientModInitializer {
 			})).then(ClientCommandManager.literal("online").requires(guildOnly).executes(ctx -> {
 				requestOnline(ctx.getSource());
 				return 1;
-			})).then(ClientCommandManager.literal("mail").then(ClientCommandManager.argument("player", StringArgumentType.word()).suggests(this::suggestMembers).then(ClientCommandManager.argument("message", StringArgumentType.greedyString()).executes(ctx -> sendMail(ctx.getSource(), StringArgumentType.getString(ctx, "player"), StringArgumentType.getString(ctx, "message")))))).then(ClientCommandManager.literal("aspects").requires(guildOnly).then(ClientCommandManager.literal("pending").executes(ctx -> {
+			})).then(ClientCommandManager.literal("mail").then(ClientCommandManager.literal("open").executes(ctx -> openMail(ctx.getSource()))).then(ClientCommandManager.argument("player", StringArgumentType.word()).suggests(this::suggestMembers).then(ClientCommandManager.argument("message", StringArgumentType.greedyString()).executes(ctx -> sendMail(ctx.getSource(), StringArgumentType.getString(ctx, "player"), StringArgumentType.getString(ctx, "message")))))).then(ClientCommandManager.literal("aspects").requires(guildOnly).then(ClientCommandManager.literal("pending").executes(ctx -> {
 				requestAspectsPending(ctx.getSource());
 				return 1;
 			})).then(ClientCommandManager.literal("optout").executes(ctx -> toggleRewardOptOut("aspects", true)).then(ClientCommandManager.argument("enabled", com.mojang.brigadier.arguments.BoolArgumentType.bool()).executes(ctx -> toggleRewardOptOut("aspects", com.mojang.brigadier.arguments.BoolArgumentType.getBool(ctx, "enabled"))))).then(ClientCommandManager.literal("optin").executes(ctx -> toggleRewardOptOut("aspects", false))).then(ClientCommandManager.literal("status").executes(ctx -> queryRewardStatus()))).then(ClientCommandManager.literal("emeralds").requires(guildOnly).then(ClientCommandManager.literal("optout").executes(ctx -> toggleRewardOptOut("emeralds", true)).then(ClientCommandManager.argument("enabled", com.mojang.brigadier.arguments.BoolArgumentType.bool()).executes(ctx -> toggleRewardOptOut("emeralds", com.mojang.brigadier.arguments.BoolArgumentType.getBool(ctx, "enabled"))))).then(ClientCommandManager.literal("optin").executes(ctx -> toggleRewardOptOut("emeralds", false))).then(ClientCommandManager.literal("status").executes(ctx -> queryRewardStatus()))).then(ClientCommandManager.literal("warpay").requires(guildOnly).executes(ctx -> queryRewardStatus()).then(ClientCommandManager.literal("optout").executes(ctx -> toggleRewardOptOut("warpay", true)).then(ClientCommandManager.argument("enabled", com.mojang.brigadier.arguments.BoolArgumentType.bool()).executes(ctx -> toggleRewardOptOut("warpay", com.mojang.brigadier.arguments.BoolArgumentType.getBool(ctx, "enabled"))))).then(ClientCommandManager.literal("optin").executes(ctx -> toggleRewardOptOut("warpay", false))).then(ClientCommandManager.literal("status").executes(ctx -> queryRewardStatus()))).then(ClientCommandManager.literal("rewards").requires(guildOnly).executes(ctx -> queryRewardStatus()).then(ClientCommandManager.literal("status").executes(ctx -> queryRewardStatus()))).then(ClientCommandManager.literal("cf").executes(ctx -> {
@@ -1559,31 +1562,32 @@ public final class EdenModClient implements ClientModInitializer {
 				public void onMailDelivery(java.util.List<MailEntry> mails) {
 					Minecraft mc = Minecraft.getInstance();
 					mc.execute(() -> {
-						// No player (mid world swap): leave it unacked so the bot re-sends on the next world entry.
+						// No player (mid world swap): the bot re-sends on the next world entry.
 						if (mc.player == null) {
 							return;
 						}
+						// Each push carries all unread mail. It waits for /eden mail open, which acks
+						// it; this only announces mail not yet announced this connection.
+						mailInbox = List.copyOf(mails);
 						List<MailEntry> fresh = mails.stream().filter(m -> shownMailIds.add(m.id())).toList();
-						for (MailEntry mail : fresh) {
-							Component line = DiscordChatFormatter.pill("mail", mail.from() + " (" + AspectGiveawayScreen.formatAge(mail.sentAt()) + "): " + mail.content());
-							if (!WynntilsChatBridge.sendToTab(line)) {
-								mc.player.displayClientMessage(line, false);
-							}
+						if (fresh.isEmpty()) {
+							return;
 						}
-						if (!fresh.isEmpty()) {
-							Component title = Component.literal(fresh.size() == 1 ? "New Eden mail" : fresh.size() + " new Eden mails");
-							Component body = Component.literal("From " + String.join(", ", fresh.stream().map(MailEntry::from).distinct().toList()) + " — see chat");
-							SystemToast.addOrUpdate(mc.getToastManager(), SystemToast.SystemToastId.PERIODIC_NOTIFICATION, title, body);
-							if (config.mailSound) {
-								// Envelope rustle, then a two-note "ding-ding": vanilla sounds no Wynncraft cue uses.
-								mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.BOOK_PAGE_TURN, 1.0f));
-								mc.getSoundManager().playDelayed(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_CHIME, 1.0f), 4);
-								mc.getSoundManager().playDelayed(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_CHIME, 1.5f), 8);
-							}
+						String from = String.join(", ", fresh.stream().map(MailEntry::from).distinct().toList());
+						String unread = mails.size() == 1 ? "1 unread mail" : mails.size() + " unread mails";
+						Style open = Style.EMPTY.withColor(ChatFormatting.GREEN).withUnderlined(true).withClickEvent(new ClickEvent.RunCommand("/eden mail open")).withHoverEvent(new HoverEvent.ShowText(Component.literal("/eden mail open")));
+						Component line = DiscordChatFormatter.pill("mail", "You have " + unread + " (new from " + from + ")  ").copy().append(Component.literal("[Open]").setStyle(open));
+						if (!WynntilsChatBridge.sendToTab(line)) {
+							mc.player.displayClientMessage(line, false);
 						}
-						BridgeWebSocketClient current = socket;
-						if (current != null) {
-							current.sendMailAck(mails.stream().map(MailEntry::id).toList());
+						Component title = Component.literal("You have " + unread);
+						Component body = Component.literal("From " + from + " — /eden mail open");
+						SystemToast.addOrUpdate(mc.getToastManager(), SystemToast.SystemToastId.PERIODIC_NOTIFICATION, title, body);
+						if (config.mailSound) {
+							// Envelope rustle, then a two-note "ding-ding": vanilla sounds no Wynncraft cue uses.
+							mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.BOOK_PAGE_TURN, 1.0f));
+							mc.getSoundManager().playDelayed(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_CHIME, 1.0f), 4);
+							mc.getSoundManager().playDelayed(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_CHIME, 1.5f), 8);
 						}
 					});
 				}
@@ -1801,6 +1805,24 @@ public final class EdenModClient implements ClientModInitializer {
 		}, "edenmod-update-download");
 		thread.setDaemon(true);
 		thread.start();
+	}
+
+	/** Show the unread mail from the bot's latest push, then ack it so it isn't sent again. */
+	private int openMail(FabricClientCommandSource source) {
+		List<MailEntry> mails = mailInbox;
+		if (mails.isEmpty()) {
+			source.sendFeedback(DiscordChatFormatter.pill("mail", "No unread mail."));
+			return 1;
+		}
+		mailInbox = List.of();
+		for (MailEntry mail : mails) {
+			source.sendFeedback(DiscordChatFormatter.pill("mail", mail.from() + " (" + AspectGiveawayScreen.formatAge(mail.sentAt()) + "): " + mail.content()));
+		}
+		BridgeWebSocketClient current = socket;
+		if (current != null) {
+			current.sendMailAck(mails.stream().map(MailEntry::id).toList());
+		}
+		return 1;
 	}
 
 	private int sendMail(FabricClientCommandSource source, String player, String message) {
@@ -3280,7 +3302,7 @@ public final class EdenModClient implements ClientModInitializer {
 
 	private static final java.util.Set<String> GUILD_ONLY_COMMANDS = java.util.Set.of("online", "wars", "cycle", "aspects", "emeralds", "warpay", "rewards", "gift", "dump", "deduct", "ally", "radiance", "reply", "logscan");
 
-	private static final List<HelpEntry> HELP_ENTRIES = List.of(new HelpEntry("/eden config", "open the config screen"), new HelpEntry("/eden online", "who's connected to the bridge"), new HelpEntry("/eden mail <player> <message>", "leave a member a message for their next login"), new HelpEntry("/eden cf", "flip a coin"), new HelpEntry("/eden diceroll", "roll a die"), new HelpEntry("/eden tc <message>", "chat with travelers and members (alias /e)"), new HelpEntry("/eden wars [days]", "guild war counts (same as Discord)"), new HelpEntry("/eden emojis", "open the chat emote picker"), new HelpEntry("/eden cycle", "open the promotion cycle leaderboard"), new HelpEntry("/eden wiki <query>", "look up a Wynncraft wiki page"), new HelpEntry("/eden party", "list open parties (click to join)"), new HelpEntry("/eden party create <raid> [note]", "open a raid party"), new HelpEntry("/eden party join <id>", "join a party"), new HelpEntry("/eden party leave [id]", "leave your party"), new HelpEntry("/eden party disband", "disband your hosted party"), new HelpEntry("/eden anni <size> [note]", "open an Annihilation party (2-10)"), new HelpEntry("/eden command alias", "open the command alias editor"), new HelpEntry("/eden command keybind", "open the command keybind editor"), new HelpEntry("/eden update", "check for a pending update"), new HelpEntry("/eden update download", "download the update now (applies on exit)"), new HelpEntry("/eden aspects pending", "members' pending aspects — Chiefs only"), new HelpEntry("/eden gift <member> <aspect|emerald|tome> <amount>", "gift guild rewards — Chiefs only"), new HelpEntry("/eden dump <member>", "gift all guild-bank emeralds to a member — Chiefs only"), new HelpEntry("/eden deduct <aspects|emeralds> <member> <amount>", "deduct a payout from pending rewards — Chiefs only"), new HelpEntry("/eden ally view", "view guild ally activity (most inactive to active)"), new HelpEntry("/eden ally add <name>", "add a guild ally — Strategist+ only"), new HelpEntry("/eden ally remove <name>", "remove a guild ally — Strategist+ only"), new HelpEntry("/eden radiance add <ign>", "send a 1-to-1 Radiance link request"), new HelpEntry("/eden radiance disconnect", "unlink from your Radiance partner"), new HelpEntry("/eden radiance view", "view Radiance link status and settings"), new HelpEntry("/eden rewards", "check your pending aspects/emeralds/warpay and opt-out status"), new HelpEntry("/eden aspects optout [true|false]", "opt out of or into receiving aspects"), new HelpEntry("/eden emeralds optout [true|false]", "opt out of or into receiving emeralds"), new HelpEntry("/eden warpay optout [true|false]", "opt out of or into receiving warpay"), new HelpEntry("/eden help", "this help screen"));
+	private static final List<HelpEntry> HELP_ENTRIES = List.of(new HelpEntry("/eden config", "open the config screen"), new HelpEntry("/eden online", "who's connected to the bridge"), new HelpEntry("/eden mail <player> <message>", "leave a member a message for their next login"), new HelpEntry("/eden mail open", "read your unread mail"), new HelpEntry("/eden cf", "flip a coin"), new HelpEntry("/eden diceroll", "roll a die"), new HelpEntry("/eden tc <message>", "chat with travelers and members (alias /e)"), new HelpEntry("/eden wars [days]", "guild war counts (same as Discord)"), new HelpEntry("/eden emojis", "open the chat emote picker"), new HelpEntry("/eden cycle", "open the promotion cycle leaderboard"), new HelpEntry("/eden wiki <query>", "look up a Wynncraft wiki page"), new HelpEntry("/eden party", "list open parties (click to join)"), new HelpEntry("/eden party create <raid> [note]", "open a raid party"), new HelpEntry("/eden party join <id>", "join a party"), new HelpEntry("/eden party leave [id]", "leave your party"), new HelpEntry("/eden party disband", "disband your hosted party"), new HelpEntry("/eden anni <size> [note]", "open an Annihilation party (2-10)"), new HelpEntry("/eden command alias", "open the command alias editor"), new HelpEntry("/eden command keybind", "open the command keybind editor"), new HelpEntry("/eden update", "check for a pending update"), new HelpEntry("/eden update download", "download the update now (applies on exit)"), new HelpEntry("/eden aspects pending", "members' pending aspects — Chiefs only"), new HelpEntry("/eden gift <member> <aspect|emerald|tome> <amount>", "gift guild rewards — Chiefs only"), new HelpEntry("/eden dump <member>", "gift all guild-bank emeralds to a member — Chiefs only"), new HelpEntry("/eden deduct <aspects|emeralds> <member> <amount>", "deduct a payout from pending rewards — Chiefs only"), new HelpEntry("/eden ally view", "view guild ally activity (most inactive to active)"), new HelpEntry("/eden ally add <name>", "add a guild ally — Strategist+ only"), new HelpEntry("/eden ally remove <name>", "remove a guild ally — Strategist+ only"), new HelpEntry("/eden radiance add <ign>", "send a 1-to-1 Radiance link request"), new HelpEntry("/eden radiance disconnect", "unlink from your Radiance partner"), new HelpEntry("/eden radiance view", "view Radiance link status and settings"), new HelpEntry("/eden rewards", "check your pending aspects/emeralds/warpay and opt-out status"), new HelpEntry("/eden aspects optout [true|false]", "opt out of or into receiving aspects"), new HelpEntry("/eden emeralds optout [true|false]", "opt out of or into receiving emeralds"), new HelpEntry("/eden warpay optout [true|false]", "opt out of or into receiving warpay"), new HelpEntry("/eden help", "this help screen"));
 
 	private static final class TrackedCommandKeybind {
 		private final String input;
@@ -3507,6 +3529,8 @@ public final class EdenModClient implements ClientModInitializer {
 
 	private synchronized void disconnect() {
 		partyCommandGeneration.incrementAndGet();
+		shownMailIds.clear();
+		mailInbox = List.of();
 		onWynncraft = false;
 		loginPending = false;
 		currentWynnWorld = "";

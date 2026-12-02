@@ -31,4 +31,33 @@ class CustomItemTexturesTest {
 		assertEquals("GS", label("potion", "Walk Speed +15%", "Gathering Speed +15%"));
 		assertEquals("WS", label("food", "Walk Speed +18%"));
 	}
+
+	@Test
+	void negativeHealingEfficiencyIsADrawbackNotTheStat() {
+		assertEquals("WD", label("potion", "Healing Efficiency -14%", "Water Damage +72%"));
+		assertEquals("WD", label("scroll", "Healing Efficiency -19%", "Water Damage +88%"));
+		assertEquals("HE", label("potion", "Healing Efficiency +20%"));
+		assertEquals("HE", label("food", "+20% Healing Efficiency"));
+	}
+
+	@Test
+	void elementalDamageBeatsHealth() {
+		assertEquals("ELE", label("potion", "Health +1,286", "Reflection +12%", "Thorns +13%", "Elemental Damage +13%"));
+		assertEquals("HP", label("potion", "Health +1,286", "Elemental Damage -13%"));
+	}
+
+	@Test
+	void rawSpellDamageFoodIsSdr() {
+		assertEquals("SDR", label("food", "Gathering Speed +18%", "Fire Damage +29%", "Spell Damage +100"));
+		assertEquals("SDR", label("food", "+100 Spell Damage"));
+		assertEquals("SD", label("food", "Spell Damage +20%"));
+		assertEquals("GS", label("food", "Walk Speed +18%", "Gathering Speed +18%"));
+	}
+
+	@Test
+	void bareDamagePotionIsDmgButElementalKindsAreNot() {
+		assertEquals("DMG", label("potion", "Health Regen -481", "Poison +5,942/3s", "Damage +61%"));
+		assertEquals("WD", label("potion", "Water Damage +72%"));
+		assertEquals("SD/MD", label("potion", "Main Attack Damage +20%", "Spell Damage +20%"));
+	}
 }

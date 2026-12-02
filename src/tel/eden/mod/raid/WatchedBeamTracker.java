@@ -21,7 +21,7 @@ import tel.eden.mod.hud.TextElement;
  * blast lands where that player stood, so the dodge is moving off the spot on the thunder.
  * Driven by those sounds alone: the obelisks rising (warden emerge, pitch 2.0) starts a
  * countdown to the first chime 3 seconds later, then it shows 1, then 2 with a countdown to the
- * third (timed from the gap between the first two), then MOVE.
+ * beam (timed from the gap between the first two), then BOOM.
  */
 public final class WatchedBeamTracker {
 	private WatchedBeamTracker() {
@@ -119,7 +119,7 @@ public final class WatchedBeamTracker {
 		pinged = false;
 	}
 
-	/** Ticks the alert: drops it when stale and pings once when MOVE starts. */
+	/** Ticks the alert: drops it when stale and pings once when BOOM starts. */
 	public static void tick() {
 		if (emergeAt == 0L && firstAt == 0L && secondAt == 0L) {
 			return;
@@ -158,9 +158,9 @@ public final class WatchedBeamTracker {
 		}
 		if (moveAt != 0L) {
 			if (now >= moveAt) {
-				return "3  MOVE!";
+				return "3  BOOM!";
 			}
-			return String.format(Locale.ROOT, "2  |  3 in %.1fs", (moveAt - now) / 1000.0);
+			return String.format(Locale.ROOT, "2  |  Beam in %.1fs", (moveAt - now) / 1000.0);
 		}
 		if (firstAt != 0L) {
 			return "1";

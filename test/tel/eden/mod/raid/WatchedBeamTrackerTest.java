@@ -37,13 +37,13 @@ class WatchedBeamTrackerTest {
 		WatchedBeamTracker.onSound(CHIME, 1.5f, tick(778));
 		WatchedBeamTracker.onSound(CHIME, 1.5f, tick(778));
 		// Gap was 20 ticks, so the third is predicted at tick 798.
-		assertEquals("2  |  3 in 1.0s", WatchedBeamTracker.getStatusText(tick(778)));
-		assertEquals("2  |  3 in 0.5s", WatchedBeamTracker.getStatusText(tick(788)));
-		assertEquals("3  MOVE!", WatchedBeamTracker.getStatusText(tick(798)));
+		assertEquals("2  |  Beam in 1.0s", WatchedBeamTracker.getStatusText(tick(778)));
+		assertEquals("2  |  Beam in 0.5s", WatchedBeamTracker.getStatusText(tick(788)));
+		assertEquals("3  BOOM!", WatchedBeamTracker.getStatusText(tick(798)));
 
 		// The real thunder came a tick late; it must not push MOVE back.
 		WatchedBeamTracker.onSound(THUNDER, 0.8f, tick(799));
-		assertEquals("3  MOVE!", WatchedBeamTracker.getStatusText(tick(808)));
+		assertEquals("3  BOOM!", WatchedBeamTracker.getStatusText(tick(808)));
 		assertNull(WatchedBeamTracker.getStatusText(tick(798) + WatchedBeamTracker.MOVE_SHOW_MS + 1));
 	}
 
@@ -78,13 +78,13 @@ class WatchedBeamTrackerTest {
 		WatchedBeamTracker.onSound(CHIME, 1.0f, tick(820));
 		WatchedBeamTracker.onSound(CHIME, 1.5f, tick(840));
 		WatchedBeamTracker.onSound(THUNDER, 0.8f, tick(855));
-		assertEquals("3  MOVE!", WatchedBeamTracker.getStatusText(tick(855)));
+		assertEquals("3  BOOM!", WatchedBeamTracker.getStatusText(tick(855)));
 	}
 
 	@Test
 	void missedFirstChimeFallsBackToOneSecond() {
 		WatchedBeamTracker.onSound(CHIME, 1.5f, tick(840));
-		assertEquals("2  |  3 in 1.0s", WatchedBeamTracker.getStatusText(tick(840)));
+		assertEquals("2  |  Beam in 1.0s", WatchedBeamTracker.getStatusText(tick(840)));
 	}
 
 	@Test
