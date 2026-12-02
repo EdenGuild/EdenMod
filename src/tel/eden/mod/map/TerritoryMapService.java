@@ -60,6 +60,8 @@ public final class TerritoryMapService {
 	public static final long STALE_AFTER_MS = 60_000L;
 	private static final long ATHENA_TTL_MS = 5L * 60_000L;
 	private static final long ATHENA_ERROR_BACKOFF_MS = 60_000L;
+	// Colours are optional: a hung Athena must not hold up (or time out) the territory fetch.
+	private static final long ATHENA_DEADLINE_S = 15L;
 	private static final long SEASON_TTL_MS = 5L * 60_000L;
 	private static final long SEASON_ERROR_BACKOFF_MS = 60_000L;
 	private static final int SEASON_ROWS = 25;
@@ -164,7 +166,10 @@ public final class TerritoryMapService {
 		CompletableFuture<HttpResponse<InputStream>> wynnFuture = HTTP.sendAsync(buildRequest(WYNN_URL), HttpResponse.BodyHandlers.ofInputStream());
 
 		boolean fetchAthena = (guildColors.isEmpty() || now - lastAthenaSuccessAtMs >= ATHENA_TTL_MS) && now >= nextAllowedAthenaAtMs;
-		CompletableFuture<Optional<Map<String, String>>> athenaFuture = fetchAthena ? HTTP.sendAsync(buildRequest(ATHENA_URL), HttpResponse.BodyHandlers.ofInputStream()).handle((resp, err) -> readAthenaColors(resp, err, now)) : CompletableFuture.completedFuture(Optional.empty());
+		CompletableFuture<Optional<Map<String, String>>> athenaFuture = fetchAthena ? HTTP.sendAsync(buildRequest(ATHENA_URL), HttpResponse.BodyHandlers.ofInputStream()).handle((resp, err) -> readAthenaColors(resp, err, now)).orTimeout(ATHENA_DEADLINE_S, TimeUnit.SECONDS).exceptionally(err -> {
+			nextAllowedAthenaAtMs = now + ATHENA_ERROR_BACKOFF_MS;
+			return Optional.empty();
+		}) : CompletableFuture.completedFuture(Optional.empty());
 
 		wynnFuture.thenCombine(athenaFuture, (wynnResp, maybeColors) -> {
 			try (InputStream bodyStream = wynnResp.body()) {
