@@ -9,12 +9,11 @@ import org.junit.jupiter.api.Test;
 
 class BridgeConfigTest {
 	@Test
-	void presetsNeedSuiteAndAKnownOrUnknownMember() {
+	void presetsFollowSuiteRegardlessOfMemberStatus() {
 		BridgeConfig config = new Gson().fromJson("{\"enabled\":true}", BridgeConfig.class);
-		// Older configs have no wasMember: presets stay on until the first authOk says otherwise.
 		assertTrue(config.presetsEnabled());
 		config.wasMember = false;
-		assertFalse(config.presetsEnabled());
+		assertTrue(config.presetsEnabled());
 		config.wasMember = true;
 		assertTrue(config.presetsEnabled());
 		config.territoryMenuSuite = false;
@@ -87,5 +86,13 @@ class BridgeConfigTest {
 		BridgeConfig loadedTrue = gson.fromJson(trueJson, BridgeConfig.class);
 		BridgeConfig.migrateLegacyFields(loadedTrue);
 		assertEquals(BridgeConfig.LoginLogoutMode.ALL, loadedTrue.loginLogoutMode);
+	}
+
+	@Test
+	void ignoresRemovedEventAnnouncementsFieldOnLoad() {
+		BridgeConfig loaded = new Gson().fromJson("{\"enabled\":true,\"eventAnnouncements\":false,\"partyAnnounce\":false}", BridgeConfig.class);
+		BridgeConfig.migrateLegacyFields(loaded);
+		assertTrue(loaded.enabled);
+		assertFalse(loaded.partyAnnounce);
 	}
 }

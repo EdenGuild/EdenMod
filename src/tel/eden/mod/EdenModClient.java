@@ -44,7 +44,6 @@ import tel.eden.mod.gui.AspectGiveawayScreen;
 import tel.eden.mod.gui.BridgeConfigScreen;
 import tel.eden.mod.gui.CommandAliasScreen;
 import tel.eden.mod.gui.CommandKeybindScreen;
-import tel.eden.mod.gui.LongEventScreen;
 import tel.eden.mod.gui.PartyCreateScreen;
 import tel.eden.mod.gui.PartyListScreen;
 import tel.eden.mod.gui.PartyManageScreen;
@@ -54,7 +53,6 @@ import tel.eden.mod.item.ItemStringDetector;
 import tel.eden.mod.item.WynntilsItemDecoder;
 import tel.eden.mod.net.AllyActivityEntry;
 import tel.eden.mod.net.BridgeWebSocketClient;
-import tel.eden.mod.net.LongEventState;
 import tel.eden.mod.net.PartyInfo;
 import tel.eden.mod.net.GiveawayCandidate;
 import tel.eden.mod.net.MailEntry;
@@ -173,8 +171,6 @@ public final class EdenModClient implements ClientModInitializer {
 	private final java.util.concurrent.atomic.AtomicInteger partyCommandGeneration = new java.util.concurrent.atomic.AtomicInteger();
 	private final java.util.concurrent.atomic.AtomicLong allyViewRequestId = new java.util.concurrent.atomic.AtomicLong();
 	private final java.util.concurrent.atomic.AtomicLong allyViewPendingId = new java.util.concurrent.atomic.AtomicLong();
-	private final java.util.concurrent.atomic.AtomicLong eventRewardsRequestId = new java.util.concurrent.atomic.AtomicLong();
-	private final java.util.concurrent.atomic.AtomicLong eventRewardsPendingId = new java.util.concurrent.atomic.AtomicLong();
 	// Deterministic per-occurrence index so rapid identical bank events stay distinct.
 	// Short window: only the current burst counts, so stale earlier deposits can't
 	// make different clients assign divergent seqs (which duplicated Discord posts).
@@ -200,6 +196,7 @@ public final class EdenModClient implements ClientModInitializer {
 	private KeyMapping openConfigKey;
 	private KeyMapping createPartyKey;
 	private KeyMapping openEmotePickerKey;
+	private KeyMapping openTerritoryMapKey;
 	private BridgeWebSocketClient socket;
 	// Mail ids already shown this session; the bot can re-send before our ack lands.
 	private final Set<Long> shownMailIds = java.util.concurrent.ConcurrentHashMap.newKeySet();
@@ -296,11 +293,6 @@ public final class EdenModClient implements ClientModInitializer {
 	private volatile int giveawayStorageAspects;
 	private volatile String giveawayError;
 	private final java.util.concurrent.atomic.AtomicInteger giveawayGeneration = new java.util.concurrent.atomic.AtomicInteger();
-	private volatile LongEventState knownLongEventState;
-	// Last long-event error (a refused reroll, a failed request), shown briefly on the Event screen.
-	private volatile String longEventError = "";
-	private volatile long longEventErrorAtMs;
-	private final java.util.concurrent.atomic.AtomicInteger longEventGeneration = new java.util.concurrent.atomic.AtomicInteger();
 	private volatile tel.eden.mod.net.CycleLeaderboardData.CycleSnapshot knownCycleLeaderboard;
 	private volatile String cycleLeaderboardError = "";
 	private volatile long cycleLeaderboardErrorAtMs;
@@ -597,21 +589,6 @@ public final class EdenModClient implements ClientModInitializer {
 		return giveawayGeneration.get();
 	}
 
-	/** Latest long-event mission state from the backend, or {@code null} before first reply. */
-	public LongEventState knownLongEventState() {
-		return knownLongEventState;
-	}
-
-	/** The last long-event error if it arrived in the past 5 seconds, else {@code ""}. */
-	public String recentLongEventError() {
-		return System.currentTimeMillis() - longEventErrorAtMs < 5_000L ? longEventError : "";
-	}
-
-	/** Bumped on every long-event state snapshot; 0 means none has arrived yet. */
-	public int longEventGeneration() {
-		return longEventGeneration.get();
-	}
-
 	/** Latest promotion-cycle leaderboard snapshot, or {@code null} before first reply. */
 	public tel.eden.mod.net.CycleLeaderboardData.CycleSnapshot knownCycleLeaderboard() {
 		return knownCycleLeaderboard;
@@ -720,7 +697,6 @@ public final class EdenModClient implements ClientModInitializer {
 			} catch (Exception ignored) {
 			}
 		}
-		tel.eden.mod.gui.TerritoryMenuPanel.init();
 		refreshCommandKeybinds();
 
 		// Relay the guild's live reward storage to the backend counter: the exact value
@@ -837,6 +813,7 @@ public final class EdenModClient implements ClientModInitializer {
 		openConfigKey = KeyBindingHelper.registerKeyBinding(new KeyMapping("key.edenmod.open_config", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_B, edenCategory));
 		createPartyKey = KeyBindingHelper.registerKeyBinding(new KeyMapping("key.edenmod.open_menu", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_L, edenCategory));
 		openEmotePickerKey = KeyBindingHelper.registerKeyBinding(new KeyMapping("key.edenmod.open_emote_picker", InputConstants.Type.MOUSE, GLFW.GLFW_MOUSE_BUTTON_MIDDLE, edenCategory));
+		openTerritoryMapKey = KeyBindingHelper.registerKeyBinding(new KeyMapping("key.edenmod.open_territory_map", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_J, edenCategory));
 		TerritoryMenuKeybind.register(edenCategory);
 		TerritoryOutlineRenderer.register(edenCategory);
 		tel.eden.mod.render.IrisCompat.register();
@@ -897,7 +874,6 @@ public final class EdenModClient implements ClientModInitializer {
 			tel.eden.mod.war.radiance.RadianceTracker.onJoin();
 			tel.eden.mod.war.eco.TerritoryGuideController.reset();
 			guildAllyManager.requestCancel();
-			eventRewardsPendingId.set(0);
 			wikiPendingId.set(0);
 			// Connect if applicable; the backend reports link/membership standing via
 			// authOk (handleAuthStatus), which drives any "please link" prompt.
@@ -935,7 +911,14 @@ public final class EdenModClient implements ClientModInitializer {
 			}).then(ClientCommandManager.literal("download").executes(ctx -> {
 				updateDownload(ctx.getSource());
 				return 1;
-			}))).then(buildGiftCommand()).then(buildDeductCommand()).then(buildAllyCommand()).then(buildRadianceCommand()).then(buildEventCommand()).then(buildCycleCommand()).then(buildWikiCommand()).then(ClientCommandManager.literal("logscan").requires(guildOnly).executes(ctx -> scanLog(ctx.getSource()))).then(ClientCommandManager.literal("dump").requires(guildOnly).then(ClientCommandManager.argument("member", StringArgumentType.word()).suggests(this::suggestMembers).executes(ctx -> dumpEmeralds(ctx.getSource(), StringArgumentType.getString(ctx, "member"))))).then(ClientCommandManager.literal("wars").requires(guildOnly).executes(ctx -> {
+			}))).then(buildGiftCommand()).then(buildDeductCommand()).then(buildAllyCommand()).then(buildRadianceCommand()).then(buildCycleCommand()).then(buildWikiCommand()).then(ClientCommandManager.literal("map").executes(ctx -> {
+				if (!onWynncraft) {
+					ctx.getSource().sendFeedback(Component.literal("You must be on Wynncraft to open the territory map.").withStyle(net.minecraft.ChatFormatting.RED));
+					return 0;
+				}
+				Minecraft.getInstance().execute(this::openTerritoryMapGui);
+				return 1;
+			})).then(ClientCommandManager.literal("logscan").requires(guildOnly).executes(ctx -> scanLog(ctx.getSource()))).then(ClientCommandManager.literal("dump").requires(guildOnly).then(ClientCommandManager.argument("member", StringArgumentType.word()).suggests(this::suggestMembers).executes(ctx -> dumpEmeralds(ctx.getSource(), StringArgumentType.getString(ctx, "member"))))).then(ClientCommandManager.literal("wars").requires(guildOnly).executes(ctx -> {
 				requestWarCounts(ctx.getSource(), 7);
 				return 1;
 			}).then(ClientCommandManager.argument("days", com.mojang.brigadier.arguments.IntegerArgumentType.integer(1, 365)).executes(ctx -> {
@@ -1011,6 +994,8 @@ public final class EdenModClient implements ClientModInitializer {
 			AttackTimerMenu.onTick(socket);
 			tel.eden.mod.emote.EmoteWheel.onTick(client);
 			tel.eden.mod.emote.UnlockedEmoteDetector.onTick(client);
+			tel.eden.mod.map.TerritoryMapService.tickBackground();
+			tel.eden.mod.map.TerritoryManageMapScreen.tickExternalManageFallback(client);
 			BridgeWebSocketClient current = socket;
 			if (current != null) {
 				// Flush war reports that were detected while disconnected.
@@ -1029,6 +1014,7 @@ public final class EdenModClient implements ClientModInitializer {
 				}
 			}
 		}
+		tel.eden.mod.map.TerritoryMapTexture.tickRelease();
 		while (openConfigKey.consumeClick()) {
 			client.setScreen(BridgeConfigScreen.create(client.screen, this));
 		}
@@ -1045,6 +1031,13 @@ public final class EdenModClient implements ClientModInitializer {
 			// cheap screen/config check and preventing stale queued clicks from replaying.
 			if (shouldOpenEmotePickerFromGameplay(client)) {
 				openCenteredEmotePicker();
+			}
+		}
+		while (openTerritoryMapKey.consumeClick()) {
+			if (onWynncraft) {
+				openTerritoryMapGui();
+			} else {
+				display(() -> Component.literal("You must be on Wynncraft to open the territory map.").withStyle(net.minecraft.ChatFormatting.RED));
 			}
 		}
 		pollCommandKeybinds(client);
@@ -1559,15 +1552,6 @@ public final class EdenModClient implements ClientModInitializer {
 						}
 					}
 					Integer finalColorRgb = colorRgb;
-					if ("EVENT".equals(label)) {
-						// The bot flags your own completions (own), so this never depends on name matching.
-						if (!own && !config.eventAnnouncements) {
-							return;
-						}
-						String finalContent = own ? formatOwnEventAnnouncement(content) : content;
-						display(() -> DiscordChatFormatter.pill(label, finalContent, finalColorRgb, bold));
-						return;
-					}
 					display(() -> DiscordChatFormatter.pill(label, content, finalColorRgb, bold));
 				}
 
@@ -1627,31 +1611,6 @@ public final class EdenModClient implements ClientModInitializer {
 						wikiPendingId.set(0);
 					}
 					display(() -> DiscordChatFormatter.wikiReply(reply));
-				}
-
-				@Override
-				public void onLongEventState(LongEventState state, boolean hasSnapshot) {
-					if (state.error() != null && !state.error().isEmpty()) {
-						longEventError = state.error();
-						longEventErrorAtMs = System.currentTimeMillis();
-						display(() -> Minecraft.getInstance().screen instanceof LongEventScreen ? null : DiscordChatFormatter.systemLine(state.error(), ChatFormatting.RED));
-					}
-					if (hasSnapshot) {
-						knownLongEventState = state;
-						longEventGeneration.incrementAndGet();
-					}
-				}
-
-				@Override
-				public void onLongEventRewards(int pendingLe, String error) {
-					if (eventRewardsPendingId.getAndSet(0) == 0) {
-						return;
-					}
-					if (error != null && !error.isEmpty()) {
-						display(() -> Component.literal("Could not fetch event rewards").withStyle(ChatFormatting.RED));
-						return;
-					}
-					display(() -> DiscordChatFormatter.systemLine("Pending event rewards: " + pendingLe + " LE", ChatFormatting.GOLD));
 				}
 
 				@Override
@@ -2203,39 +2162,6 @@ public final class EdenModClient implements ClientModInitializer {
 		return 1;
 	}
 
-	private LiteralArgumentBuilder<FabricClientCommandSource> buildEventCommand() {
-		return ClientCommandManager.literal("event").requires(guildOnly).executes(ctx -> openLongEventGui(ctx.getSource())).then(ClientCommandManager.literal("rewards").executes(ctx -> {
-			requestEventRewards(ctx.getSource());
-			return 1;
-		}));
-	}
-
-	private int openLongEventGui(FabricClientCommandSource source) {
-		BridgeWebSocketClient current = socket;
-		if (current != null) {
-			current.sendLongEventStateRequest();
-		}
-		Minecraft mc = Minecraft.getInstance();
-		mc.execute(() -> mc.setScreen(new LongEventScreen(mc.screen, this)));
-		return 1;
-	}
-
-	private void requestEventRewards(FabricClientCommandSource source) {
-		BridgeWebSocketClient current = socket;
-		if (current == null || !current.isConnected()) {
-			source.sendFeedback(Component.literal("Could not fetch event rewards").withStyle(ChatFormatting.RED));
-			return;
-		}
-		long id = eventRewardsRequestId.incrementAndGet();
-		eventRewardsPendingId.set(id);
-		current.sendLongEventRewardsRequest();
-		partyCommandExecutor.schedule(() -> {
-			if (eventRewardsPendingId.compareAndSet(id, 0)) {
-				display(() -> Component.literal("Could not fetch event rewards").withStyle(ChatFormatting.RED));
-			}
-		}, 5, TimeUnit.SECONDS);
-	}
-
 	private LiteralArgumentBuilder<FabricClientCommandSource> buildCycleCommand() {
 		return ClientCommandManager.literal("cycle").requires(fullMemberOnly).executes(ctx -> openCycleGui(null)).then(ClientCommandManager.literal("view").executes(ctx -> openCycleGui(null)).then(ClientCommandManager.argument("cycle", StringArgumentType.word()).executes(ctx -> openCycleGui(StringArgumentType.getString(ctx, "cycle"))))).then(ClientCommandManager.literal("print").executes(ctx -> printCycleSummary(ctx.getSource(), null)).then(ClientCommandManager.argument("cycle", StringArgumentType.word()).executes(ctx -> printCycleSummary(ctx.getSource(), StringArgumentType.getString(ctx, "cycle")))));
 	}
@@ -2584,16 +2510,6 @@ public final class EdenModClient implements ClientModInitializer {
 		return name != null && content.contains(name);
 	}
 
-	private static final java.util.regex.Pattern OWN_EVENT_LINE = java.util.regex.Pattern.compile("\\A(\\S+\\s+)\\S+\\s+(completed|unlocked)\\b");
-
-	/** Reword your own event line: "⭐ Name completed …" becomes "⭐ You've completed …". */
-	public static String formatOwnEventAnnouncement(String content) {
-		if (content == null) {
-			return null;
-		}
-		return OWN_EVENT_LINE.matcher(content).replaceFirst("$1You've $2");
-	}
-
 	private int openOverviewGui(FabricClientCommandSource source) {
 		Minecraft mc = Minecraft.getInstance();
 		mc.execute(this::openMenuGui);
@@ -2657,6 +2573,19 @@ public final class EdenModClient implements ClientModInitializer {
 		Minecraft mc = Minecraft.getInstance();
 		mc.execute(() -> mc.setScreen(new CommandKeybindScreen(mc.screen, this)));
 		return 1;
+	}
+
+	public KeyMapping openTerritoryMapKey() {
+		return openTerritoryMapKey;
+	}
+
+	public void openTerritoryMapGui() {
+		Minecraft mc = Minecraft.getInstance();
+		if (mc.screen instanceof tel.eden.mod.map.TerritoryMapScreen) {
+			mc.setScreen(null);
+			return;
+		}
+		mc.setScreen(new tel.eden.mod.map.TerritoryMapScreen(mc.screen, this));
 	}
 
 	private LiteralArgumentBuilder<FabricClientCommandSource> buildCommandCommand() {
@@ -3349,9 +3278,9 @@ public final class EdenModClient implements ClientModInitializer {
 	private record HelpEntry(String command, String description) {
 	}
 
-	private static final java.util.Set<String> GUILD_ONLY_COMMANDS = java.util.Set.of("online", "wars", "event", "cycle", "aspects", "emeralds", "warpay", "rewards", "gift", "dump", "deduct", "ally", "radiance", "reply", "logscan");
+	private static final java.util.Set<String> GUILD_ONLY_COMMANDS = java.util.Set.of("online", "wars", "cycle", "aspects", "emeralds", "warpay", "rewards", "gift", "dump", "deduct", "ally", "radiance", "reply", "logscan");
 
-	private static final List<HelpEntry> HELP_ENTRIES = List.of(new HelpEntry("/eden config", "open the config screen"), new HelpEntry("/eden online", "who's connected to the bridge"), new HelpEntry("/eden mail <player> <message>", "leave a member a message for their next login"), new HelpEntry("/eden cf", "flip a coin"), new HelpEntry("/eden diceroll", "roll a die"), new HelpEntry("/eden tc <message>", "chat with travelers and members (alias /e)"), new HelpEntry("/eden wars [days]", "guild war counts (same as Discord)"), new HelpEntry("/eden emojis", "open the chat emote picker"), new HelpEntry("/eden event", "open the event missions screen"), new HelpEntry("/eden event rewards", "check your pending event LE"), new HelpEntry("/eden cycle", "open the promotion cycle leaderboard"), new HelpEntry("/eden wiki <query>", "look up a Wynncraft wiki page"), new HelpEntry("/eden party", "list open parties (click to join)"), new HelpEntry("/eden party create <raid> [note]", "open a raid party"), new HelpEntry("/eden party join <id>", "join a party"), new HelpEntry("/eden party leave [id]", "leave your party"), new HelpEntry("/eden party disband", "disband your hosted party"), new HelpEntry("/eden anni <size> [note]", "open an Annihilation party (2-10)"), new HelpEntry("/eden command alias", "open the command alias editor"), new HelpEntry("/eden command keybind", "open the command keybind editor"), new HelpEntry("/eden update", "check for a pending update"), new HelpEntry("/eden update download", "download the update now (applies on exit)"), new HelpEntry("/eden aspects pending", "members' pending aspects — Chiefs only"), new HelpEntry("/eden gift <member> <aspect|emerald|tome> <amount>", "gift guild rewards — Chiefs only"), new HelpEntry("/eden dump <member>", "gift all guild-bank emeralds to a member — Chiefs only"), new HelpEntry("/eden deduct <aspects|emeralds> <member> <amount>", "deduct a payout from pending rewards — Chiefs only"), new HelpEntry("/eden ally view", "view guild ally activity (most inactive to active)"), new HelpEntry("/eden ally add <name>", "add a guild ally — Strategist+ only"), new HelpEntry("/eden ally remove <name>", "remove a guild ally — Strategist+ only"), new HelpEntry("/eden radiance add <ign>", "send a 1-to-1 Radiance link request"), new HelpEntry("/eden radiance disconnect", "unlink from your Radiance partner"), new HelpEntry("/eden radiance view", "view Radiance link status and settings"), new HelpEntry("/eden rewards", "check your pending aspects/emeralds/warpay and opt-out status"), new HelpEntry("/eden aspects optout [true|false]", "opt out of or into receiving aspects"), new HelpEntry("/eden emeralds optout [true|false]", "opt out of or into receiving emeralds"), new HelpEntry("/eden warpay optout [true|false]", "opt out of or into receiving warpay"), new HelpEntry("/eden help", "this help screen"));
+	private static final List<HelpEntry> HELP_ENTRIES = List.of(new HelpEntry("/eden config", "open the config screen"), new HelpEntry("/eden online", "who's connected to the bridge"), new HelpEntry("/eden mail <player> <message>", "leave a member a message for their next login"), new HelpEntry("/eden cf", "flip a coin"), new HelpEntry("/eden diceroll", "roll a die"), new HelpEntry("/eden tc <message>", "chat with travelers and members (alias /e)"), new HelpEntry("/eden wars [days]", "guild war counts (same as Discord)"), new HelpEntry("/eden emojis", "open the chat emote picker"), new HelpEntry("/eden cycle", "open the promotion cycle leaderboard"), new HelpEntry("/eden wiki <query>", "look up a Wynncraft wiki page"), new HelpEntry("/eden party", "list open parties (click to join)"), new HelpEntry("/eden party create <raid> [note]", "open a raid party"), new HelpEntry("/eden party join <id>", "join a party"), new HelpEntry("/eden party leave [id]", "leave your party"), new HelpEntry("/eden party disband", "disband your hosted party"), new HelpEntry("/eden anni <size> [note]", "open an Annihilation party (2-10)"), new HelpEntry("/eden command alias", "open the command alias editor"), new HelpEntry("/eden command keybind", "open the command keybind editor"), new HelpEntry("/eden update", "check for a pending update"), new HelpEntry("/eden update download", "download the update now (applies on exit)"), new HelpEntry("/eden aspects pending", "members' pending aspects — Chiefs only"), new HelpEntry("/eden gift <member> <aspect|emerald|tome> <amount>", "gift guild rewards — Chiefs only"), new HelpEntry("/eden dump <member>", "gift all guild-bank emeralds to a member — Chiefs only"), new HelpEntry("/eden deduct <aspects|emeralds> <member> <amount>", "deduct a payout from pending rewards — Chiefs only"), new HelpEntry("/eden ally view", "view guild ally activity (most inactive to active)"), new HelpEntry("/eden ally add <name>", "add a guild ally — Strategist+ only"), new HelpEntry("/eden ally remove <name>", "remove a guild ally — Strategist+ only"), new HelpEntry("/eden radiance add <ign>", "send a 1-to-1 Radiance link request"), new HelpEntry("/eden radiance disconnect", "unlink from your Radiance partner"), new HelpEntry("/eden radiance view", "view Radiance link status and settings"), new HelpEntry("/eden rewards", "check your pending aspects/emeralds/warpay and opt-out status"), new HelpEntry("/eden aspects optout [true|false]", "opt out of or into receiving aspects"), new HelpEntry("/eden emeralds optout [true|false]", "opt out of or into receiving emeralds"), new HelpEntry("/eden warpay optout [true|false]", "opt out of or into receiving warpay"), new HelpEntry("/eden help", "this help screen"));
 
 	private static final class TrackedCommandKeybind {
 		private final String input;
@@ -3616,11 +3545,10 @@ public final class EdenModClient implements ClientModInitializer {
 		tel.eden.mod.war.eco.TerritoryGuideController.reset();
 		guildAllyManager.requestCancel();
 		territoryDefendedTracker.clear();
-		eventRewardsPendingId.set(0);
-		knownLongEventState = null;
-		longEventGeneration.set(0);
-		longEventError = "";
-		longEventErrorAtMs = 0L;
+		tel.eden.mod.map.TerritoryMapService.stopBackground();
+		tel.eden.mod.map.TerritoryMapScreen.resetSavedFilters();
+		tel.eden.mod.map.TerritoryManageMapScreen.resetSavedState();
+		Minecraft.getInstance().execute(tel.eden.mod.map.TerritoryMapTexture::releaseNow);
 		cycleGuiSeq.incrementAndGet();
 		cycleGuiPendingId.set(0);
 		cyclePrintSeq.incrementAndGet();

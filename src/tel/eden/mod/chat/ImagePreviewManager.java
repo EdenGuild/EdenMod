@@ -228,41 +228,6 @@ public class ImagePreviewManager {
 		}
 	}
 
-	/**
-	 * Renders an image scaled to fit within (maxW, maxH) while preserving its aspect ratio,
-	 * centered within the target bounding box (x, y, maxW, maxH).
-	 */
-	public static void renderFitted(GuiGraphics guiGraphics, String url, int x, int y, int maxW, int maxH) {
-		PreviewState state = prepareTexture(url);
-		if (state == PreviewState.LOADED) {
-			Identifier[] locs = textures.get(url);
-			if (locs != null && locs.length > 0) {
-				int srcWidth = sourceWidths.getOrDefault(url, 0);
-				int srcHeight = sourceHeights.getOrDefault(url, 0);
-				if (srcWidth <= 0 || srcHeight <= 0) {
-					return;
-				}
-				float scale = Math.min((float) maxW / srcWidth, (float) maxH / srcHeight);
-				int drawW = Math.max(1, (int) (srcWidth * scale));
-				int drawH = Math.max(1, (int) (srcHeight * scale));
-				int drawX = x + (maxW - drawW) / 2;
-				int drawY = y + (maxH - drawH) / 2;
-				Identifier loc = locs[currentFrameIndex(url, locs.length)];
-				guiGraphics.blit(RenderPipelines.GUI_TEXTURED, loc, drawX, drawY, 0.0f, 0.0f, drawW, drawH, srcWidth, srcHeight, srcWidth, srcHeight);
-			}
-		} else if (state == PreviewState.DOWNLOADING) {
-			net.minecraft.client.gui.Font font = Minecraft.getInstance().font;
-			String text = "Loading image...";
-			int tw = font.width(text);
-			guiGraphics.drawString(font, text, x + (maxW - tw) / 2, y + (maxH - 8) / 2, 0xFFAAAAAA);
-		} else if (state == PreviewState.ERROR) {
-			net.minecraft.client.gui.Font font = Minecraft.getInstance().font;
-			String text = "Failed to load image";
-			int tw = font.width(text);
-			guiGraphics.drawString(font, text, x + (maxW - tw) / 2, y + (maxH - 8) / 2, 0xFFFF5555);
-		}
-	}
-
 	/** Which of a GIF's frames is "now", looping on wall-clock time (no per-viewer state needed). */
 	private static int currentFrameIndex(String url, int frameCount) {
 		if (frameCount <= 1) {
