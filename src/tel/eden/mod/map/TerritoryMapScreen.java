@@ -1173,7 +1173,7 @@ public final class TerritoryMapScreen extends Screen {
 	private void renderStatusFooter(GuiGraphics g, int mouseX, int mouseY, long now) {
 		String err = TerritoryMapService.error();
 		boolean hasErr = err != null && !err.isEmpty();
-		boolean stale = snapshot != null && snapshot.stale();
+		boolean stale = snapshot != null && (snapshot.stale() || now - snapshot.updatedAtMs() > TerritoryMapService.STALE_AFTER_MS);
 		int dot = (hasErr || stale) ? GOLD_COLOR : BRAND_GREEN;
 		String msg;
 		if (snapshot != null) {

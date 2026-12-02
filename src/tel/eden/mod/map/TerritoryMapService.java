@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import tel.eden.mod.EdenLogger;
 import tel.eden.mod.map.TerritoryMapData.MapResource;
@@ -51,6 +52,12 @@ public final class TerritoryMapService {
 	private static final long MIN_POLL_MS = 5_000L;
 	private static final long ERROR_BACKOFF_MS = 15_000L;
 	private static final long MAX_RETRY_AFTER_MS = 60_000L;
+	// The request timeout stops at the response headers; a body that stalls mid-download would
+	// otherwise hold IN_FLIGHT forever and freeze the map, so each whole fetch gets this deadline.
+	private static final long FETCH_DEADLINE_S = 30L;
+	private static final long FORCE_MIN_GAP_MS = 3_000L;
+	/** Data older than this reads as "Delayed" even without an error. */
+	public static final long STALE_AFTER_MS = 60_000L;
 	private static final long ATHENA_TTL_MS = 5L * 60_000L;
 	private static final long ATHENA_ERROR_BACKOFF_MS = 60_000L;
 	private static final long SEASON_TTL_MS = 5L * 60_000L;
@@ -87,6 +94,8 @@ public final class TerritoryMapService {
 	private static volatile long lastSeasonSuccessAtMs = 0L;
 	private static volatile long nextAllowedSeasonAtMs = 0L;
 	private static volatile long keepWarmUntilMs = 0L;
+	private static volatile long lastForceAtMs = 0L;
+	private static volatile long rateLimitedUntilMs = 0L;
 
 	public static TerritoryMapSnapshot snapshot() {
 		return snapshot;
@@ -129,8 +138,15 @@ public final class TerritoryMapService {
 
 	/** Request an asynchronous refresh if due, coalescing concurrent callers. */
 	public static void requestRefresh(boolean force) {
-		requestSeasonRefreshIfDue(force);
 		long now = System.currentTimeMillis();
+		if (force) {
+			// A held R key or repeated clicks must not hammer the API, and a 429 is never forced through.
+			if (now - lastForceAtMs < FORCE_MIN_GAP_MS || now < rateLimitedUntilMs) {
+				return;
+			}
+			lastForceAtMs = now;
+		}
+		requestSeasonRefreshIfDue(force);
 		if (!force && now < nextAllowedFetchAtMs) {
 			return;
 		}
@@ -174,7 +190,7 @@ public final class TerritoryMapService {
 				markFailure("Wynncraft API parse failed", ERROR_BACKOFF_MS);
 			}
 			return null;
-		}).whenComplete((ignored, err) -> {
+		}).orTimeout(FETCH_DEADLINE_S, TimeUnit.SECONDS).whenComplete((ignored, err) -> {
 			try {
 				if (err != null) {
 					LOGGER.debug("Territory map fetch failed", err);
@@ -222,7 +238,7 @@ public final class TerritoryMapService {
 					return null;
 				}
 			});
-		}).whenComplete((loaded, err) -> {
+		}).orTimeout(FETCH_DEADLINE_S, TimeUnit.SECONDS).whenComplete((loaded, err) -> {
 			try {
 				if (err == null && loaded != null) {
 					season = loaded;
@@ -294,6 +310,9 @@ public final class TerritoryMapService {
 				backoff = Math.max(ERROR_BACKOFF_MS, Math.min(MAX_RETRY_AFTER_MS, secs * 1000L));
 			} catch (NumberFormatException ignored) {
 			}
+		}
+		if (status == HTTP_TOO_MANY_REQUESTS) {
+			rateLimitedUntilMs = System.currentTimeMillis() + backoff;
 		}
 		markFailure("Wynncraft API HTTP " + status, backoff);
 	}
