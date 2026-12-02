@@ -164,13 +164,13 @@ public class ClientPacketListenerMixin {
 			// Reward feedback may be rendered as Wynncraft's ticker/action bar rather than a
 			// chat line. It is bookkeeping input, but must not enter the general chat relay.
 			if (mod != null && mod.onWynncraft()) {
-				mod.handleRewardFeedback(packet.content());
+				mod.rewards().handleRewardFeedback(packet.content());
 				tel.eden.mod.raid.WitnessCooldownTracker.onMessage(packet.content());
 			}
 			return;
 		}
 		if (mod != null && !mod.isObserver() && mod.config().hideEconomyMessages && EconomyMessageFilter.isEconomyMessage(packet.content())) {
-			mod.handleSystemChat(packet.content());
+			mod.chatRouter().handleSystemChat(packet.content());
 			ci.cancel();
 			return;
 		}
@@ -183,7 +183,7 @@ public class ClientPacketListenerMixin {
 			return;
 		}
 		if (mod != null) {
-			mod.handleSystemChat(packet.content());
+			mod.chatRouter().handleSystemChat(packet.content());
 		}
 		Component modified = DiscordChatFormatter.processEmotes(packet.content());
 		if (mod != null) {

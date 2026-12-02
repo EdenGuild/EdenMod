@@ -1,50 +1,21 @@
 package tel.eden.mod;
 
 import tel.eden.mod.auth.AuthFlow;
-import tel.eden.mod.chat.AnnihilationParser;
-import tel.eden.mod.chat.BankEvent;
-import tel.eden.mod.chat.BankEventParser;
-import tel.eden.mod.chat.CapturedMessage;
-import tel.eden.mod.chat.ChatRelay;
 import tel.eden.mod.chat.DiscordChatFormatter;
-import tel.eden.mod.chat.EconomyMessageFilter;
 import tel.eden.mod.chat.EmoteRegistry;
-import tel.eden.mod.chat.GuildAnnounceParser;
 import tel.eden.mod.chat.ChatDecorators;
-import tel.eden.mod.chat.GuildChatParser;
-import tel.eden.mod.chat.GuildEvent;
-import tel.eden.mod.chat.GuildEventParser;
-import tel.eden.mod.chat.GuildLevelUpParser;
-import tel.eden.mod.chat.GuildReward;
-import tel.eden.mod.chat.GuildRewardParser;
-import tel.eden.mod.chat.RewardUnavailableParser;
-import tel.eden.mod.chat.LevelUp;
-import tel.eden.mod.chat.LevelUpParser;
-import tel.eden.mod.chat.OccurrenceSequencer;
 import tel.eden.mod.chat.PlayerNameResolver;
 import tel.eden.mod.chat.ChatReplyManager;
-import tel.eden.mod.chat.PartyFormatter;
-import tel.eden.mod.chat.RaidCompletion;
-import tel.eden.mod.chat.RaidCompletionParser;
 import tel.eden.mod.chat.RaidPartyTracker;
 import tel.eden.mod.chat.RaidReadyTracker;
 import tel.eden.mod.party.PartyHealthTracker;
-import tel.eden.mod.chat.RankChange;
-import tel.eden.mod.chat.RankChangeParser;
-import tel.eden.mod.chat.ShoutParser;
-import tel.eden.mod.chat.TerritoryDefendedEvent;
-import tel.eden.mod.chat.TerritoryDefendedTracker;
 import tel.eden.mod.config.BridgeConfig;
 import tel.eden.mod.guild.GuildAllyManager;
 import tel.eden.mod.guild.GuildLogSync;
 import tel.eden.mod.guild.GuildMenuScraper;
 import tel.eden.mod.guild.GuildRewardStorageSnapshot;
 import tel.eden.mod.guild.BackgroundContainerSession;
-import tel.eden.mod.gui.AspectGiveawayScreen;
 import tel.eden.mod.gui.BridgeConfigScreen;
-import tel.eden.mod.gui.PartyCreateScreen;
-import tel.eden.mod.gui.PartyListScreen;
-import tel.eden.mod.gui.PartyManageScreen;
 import tel.eden.mod.item.DecodedItem;
 import tel.eden.mod.item.ItemCardRenderer;
 import tel.eden.mod.item.ItemStringDetector;
@@ -59,9 +30,6 @@ import tel.eden.mod.net.WarBoardEntry;
 import tel.eden.mod.net.WarCountEntry;
 import tel.eden.mod.net.WikiReplyData;
 import tel.eden.mod.reward.GuildRewards;
-import tel.eden.mod.update.UpdateChecker;
-import tel.eden.mod.update.UpdateInfo;
-import tel.eden.mod.update.UpdateInstaller;
 import tel.eden.mod.util.Wynncraft;
 import tel.eden.mod.war.AllianceMenuScraper;
 import tel.eden.mod.war.AttackMenuScraper;
@@ -78,20 +46,16 @@ import tel.eden.mod.util.WynntilsChatBridge;
 import com.mojang.authlib.minecraft.MinecraftSessionService;
 import com.mojang.authlib.yggdrasil.YggdrasilAuthenticationService;
 import com.mojang.blaze3d.platform.InputConstants;
-import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
-import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.suggestion.Suggestions;
 import com.mojang.brigadier.suggestion.SuggestionsBuilder;
-import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -108,15 +72,12 @@ import net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderEvents;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.User;
-import net.minecraft.client.gui.components.toasts.SystemToast;
 import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ClientboundOpenScreenPacket;
-import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.sounds.SoundEvent;
-import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.network.chat.MutableComponent;
@@ -132,33 +93,10 @@ public final class EdenModClient implements ClientModInitializer {
 	public static final EdenLogger LOGGER = EdenLogger.get();
 	private static final String MOD_VERSION = FabricLoader.getInstance().getModContainer("edenmod").map(c -> c.getMetadata().getVersion().getFriendlyString()).orElse("unknown");
 
-	private static EdenModClient instance;
+	static EdenModClient instance;
 
-	private BridgeConfig config;
-	private final ChatRelay chatRelay = new ChatRelay();
-	private final ChatRelay raidRelay = new ChatRelay();
-	private final ChatRelay rankRelay = new ChatRelay();
-	private final ChatRelay guildEventRelay = new ChatRelay();
-	private final ChatRelay guildAnnounceRelay = new ChatRelay();
-	private final ChatRelay levelUpRelay = new ChatRelay();
-	private final ChatRelay guildLevelUpRelay = new ChatRelay();
-	private final ChatRelay shoutRelay = new ChatRelay();
-	private final ChatRelay annihilationRelay = new ChatRelay();
-	private final ChatRelay itemCardRelay = new ChatRelay();
-	private final TerritoryDefendedTracker territoryDefendedTracker = new TerritoryDefendedTracker();
-	private final ChatRelay territoryDefendedRelay = new ChatRelay();
-	// Single-shot suppression of the shout-composition preview, armed by the compose prompt.
-	private long shoutPreviewSuppressUntil;
-	// Decoding (Wynntils reflection) + image rendering run off the game thread.
-	private final ExecutorService itemCardExecutor = Executors.newSingleThreadExecutor(r -> {
-		Thread t = new Thread(r, "edenmod-item-card");
-		t.setDaemon(true);
-		return t;
-	});
-	// Spaces out the "party create" + each "party <ign>" invite so Wynncraft has time
-	// to register the new party before the invites land.
-	private static final long PARTY_COMMAND_DELAY_MS = 400L;
-	private final ScheduledExecutorService partyCommandExecutor = Executors.newSingleThreadScheduledExecutor(r -> {
+	BridgeConfig config;
+	final ScheduledExecutorService partyCommandExecutor = Executors.newSingleThreadScheduledExecutor(r -> {
 		Thread t = new Thread(r, "edenmod-party-cmd");
 		t.setDaemon(true);
 		return t;
@@ -166,51 +104,25 @@ public final class EdenModClient implements ClientModInitializer {
 	// Invalidates delayed party commands when the client changes server/world, so invites
 	// queued for one session can never be delivered to the next connection.
 	private final CommandShortcuts commandShortcuts = new CommandShortcuts(this);
+	private final WikiLookup wiki = new WikiLookup(this);
+	private final MailInbox mail = new MailInbox(this);
+	private final Updates updates = new Updates(this);
+	private final RadianceLink radiance = new RadianceLink(this);
+	final RewardsBridge rewards = new RewardsBridge(this);
+	private final WarBridge wars = new WarBridge(this);
+	final Parties parties = new Parties(this);
+	private final RaidPeerRelay raidPeers = new RaidPeerRelay(this);
+	private final ChatRouter chatRouter = new ChatRouter(this);
 	private final CycleLeaderboards cycleLeaderboards = new CycleLeaderboards(this, partyCommandExecutor);
-	private final java.util.concurrent.atomic.AtomicInteger partyCommandGeneration = new java.util.concurrent.atomic.AtomicInteger();
-	private final java.util.concurrent.atomic.AtomicLong allyViewRequestId = new java.util.concurrent.atomic.AtomicLong();
-	private final java.util.concurrent.atomic.AtomicLong allyViewPendingId = new java.util.concurrent.atomic.AtomicLong();
-	// Deterministic per-occurrence index so rapid identical bank events stay distinct.
-	// Short window: only the current burst counts, so stale earlier deposits can't
-	// make different clients assign divergent seqs (which duplicated Discord posts).
-	private final OccurrenceSequencer bankSeq = new OccurrenceSequencer(10_000L);
-	// Rewards are gifted in long runs (one line per item, ~600ms apart), so use a
-	// wider window than bank events to keep a whole run's seqs monotonic for counting.
-	// Reward ticker packets are authoritative individual handouts. Unlike bank lines,
-	// never coalesce two that arrive within 200 ms: rapid legitimate gifts must both count.
-	private final OccurrenceSequencer rewardSeq = new OccurrenceSequencer(60_000L, false);
-	// Matches EdenBot's 60s claim window, so two finds within a minute stay distinct.
-	private final OccurrenceSequencer tomeFoundSeq = new OccurrenceSequencer(60_000L);
-	// Guild-chat occurrence index: lets the backend distinguish a line legitimately
-	// repeated (e.g. "d" then "d") from the same line relayed by multiple online
-	// members' clients, which is clock-/arrival-skew independent (order, not time).
-	private final OccurrenceSequencer chatSeq = new OccurrenceSequencer(15_000L);
-	// Matches EdenBot's 60s ClaimRelay window (_RAID_DEDUP_WINDOW) so genuine repeats within a minute are not dropped.
-	private final OccurrenceSequencer economySeq = new OccurrenceSequencer(60_000L);
 	private final BackgroundContainerSession backgroundContainers = new BackgroundContainerSession();
-	private final GuildRewards guildRewards = new GuildRewards(backgroundContainers);
-	private final GuildLogSync guildLogSync = new GuildLogSync(backgroundContainers);
-	private final GuildAllyManager guildAllyManager = new GuildAllyManager(backgroundContainers);
+	final GuildRewards guildRewards = new GuildRewards(backgroundContainers);
+	final GuildLogSync guildLogSync = new GuildLogSync(backgroundContainers);
+	final GuildAllyManager guildAllyManager = new GuildAllyManager(backgroundContainers);
 	private KeyMapping openConfigKey;
 	private KeyMapping createPartyKey;
 	private KeyMapping openEmotePickerKey;
 	private KeyMapping openTerritoryMapKey;
-	private BridgeWebSocketClient socket;
-	// Mail ids already announced this connection, so a world swap's re-send stays quiet;
-	// cleared on disconnect so the next login announces unread mail again.
-	private final Set<Long> shownMailIds = java.util.concurrent.ConcurrentHashMap.newKeySet();
-	// Unread mail from the bot's latest push, shown and acked by /eden mail open.
-	private volatile List<MailEntry> mailInbox = List.of();
-	// The in-flight giftLockAcquire's result slot: onGiftLockReply completes it (from
-	// the bridge's read thread), GuildRewards.GiftLockGateway.acquire() blocks on it
-	// (from the reward worker thread). At most one acquire is ever outstanding —
-	// GuildRewards drives all gifting from its own single-threaded worker — so a single
-	// slot (not a per-request map) is enough; a stale reply arriving after a timeout
-	// already gave up just completes a future nobody is waiting on any more.
-	private final java.util.concurrent.atomic.AtomicReference<CompletableFuture<String>> pendingGiftLock = new java.util.concurrent.atomic.AtomicReference<>();
-	// How long GiftLockGateway.acquire() waits for a giftLockReply before treating the
-	// bridge as unreachable and failing closed.
-	private static final long GIFT_LOCK_TIMEOUT_SECONDS = 8;
+	BridgeWebSocketClient socket;
 
 	public BridgeWebSocketClient socket() {
 		return socket;
@@ -222,6 +134,26 @@ public final class EdenModClient implements ClientModInitializer {
 	}
 
 	/** Promotion-cycle and lifetime leaderboards. */
+	/** Mod update checks, downloads and jar verification. */
+	public Updates updates() {
+		return updates;
+	}
+
+	/** Guild rewards: pending payouts, opt-outs, deductions and the gift lock. */
+	public RewardsBridge rewards() {
+		return rewards;
+	}
+
+	/** Raid parties: the party finder, in-game parties and Annihilation. */
+	public Parties parties() {
+		return parties;
+	}
+
+	/** Routes incoming system chat to the bridge and the local trackers. */
+	public ChatRouter chatRouter() {
+		return chatRouter;
+	}
+
 	public CycleLeaderboards cycleLeaderboards() {
 		return cycleLeaderboards;
 	}
@@ -240,7 +172,7 @@ public final class EdenModClient implements ClientModInitializer {
 		TRAVELER
 	}
 
-	private volatile BridgeStatus bridgeStatus = BridgeStatus.UNKNOWN;
+	volatile BridgeStatus bridgeStatus = BridgeStatus.UNKNOWN;
 	/** In-game guild rank (e.g. "Chief"), set on full access, cleared on disconnect. */
 	private volatile String liveGuildRank = "";
 	/** Discord rank (e.g. "Senate"), set on full access, cleared on disconnect. */
@@ -269,7 +201,7 @@ public final class EdenModClient implements ClientModInitializer {
 	}
 
 	/** Guild-only commands are hidden from travelers; an unverified player keeps them, as before. */
-	private final java.util.function.Predicate<FabricClientCommandSource> guildOnly = source -> !isTraveler();
+	final java.util.function.Predicate<FabricClientCommandSource> guildOnly = source -> !isTraveler();
 	/** Member-only commands (events/cycle leaderboards) are hidden from travelers AND observers. */
 
 	/** In-game guild rank last reported by the backend, or empty if unknown. */
@@ -282,96 +214,17 @@ public final class EdenModClient implements ClientModInitializer {
 		return liveDiscordRank;
 	}
 
-	private boolean onWynncraft;
+	boolean onWynncraft;
 
 	public boolean onWynncraft() {
 		return onWynncraft;
 	}
-	// Mutated on the inbound-message path and read from GUI screens on the render
-	// thread. Each change publishes one immutable snapshot through this volatile field,
-	// so readers cannot observe the remove/add or clear/addAll halves of an update.
-	private volatile java.util.List<PartyInfo> knownParties = java.util.List.of();
-	// Latest aspects-owed list from the backend, read by PayoutScreen on the
-	// render thread. Each reply replaces the whole list, so publishing an immutable
-	// one through a volatile field keeps readers from ever seeing a half-applied
-	// update. The generation counter lets the screen tell "no reply yet" apart from
-	// "replied with an empty list".
-	private volatile java.util.List<PendingEntry> knownPendingAspects = java.util.List.of();
-	private volatile String pendingAspectsError;
-	// Atomic rather than a volatile int: a lost increment between two concurrent
-	// replies would leave a reader's cached generation matching the live one, and
-	// it would sit on a stale list believing it was current.
-	private final java.util.concurrent.atomic.AtomicInteger pendingAspectsGeneration = new java.util.concurrent.atomic.AtomicInteger();
-	// Emerald counterpart of the pending-aspects trio above, same shape, read by the
-	// same PayoutScreen when its mode toggle is on Emeralds.
-	private volatile java.util.List<PendingEntry> knownPendingEmeralds = java.util.List.of();
-	private volatile String pendingEmeraldsError;
-	private final java.util.concurrent.atomic.AtomicInteger pendingEmeraldsGeneration = new java.util.concurrent.atomic.AtomicInteger();
-	// Same shape as the pending-aspects trio above, for AspectGiveawayScreen's member list.
-	private volatile java.util.List<GiveawayCandidate> knownGiveawayCandidates = java.util.List.of();
-	private volatile int giveawayStorageAspects;
-	private volatile String giveawayError;
-	private final java.util.concurrent.atomic.AtomicInteger giveawayGeneration = new java.util.concurrent.atomic.AtomicInteger();
-	private final java.util.concurrent.atomic.AtomicLong wikiRequestSeq = new java.util.concurrent.atomic.AtomicLong();
-	private final java.util.concurrent.atomic.AtomicLong wikiPendingId = new java.util.concurrent.atomic.AtomicLong();
-	private volatile long lastWikiQueryAtMs;
-	private static final long WIKI_CLIENT_COOLDOWN_MS = 1000L;
-	// GitHub update check: run once per game session; the prompt offers a one-click
-	// download (applied on game close) and a link to the release page.
-	private final UpdateChecker updateChecker = new UpdateChecker();
-	private final UpdateInstaller updateInstaller = new UpdateInstaller();
-	private volatile UpdateInfo pendingUpdate;
-	private volatile boolean updateChecked;
-	private volatile boolean updateStaged;
-	private volatile boolean pendingUpdateNotification;
-	// Set when the Fulcio root cert has actually expired; updates fall back to hash-only
-	// and the player should update the mod as soon as possible.
-	private volatile boolean pendingFulcioCertExpiredWarning;
-	// Set when a mod update is available and the cert expires within 90 days; the 180-day
-	// CI alarm gives plenty of runway, but we also warn in-game so players who auto-update
-	// don't let the cert silently expire on versions that aren't built yet.
-	private volatile boolean pendingFulcioCertExpiringSoonWarning;
-	// Set when boot-time attestation fails — jar hash has no GitHub attestation, which
-	// means the jar is either unofficial or has been tampered with.
-	private volatile boolean pendingBootAttestationFailed;
-	private volatile boolean pendingRewardStatus;
-	private volatile long rewardStatusRequestSeq;
-	private volatile long userRewardStatusRequestSeq;
-	private volatile boolean pendingRewardOptOut;
-	private volatile boolean pendingRewardOptOutBlocked;
-	private volatile long rewardOptOutRequestSeq;
-	private volatile Boolean aspectsBlockedState;
-	private volatile Boolean emeraldsBlockedState;
-	private volatile Boolean warpayBlockedState;
-	// Guards the one-shot attestation-failure report to the bridge (sent on first connect
-	// after a failed boot check; skipped if attestation passed or was never run).
-	private volatile boolean attestationFailureReported;
 	private volatile boolean pendingCenteredEmotePicker;
 	// Non-null when the bridge rejected our connection; holds the error code
 	// ("version_rejected", "not_member", "http_401", etc.) so onClientTick can
 	// show the right message once the player is loaded.
 	private volatile String pendingConnectionCode;
 
-	/** Suppresses chat output for the next warCountsReply (background chip refresh). */
-	private volatile boolean suppressNextWarCountsDisplay;
-
-	/** Detected wars not yet delivered because the socket was down; flushed on tick. */
-	private record PendingWarReport(String territory, List<String> members) {
-	}
-
-	private final java.util.concurrent.ConcurrentLinkedQueue<PendingWarReport> pendingWarReports = new java.util.concurrent.ConcurrentLinkedQueue<>();
-
-	/** A deduct request sent to the backend and still waiting for its reply. */
-	private record PendingDeduct(String rewardKind, String target, int displayUnits) {
-	}
-
-	// Deduct replies carry no request id, but every one the backend can attribute echoes
-	// the target and kind, which is enough to claim the matching request by name. What
-	// this queue is for is the requests that get no such reply at all: a dropped socket,
-	// or a payload the backend couldn't parse (the one refusal with nothing to echo).
-	// Those are handed back to the Chief to settle manually, never retried.
-	private final java.util.concurrent.ConcurrentLinkedQueue<PendingDeduct> pendingDeducts = new java.util.concurrent.ConcurrentLinkedQueue<>();
-	private long lastWeeklyWarsRefresh;
 	// Set on game join, sent once the bridge connects, cleared on send/disconnect, so
 	// a "logged in" notice fires per game session (not on every WS reconnect).
 	private volatile boolean loginPending;
@@ -381,7 +234,7 @@ public final class EdenModClient implements ClientModInitializer {
 	private volatile boolean inGameWorld = false;
 	// /class selection has a Wynncraft tab list too, but commands such as /gu log are
 	// unavailable until the selected class has entered an actual game world.
-	private volatile boolean enteredWynnGameWorld;
+	volatile boolean enteredWynnGameWorld;
 	// Tick counters for the periodic tab check and presence heartbeat.
 	private int tabCheckTick = 0;
 	private int presenceTick = 0;
@@ -409,10 +262,6 @@ public final class EdenModClient implements ClientModInitializer {
 
 	public BridgeConfig config() {
 		return config;
-	}
-
-	public tel.eden.mod.update.UpdateInfo getPendingUpdate() {
-		return pendingUpdate;
 	}
 
 	public void requestCenteredEmotePicker() {
@@ -462,60 +311,9 @@ public final class EdenModClient implements ClientModInitializer {
 	}
 
 	private volatile String currentWynnWorld = "";
-	private volatile boolean festivalEnabled = false;
-	private volatile boolean annihilationActive = false;
 
 	public String currentWynnWorld() {
 		return currentWynnWorld;
-	}
-
-	public boolean isFestivalEnabled() {
-		return festivalEnabled;
-	}
-
-	public boolean isAnnihilationActive() {
-		return annihilationActive;
-	}
-
-	public PartyInfo activeParty() {
-		String ign = playerName();
-		if (ign == null || ign.isBlank()) {
-			return null;
-		}
-		for (PartyInfo party : knownParties) {
-			if (party.host().equalsIgnoreCase(ign) || party.members().stream().anyMatch(m -> m.equalsIgnoreCase(ign))) {
-				return party;
-			}
-		}
-		return null;
-	}
-
-	/** An immutable snapshot of the currently known parties, safe to read off-thread. */
-	public java.util.List<PartyInfo> knownParties() {
-		return knownParties;
-	}
-
-	private synchronized void updateKnownParty(String event, PartyInfo party) {
-		java.util.List<PartyInfo> updated = new java.util.ArrayList<>(knownParties);
-		updated.removeIf(existing -> existing.id() == party.id());
-		if (!event.equals("closed")) {
-			updated.add(party);
-		}
-		knownParties = java.util.List.copyOf(updated);
-	}
-
-	private synchronized void replaceKnownParties(java.util.List<PartyInfo> parties) {
-		knownParties = java.util.List.copyOf(parties);
-	}
-
-	/** Members owed aspects, highest first, as of the last backend reply. */
-	public java.util.List<PendingEntry> knownPendingAspects() {
-		return knownPendingAspects;
-	}
-
-	/** Members owed emeralds, highest first, as of the last backend reply. */
-	public java.util.List<PendingEntry> knownPendingEmeralds() {
-		return knownPendingEmeralds;
 	}
 
 	private boolean shouldAllowGameplayEmotePickerOpen() {
@@ -534,52 +332,6 @@ public final class EdenModClient implements ClientModInitializer {
 
 	private boolean edenmod$matchesGameplayChatKeybind(KeyMapping vanillaKey) {
 		return openEmotePickerKey.saveString().equals(vanillaKey.saveString()) && openEmotePickerKey.isDown();
-	}
-
-	/** The error from the last aspects-pending reply, or {@code null} if it succeeded. */
-	public String pendingAspectsError() {
-		return pendingAspectsError;
-	}
-
-	/** Emerald counterpart of {@link #pendingAspectsError()}. */
-	public String pendingEmeraldsError() {
-		return pendingEmeraldsError;
-	}
-
-	/**
-	 * Bumped on every aspects-pending reply; 0 means none has arrived yet.
-	 *
-	 * <p>Readers must sample this <em>before</em> reading the list, mirroring the
-	 * write order below: sampling it afterwards can pair an old list with a new
-	 * generation, and the reader then never notices it missed a reply.
-	 */
-	public int pendingAspectsGeneration() {
-		return pendingAspectsGeneration.get();
-	}
-
-	/** Emerald counterpart of {@link #pendingAspectsGeneration()}. */
-	public int pendingEmeraldsGeneration() {
-		return pendingEmeraldsGeneration.get();
-	}
-
-	/** The current guild members for the aspect-giveaway screen, as of the last reply. */
-	public java.util.List<GiveawayCandidate> knownGiveawayCandidates() {
-		return knownGiveawayCandidates;
-	}
-
-	/** The guild's aspect stock as of the last giveaway reply. */
-	public int giveawayStorageAspects() {
-		return giveawayStorageAspects;
-	}
-
-	/** The error from the last giveaway reply, or {@code null} if it succeeded. */
-	public String giveawayError() {
-		return giveawayError;
-	}
-
-	/** Bumped on every giveaway reply; 0 means none has arrived yet. */
-	public int giveawayGeneration() {
-		return giveawayGeneration.get();
 	}
 
 	/** The guild reward helper (rank lookups + gifting). */
@@ -736,35 +488,7 @@ public final class EdenModClient implements ClientModInitializer {
 		});
 		// Exclusive use of the gifting automation, coordinated through the bridge so two
 		// Chiefs' mods can never drive the guild-manage menu at the same time.
-		guildRewards.setGiftLockGateway(new GuildRewards.GiftLockGateway() {
-			@Override
-			public String acquire() {
-				BridgeWebSocketClient current = socket;
-				if (current == null) {
-					return "not connected to the bridge";
-				}
-				CompletableFuture<String> future = new CompletableFuture<>();
-				pendingGiftLock.set(future);
-				if (!current.sendGiftLockAcquire()) {
-					pendingGiftLock.compareAndSet(future, null);
-					return "not connected to the bridge";
-				}
-				try {
-					return future.get(GIFT_LOCK_TIMEOUT_SECONDS, TimeUnit.SECONDS);
-				} catch (Exception e) {
-					pendingGiftLock.compareAndSet(future, null);
-					return "no response from the bridge";
-				}
-			}
-
-			@Override
-			public void release() {
-				BridgeWebSocketClient current = socket;
-				if (current != null) {
-					current.sendGiftLockRelease();
-				}
-			}
-		});
+		guildRewards.setGiftLockGateway(rewards.giftLockGateway());
 
 		KeyMapping.Category edenCategory = new KeyMapping.Category(net.minecraft.resources.Identifier.parse("edenmod"));
 		openConfigKey = KeyBindingHelper.registerKeyBinding(new KeyMapping("key.edenmod.open_config", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_B, edenCategory));
@@ -778,7 +502,7 @@ public final class EdenModClient implements ClientModInitializer {
 		tel.eden.mod.emote.EmoteWheel.register(edenCategory);
 		tel.eden.mod.raid.tcc.TccLabyrinthTracker.registerKeybind(edenCategory);
 		tel.eden.mod.raid.LightTowerGuide.registerKeybind(edenCategory);
-		WarTracker.setReporter(this::relayWarAttended);
+		WarTracker.setReporter(wars::relayWarAttended);
 
 		// War-suite 2D HUD overlays, drawn only while on Wynncraft.
 		HudRenderCallback.EVENT.register((graphics, tickCounter) -> {
@@ -808,7 +532,7 @@ public final class EdenModClient implements ClientModInitializer {
 		ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> {
 			enteredWynnGameWorld = false;
 			guildLogSync.onWorldJoin();
-			partyCommandGeneration.incrementAndGet();
+			parties.cancelQueuedCommands();
 			loginPending = true;
 			// Fresh connection: drop the packet-captured scoreboard and this world's timer
 			// tracking. The war board itself survives a world swap (the bridge socket stays
@@ -817,9 +541,7 @@ public final class EdenModClient implements ClientModInitializer {
 			// Not RaidPartyTracker: leaving a raid instance is a server swap that lands up to
 			// ~70s before the guild completion line, and wiping the tally here sent that
 			// completion with no allies. It is consumed on completion and cleared on disconnect.
-			aspectsBlockedState = null;
-			emeraldsBlockedState = null;
-			warpayBlockedState = null;
+			rewards.clearOptOutState();
 			AllianceMenuScraper.reset();
 			GuildMenuScraper.reset();
 			AttackTimerMenu.onWorldJoin();
@@ -835,11 +557,11 @@ public final class EdenModClient implements ClientModInitializer {
 			tel.eden.mod.war.radiance.RadianceTracker.onJoin();
 			tel.eden.mod.war.eco.TerritoryGuideController.reset();
 			guildAllyManager.requestCancel();
-			wikiPendingId.set(0);
+			wiki.onWorldJoin();
 			// Connect if applicable; the backend reports link/membership standing via
 			// authOk (handleAuthStatus), which drives any "please link" prompt.
 			evaluateGating(client);
-			checkForUpdateOnce();
+			updates.checkForUpdateOnce();
 			if (onWynncraft) {
 				guildRewards.ensureFresh(playerName());
 			}
@@ -854,10 +576,7 @@ public final class EdenModClient implements ClientModInitializer {
 			})).then(ClientCommandManager.literal("online").requires(guildOnly).executes(ctx -> {
 				requestOnline(ctx.getSource());
 				return 1;
-			})).then(ClientCommandManager.literal("mail").then(ClientCommandManager.literal("open").executes(ctx -> openMail(ctx.getSource()))).then(ClientCommandManager.argument("player", StringArgumentType.word()).suggests(this::suggestMembers).then(ClientCommandManager.argument("message", StringArgumentType.greedyString()).executes(ctx -> sendMail(ctx.getSource(), StringArgumentType.getString(ctx, "player"), StringArgumentType.getString(ctx, "message")))))).then(ClientCommandManager.literal("aspects").requires(guildOnly).then(ClientCommandManager.literal("pending").executes(ctx -> {
-				requestAspectsPending(ctx.getSource());
-				return 1;
-			})).then(ClientCommandManager.literal("optout").executes(ctx -> toggleRewardOptOut("aspects", true)).then(ClientCommandManager.argument("enabled", com.mojang.brigadier.arguments.BoolArgumentType.bool()).executes(ctx -> toggleRewardOptOut("aspects", com.mojang.brigadier.arguments.BoolArgumentType.getBool(ctx, "enabled"))))).then(ClientCommandManager.literal("optin").executes(ctx -> toggleRewardOptOut("aspects", false))).then(ClientCommandManager.literal("status").executes(ctx -> queryRewardStatus()))).then(ClientCommandManager.literal("emeralds").requires(guildOnly).then(ClientCommandManager.literal("optout").executes(ctx -> toggleRewardOptOut("emeralds", true)).then(ClientCommandManager.argument("enabled", com.mojang.brigadier.arguments.BoolArgumentType.bool()).executes(ctx -> toggleRewardOptOut("emeralds", com.mojang.brigadier.arguments.BoolArgumentType.getBool(ctx, "enabled"))))).then(ClientCommandManager.literal("optin").executes(ctx -> toggleRewardOptOut("emeralds", false))).then(ClientCommandManager.literal("status").executes(ctx -> queryRewardStatus()))).then(ClientCommandManager.literal("warpay").requires(guildOnly).executes(ctx -> queryRewardStatus()).then(ClientCommandManager.literal("optout").executes(ctx -> toggleRewardOptOut("warpay", true)).then(ClientCommandManager.argument("enabled", com.mojang.brigadier.arguments.BoolArgumentType.bool()).executes(ctx -> toggleRewardOptOut("warpay", com.mojang.brigadier.arguments.BoolArgumentType.getBool(ctx, "enabled"))))).then(ClientCommandManager.literal("optin").executes(ctx -> toggleRewardOptOut("warpay", false))).then(ClientCommandManager.literal("status").executes(ctx -> queryRewardStatus()))).then(ClientCommandManager.literal("rewards").requires(guildOnly).executes(ctx -> queryRewardStatus()).then(ClientCommandManager.literal("status").executes(ctx -> queryRewardStatus()))).then(ClientCommandManager.literal("cf").executes(ctx -> {
+			})).then(mail.buildMailCommand()).then(rewards.buildAspectsCommand()).then(rewards.buildEmeraldsCommand()).then(rewards.buildWarpayCommand()).then(rewards.buildRewardsCommand()).then(ClientCommandManager.literal("cf").executes(ctx -> {
 				requestCoinflip(ctx.getSource());
 				return 1;
 			})).then(ClientCommandManager.literal("diceroll").executes(ctx -> {
@@ -866,26 +585,14 @@ public final class EdenModClient implements ClientModInitializer {
 			})).then(ClientCommandManager.literal("tc").then(ClientCommandManager.argument("message", StringArgumentType.greedyString()).executes(ctx -> sendTravelerChat(ctx.getSource(), StringArgumentType.getString(ctx, "message"))))).then(ClientCommandManager.literal("emojis").executes(ctx -> {
 				showEmojis(ctx.getSource());
 				return 1;
-			})).then(buildPartyCommand()).then(buildAnnihilationCommand()).then(commandShortcuts.buildCommandCommand()).then(ClientCommandManager.literal("reply").requires(guildOnly).then(ClientCommandManager.argument("messageId", StringArgumentType.word()).executes(ctx -> handleReplyCommand(StringArgumentType.getString(ctx, "messageId"))))).then(ClientCommandManager.literal("treply").then(ClientCommandManager.argument("messageId", StringArgumentType.word()).executes(ctx -> handleTravelerReplyCommand(StringArgumentType.getString(ctx, "messageId"))))).then(ClientCommandManager.literal("update").executes(ctx -> {
-				updatePrompt(ctx.getSource());
-				return 1;
-			}).then(ClientCommandManager.literal("download").executes(ctx -> {
-				updateDownload(ctx.getSource());
-				return 1;
-			}))).then(buildGiftCommand()).then(buildDeductCommand()).then(buildAllyCommand()).then(buildRadianceCommand()).then(cycleLeaderboards.buildCycleCommand()).then(buildWikiCommand()).then(ClientCommandManager.literal("map").executes(ctx -> {
+			})).then(parties.buildPartyCommand()).then(parties.buildAnnihilationCommand()).then(commandShortcuts.buildCommandCommand()).then(ClientCommandManager.literal("reply").requires(guildOnly).then(ClientCommandManager.argument("messageId", StringArgumentType.word()).executes(ctx -> handleReplyCommand(StringArgumentType.getString(ctx, "messageId"))))).then(ClientCommandManager.literal("treply").then(ClientCommandManager.argument("messageId", StringArgumentType.word()).executes(ctx -> handleTravelerReplyCommand(StringArgumentType.getString(ctx, "messageId"))))).then(updates.buildUpdateCommand()).then(rewards.buildGiftCommand()).then(rewards.buildDeductCommand()).then(wars.buildAllyCommand()).then(radiance.buildRadianceCommand()).then(cycleLeaderboards.buildCycleCommand()).then(wiki.buildWikiCommand()).then(ClientCommandManager.literal("map").executes(ctx -> {
 				if (!onWynncraft) {
 					ctx.getSource().sendFeedback(Component.literal("You must be on Wynncraft to open the territory map.").withStyle(net.minecraft.ChatFormatting.RED));
 					return 0;
 				}
 				Minecraft.getInstance().execute(this::openTerritoryMapGui);
 				return 1;
-			})).then(ClientCommandManager.literal("logscan").requires(guildOnly).executes(ctx -> scanLog(ctx.getSource()))).then(ClientCommandManager.literal("dump").requires(guildOnly).then(ClientCommandManager.argument("member", StringArgumentType.word()).suggests(this::suggestMembers).executes(ctx -> dumpEmeralds(ctx.getSource(), StringArgumentType.getString(ctx, "member"))))).then(ClientCommandManager.literal("wars").requires(guildOnly).executes(ctx -> {
-				requestWarCounts(ctx.getSource(), 7);
-				return 1;
-			}).then(ClientCommandManager.argument("days", com.mojang.brigadier.arguments.IntegerArgumentType.integer(1, 365)).executes(ctx -> {
-				requestWarCounts(ctx.getSource(), com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "days"));
-				return 1;
-			}))).then(ClientCommandManager.literal("congratulate").then(ClientCommandManager.argument("name", StringArgumentType.word()).executes(ctx -> {
+			})).then(rewards.buildLogScanCommand()).then(rewards.buildDumpCommand()).then(wars.buildWarsCommand()).then(ClientCommandManager.literal("congratulate").then(ClientCommandManager.argument("name", StringArgumentType.word()).executes(ctx -> {
 				congratulate(ctx.getSource(), StringArgumentType.getString(ctx, "name"));
 				return 1;
 			}))).then(ClientCommandManager.literal("debug").executes(ctx -> {
@@ -909,25 +616,9 @@ public final class EdenModClient implements ClientModInitializer {
 			dispatcher.register(ClientCommandManager.literal("e").then(ClientCommandManager.argument("message", StringArgumentType.greedyString()).executes(ctx -> sendTravelerChat(ctx.getSource(), StringArgumentType.getString(ctx, "message")))));
 		});
 
-		Thread bootVerify = new Thread(() -> {
-			if (!updateInstaller.verifyBootAttestation()) {
-				pendingBootAttestationFailed = true;
-			}
-		}, "edenmod-boot-verify");
-		bootVerify.setDaemon(true);
-		bootVerify.start();
+		updates.startBootVerify();
 
 		LOGGER.info("EdenMod initialised");
-	}
-
-	/** Send a detected war's attendance now, or queue it until the socket is back. */
-	private void relayWarAttended(String territory, List<String> members) {
-		BridgeWebSocketClient current = socket;
-		if (current == null || !current.sendWarAttended(territory, members)) {
-			pendingWarReports.add(new PendingWarReport(territory, members));
-		} else {
-			LOGGER.info("War attended: {} ({} members)", territory, members.size());
-		}
 	}
 
 	private void onClientTick(Minecraft client) {
@@ -967,20 +658,7 @@ public final class EdenModClient implements ClientModInitializer {
 			}
 			BridgeWebSocketClient current = socket;
 			if (current != null) {
-				// Flush war reports that were detected while disconnected.
-				PendingWarReport pending;
-				while ((pending = pendingWarReports.poll()) != null) {
-					if (!current.sendWarAttended(pending.territory(), pending.members())) {
-						pendingWarReports.add(pending);
-						break;
-					}
-				}
-				// Keep the weekly war-count chip fresh without spamming chat.
-				if (config.warWeeklyCountHud && System.currentTimeMillis() - lastWeeklyWarsRefresh > 10 * 60 * 1000L) {
-					lastWeeklyWarsRefresh = System.currentTimeMillis();
-					suppressNextWarCountsDisplay = true;
-					current.sendWarCountsRequest(7);
-				}
+				wars.onConnectedWarTick(current);
 			}
 		}
 		tel.eden.mod.map.TerritoryMapTexture.tickRelease();
@@ -1010,26 +688,7 @@ public final class EdenModClient implements ClientModInitializer {
 			}
 		}
 		commandShortcuts.pollCommandKeybinds(client);
-		if (pendingUpdateNotification && client.player != null) {
-			pendingUpdateNotification = false;
-			UpdateInfo update = pendingUpdate;
-			if (update != null) {
-				display(() -> DiscordChatFormatter.updateAvailable(update.version(), update.pageUrl()));
-			}
-		}
-		if (pendingFulcioCertExpiredWarning && client.player != null) {
-			pendingFulcioCertExpiredWarning = false;
-			display(() -> Component.empty().append(Component.literal("[EdenMod] ").withStyle(ChatFormatting.RED)).append(Component.literal("CRITICAL: ").withStyle(Style.EMPTY.withColor(ChatFormatting.RED).withBold(true))).append(Component.literal("The update verification cert has expired — mod updates are no longer fully verified. " + "Please update EdenMod immediately!").withStyle(ChatFormatting.RED)));
-		}
-		if (pendingFulcioCertExpiringSoonWarning && client.player != null) {
-			pendingFulcioCertExpiringSoonWarning = false;
-			long d = UpdateChecker.fulcioCertDaysLeft();
-			display(() -> Component.literal("[EdenMod] WARNING: The update verification cert expires in " + d + " days — " + "run /eden update to upgrade EdenMod before Sigstore verification is lost.").withStyle(ChatFormatting.RED));
-		}
-		if (pendingBootAttestationFailed && client.player != null) {
-			pendingBootAttestationFailed = false;
-			display(() -> Component.empty().append(Component.literal("[EdenMod] ").withStyle(ChatFormatting.RED)).append(Component.literal("WARNING: ").withStyle(Style.EMPTY.withColor(ChatFormatting.RED).withBold(true))).append(Component.literal("This mod jar could not be verified against any official EdenMod release — it may have been tampered with. Try restarting your game, then if the issue persists, reinstall EdenMod from the official releases. If it still remains, contact FadeDave.").withStyle(ChatFormatting.RED)));
-		}
+		updates.showUpdateNotices(client);
 
 		String connCode = pendingConnectionCode;
 		if (connCode != null && client.player != null) {
@@ -1158,327 +817,127 @@ public final class EdenModClient implements ClientModInitializer {
 
 				@Override
 				public void onAspectsPending(java.util.List<PendingEntry> entries, String error, String color) {
-					// Rendered by PayoutScreen rather than chat; sort here so every
-					// reader sees the biggest debts first.
-					java.util.List<PendingEntry> sorted = new ArrayList<>(entries);
-					sorted.sort(java.util.Comparator.comparingInt(PendingEntry::amount).reversed());
-					// Generation last: it is the reader's signal that the other two
-					// fields are the ones belonging to this reply.
-					knownPendingAspects = java.util.List.copyOf(sorted);
-					pendingAspectsError = (error == null || error.isEmpty()) ? null : error;
-					pendingAspectsGeneration.incrementAndGet();
+					rewards.onAspectsPending(entries, error, color);
 				}
 
 				@Override
 				public void onEmeraldsPending(java.util.List<PendingEntry> entries, String error, String color) {
-					java.util.List<PendingEntry> sorted = new ArrayList<>(entries);
-					sorted.sort(java.util.Comparator.comparingInt(PendingEntry::amount).reversed());
-					knownPendingEmeralds = java.util.List.copyOf(sorted);
-					pendingEmeraldsError = (error == null || error.isEmpty()) ? null : error;
-					pendingEmeraldsGeneration.incrementAndGet();
+					rewards.onEmeraldsPending(entries, error, color);
 				}
 
 				@Override
 				public void onAspectGiveaway(java.util.List<GiveawayCandidate> candidates, int storageAspects, String error, String color) {
-					// Generation last, same reasoning as onAspectsPending above.
-					knownGiveawayCandidates = java.util.List.copyOf(candidates);
-					giveawayStorageAspects = storageAspects;
-					giveawayError = (error == null || error.isEmpty()) ? null : error;
-					giveawayGeneration.incrementAndGet();
+					rewards.onAspectGiveaway(candidates, storageAspects, error, color);
 				}
 
 				@Override
 				public void onRewardStatus(boolean aspectsBlocked, boolean emeraldsBlocked, boolean warpayBlocked, int pendingAspects, long pendingEmeralds, long pendingWarpay, String error, String color) {
-					pendingRewardStatus = false;
-					boolean wasUserRequest = (userRewardStatusRequestSeq == rewardStatusRequestSeq);
-					if (error != null && !error.isEmpty()) {
-						if (wasUserRequest) {
-							displayDirect(() -> Component.literal("[Eden] Failed to fetch reward status").withStyle(ChatFormatting.RED));
-						}
-						return;
-					}
-					aspectsBlockedState = aspectsBlocked;
-					emeraldsBlockedState = emeraldsBlocked;
-					warpayBlockedState = warpayBlocked;
-					if (!wasUserRequest) {
-						return;
-					}
-					long le = pendingEmeralds / 4096;
-					long warpayLe = pendingWarpay / 4096;
-					displayDirect(() -> Component.literal("[Eden] Rewards Status:\n").withStyle(ChatFormatting.GOLD).append(Component.literal(" • Aspects: ").withStyle(ChatFormatting.GRAY)).append(Component.literal(aspectsBlocked ? "Opted Out" : "Opted In").withStyle(aspectsBlocked ? ChatFormatting.RED : ChatFormatting.GREEN)).append(Component.literal(" (" + pendingAspects + " pending)\n").withStyle(ChatFormatting.YELLOW)).append(Component.literal(" • Emeralds: ").withStyle(ChatFormatting.GRAY)).append(Component.literal(emeraldsBlocked ? "Opted Out" : "Opted In").withStyle(emeraldsBlocked ? ChatFormatting.RED : ChatFormatting.GREEN)).append(Component.literal(" (" + le + " LE pending)\n").withStyle(ChatFormatting.YELLOW)).append(Component.literal(" • Warpay: ").withStyle(ChatFormatting.GRAY)).append(Component.literal(warpayBlocked ? "Opted Out" : "Opted In").withStyle(warpayBlocked ? ChatFormatting.RED : ChatFormatting.GREEN)).append(Component.literal(" (" + warpayLe + " LE pending)").withStyle(ChatFormatting.YELLOW)));
+					rewards.onRewardStatus(aspectsBlocked, emeraldsBlocked, warpayBlocked, pendingAspects, pendingEmeralds, pendingWarpay, error, color);
 				}
 
 				@Override
 				public void onRewardOptOutReply(String rewardKind, boolean blocked, String error, String color) {
-					pendingRewardOptOut = false;
-					if (error != null && !error.isEmpty()) {
-						if (error.contains("already")) {
-							displayColoredDirect(color != null && !color.isEmpty() ? color : "FFFF55", () -> Component.literal("[Eden] " + error).withStyle(ChatFormatting.YELLOW));
-							return;
-						}
-						boolean wasOptOut = blocked || pendingRewardOptOutBlocked;
-						String warning = wasOptOut ? "Failed to opt out of rewards" : "Failed to opt in to rewards";
-						displayDirect(() -> Component.literal("[Eden] " + warning).withStyle(ChatFormatting.RED));
-						return;
-					}
-					if ("aspects".equalsIgnoreCase(rewardKind)) {
-						aspectsBlockedState = blocked;
-					} else if ("emeralds".equalsIgnoreCase(rewardKind)) {
-						emeraldsBlockedState = blocked;
-					} else if ("warpay".equalsIgnoreCase(rewardKind)) {
-						warpayBlockedState = blocked;
-					}
-					String verb = blocked ? "opted out of" : "opted in to";
-					String source = "warpay".equalsIgnoreCase(rewardKind) ? "guild wars." : "guild raids.";
-					displayDirect(() -> Component.literal("[Eden] You are now " + verb + " " + rewardKind + " from " + source).withStyle(blocked ? ChatFormatting.RED : ChatFormatting.GREEN));
+					rewards.onRewardOptOutReply(rewardKind, blocked, error, color);
 				}
 
 				@Override
 				public void onRewardDeductReply(String target, String rewardKind, int amount, int remaining, String error, String color) {
-					if (error != null && !error.isEmpty()) {
-						displayColoredDirect(color, () -> DiscordChatFormatter.systemLine("Couldn't deduct pending rewards: " + error, ChatFormatting.RED));
-						if (!target.isEmpty()) {
-							// The refusal echoes what was attempted, so the request it
-							// answers is known outright — no need to infer it from the queue.
-							claimPendingDeduct(target, rewardKind);
-							displayDirect(() -> GuildRewards.manageResetFallbackLine(rewardKind, target, amount));
-						} else {
-							// The one refusal that can't echo anything: the backend couldn't
-							// parse the request, so it has no target to name and we can't
-							// tell which one it was. That means a bug in what this mod sends,
-							// so treat the whole batch as unsettled rather than guess.
-							handBackOutstandingDeducts("were not deducted");
-						}
-						return;
-					}
-					// Claim by target rather than by position: a reply that goes missing
-					// then costs one stale entry instead of shifting every later reply onto
-					// the wrong player. Only a manual /rewardDeduct queues an entry here, so
-					// this also tells us whether to confirm in chat: an automatic payout
-					// already gets one summary line from the batch itself, so a
-					// "Confirmed ... remaining" line per member on top of that is just noise.
-					boolean wasManualRequest = claimPendingDeduct(target, rewardKind);
-					if (wasManualRequest) {
-						displayColoredDirect(color, () -> DiscordChatFormatter.systemLine("Confirmed " + amount + " " + rewardKind + " deduction for " + target + " — " + remaining + " remaining.", ChatFormatting.GREEN));
-					}
+					rewards.onRewardDeductReply(target, rewardKind, amount, remaining, error, color);
 				}
 
 				@Override
 				public void onGiftLockReply(boolean granted, String error, String holder, int retryAfterSeconds) {
-					// Completes whatever GiftLockGateway.acquire() call is currently
-					// blocked waiting on it; a reply arriving after that call already
-					// timed out just completes a future nobody reads any more.
-					CompletableFuture<String> future = pendingGiftLock.getAndSet(null);
-					if (future != null) {
-						future.complete(granted ? null : (error == null || error.isEmpty() ? "denied" : error));
-					}
+					rewards.onGiftLockReply(granted, error, holder, retryAfterSeconds);
 				}
 
 				@Override
 				public void onPartyUpdate(String event, String actor, PartyInfo party, String color) {
-					updateKnownParty(event, party);
-					// Auto-announce party activity only when the player has the
-					// (default-on) party feed enabled.
-					if (!config.partyAnnounce) {
-						return;
-					}
-					switch (event) {
-						case "open" -> displayColored(color, () -> PartyFormatter.partyOpen(party));
-						case "full" -> displayColored(color, () -> PartyFormatter.partyFull(party));
-						case "join" -> displayColored(color, () -> PartyFormatter.partyJoin(actor, party));
-						case "leave" -> displayColored(color, () -> PartyFormatter.partyLeave(actor, party));
-						default -> {
-							/* closed/other: nothing to announce */ }
-					}
+					parties.onPartyUpdate(event, actor, party, color);
 				}
 
 				@Override
 				public void onPartyConfig(boolean festivalEnabled, boolean annihilationActive) {
-					EdenModClient.this.festivalEnabled = festivalEnabled;
-					EdenModClient.this.annihilationActive = annihilationActive;
+					parties.onPartyConfig(festivalEnabled, annihilationActive);
 				}
 
 				@Override
 				public void onPartyList(java.util.List<PartyInfo> parties, String color) {
-					replaceKnownParties(parties);
-					displayColored(color, () -> PartyFormatter.listing(parties));
+					EdenModClient.this.parties.onPartyList(parties, color);
 				}
 
 				@Override
 				public void onPartyFeedback(String message, String color) {
-					displayColored(color, () -> PartyFormatter.feedback(message));
+					parties.onPartyFeedback(message, color);
 				}
 
 				@Override
 				public void onWarCounts(int days, java.util.List<WarCountEntry> entries, String requester, String color) {
-					// Cache the player's own 7-day count for the HUD chip regardless of
-					// who triggered the request.
-					if (days == 7 && !requester.isEmpty()) {
-						int own = entries.stream().filter(e -> e.name().equalsIgnoreCase(requester)).mapToInt(WarCountEntry::wars).findFirst().orElse(0);
-						WarTracker.setWeeklyWars(own);
-					}
-					if (suppressNextWarCountsDisplay) {
-						suppressNextWarCountsDisplay = false;
-						return;
-					}
-					displayColored(color, () -> DiscordChatFormatter.warCounts(days, entries, requester));
+					wars.onWarCounts(days, entries, requester, color);
 				}
 
 				@Override
 				public void onWarBoard(java.util.List<WarBoardEntry> entries) {
-					// Marshal onto the client thread: the attack-timer maps are otherwise
-					// only touched there (render + the menu scraper), so this keeps all
-					// access single-threaded (this callback runs on the websocket thread).
-					Minecraft.getInstance().execute(() -> AttackTimerMenu.updateBoard(entries));
+					wars.onWarBoard(entries);
 				}
 
 				@Override
 				public void onRadianceRequest(String sender, int tier) {
-					String cleanSender = sender != null ? sender.trim() : "";
-					if (!cleanSender.matches("[A-Za-z0-9_]{1,16}")) {
-						return;
-					}
-					displayDirect(() -> {
-						MutableComponent acceptBtn = Component.literal("[Accept]").withStyle(Style.EMPTY.withColor(ChatFormatting.GREEN).withBold(true).withClickEvent(new ClickEvent.RunCommand("/eden radiance accept " + cleanSender)).withHoverEvent(new HoverEvent.ShowText(Component.literal("Accept Radiance link with " + cleanSender))));
-						MutableComponent denyBtn = Component.literal("[Deny]").withStyle(Style.EMPTY.withColor(ChatFormatting.RED).withBold(true).withClickEvent(new ClickEvent.RunCommand("/eden radiance deny " + cleanSender)).withHoverEvent(new HoverEvent.ShowText(Component.literal("Deny Radiance link from " + cleanSender))));
-						return Component.literal("[Radiance] ").withStyle(ChatFormatting.GOLD).append(Component.literal(cleanSender).withStyle(ChatFormatting.AQUA)).append(Component.literal(" wants to link Radiance (Aspect: " + tel.eden.mod.war.radiance.RadianceTracker.formatAspectTier(tier) + ") ").withStyle(ChatFormatting.YELLOW)).append(acceptBtn).append(Component.literal(" ")).append(denyBtn);
-					});
+					radiance.onRadianceRequest(sender, tier);
 				}
 
 				@Override
 				public void onRadianceLinked(String partner, int partnerTier, boolean mutual) {
-					Minecraft.getInstance().execute(() -> {
-						tel.eden.mod.war.radiance.RadianceTracker.setLinked(partner, partnerTier);
-						if (!config.radianceTracker) {
-							config.radianceTracker = true;
-							config.save();
-						}
-					});
-					displayDirect(() -> Component.literal("[Radiance] ").withStyle(ChatFormatting.GOLD).append(Component.literal((mutual ? "Mutual request accepted! " : "") + "Linked with ").withStyle(ChatFormatting.GREEN)).append(Component.literal(partner).withStyle(ChatFormatting.AQUA)).append(Component.literal(" (Aspect: " + tel.eden.mod.war.radiance.RadianceTracker.formatAspectTier(partnerTier) + ").").withStyle(ChatFormatting.GREEN)));
+					radiance.onRadianceLinked(partner, partnerTier, mutual);
 				}
 
 				@Override
 				public void onRadianceDisconnected(String partner, boolean initiatedBySelf) {
-					Minecraft.getInstance().execute(tel.eden.mod.war.radiance.RadianceTracker::clearLink);
-					displayDirect(() -> {
-						String msg = initiatedBySelf ? "Disconnected Radiance link with " + partner + "." : partner + " disconnected your Radiance link.";
-						return Component.literal("[Radiance] ").withStyle(ChatFormatting.GOLD).append(Component.literal(msg).withStyle(ChatFormatting.YELLOW));
-					});
+					radiance.onRadianceDisconnected(partner, initiatedBySelf);
 				}
 
 				@Override
 				public void onRadianceStatus(String state, String partner, int partnerTier) {
-					Minecraft.getInstance().execute(() -> {
-						tel.eden.mod.war.radiance.RadianceTracker.LinkState prev = tel.eden.mod.war.radiance.RadianceTracker.getLinkState();
-						int prevTier = tel.eden.mod.war.radiance.RadianceTracker.getPartnerTier();
-						tel.eden.mod.war.radiance.RadianceTracker.setLinkStatus(state, partner, partnerTier);
-						if ("severed_unlinked".equals(state) && prev != tel.eden.mod.war.radiance.RadianceTracker.LinkState.SEVERED_UNLINKED && partner != null && !partner.isBlank()) {
-							displayDirect(() -> Component.literal("[Radiance] ").withStyle(ChatFormatting.GOLD).append(Component.literal("Radiance link with " + partner + " was severed (mod unlinked).").withStyle(ChatFormatting.RED)));
-						} else if ("linked".equals(state) && prev == tel.eden.mod.war.radiance.RadianceTracker.LinkState.LINKED && prevTier != tel.eden.mod.war.radiance.RadianceTracker.getPartnerTier() && partner != null && !partner.isBlank()) {
-							displayDirect(() -> Component.literal("[Radiance] ").withStyle(ChatFormatting.GOLD).append(Component.literal(partner + " updated their Radiance aspect to " + tel.eden.mod.war.radiance.RadianceTracker.formatAspectTier(partnerTier) + ".").withStyle(ChatFormatting.YELLOW)));
-						}
-					});
+					radiance.onRadianceStatus(state, partner, partnerTier);
 				}
 
 				@Override
 				public void onRadianceFeedback(boolean ok, String message) {
-					if (message != null && !message.isBlank()) {
-						displayDirect(() -> Component.literal("[Radiance] ").withStyle(ChatFormatting.GOLD).append(Component.literal(message).withStyle(ok ? ChatFormatting.GREEN : ChatFormatting.RED)));
-					}
+					radiance.onRadianceFeedback(ok, message);
 				}
 
 				@Override
 				public void onRadianceCast(String sender, String senderUuid, int tier, long remainingMs, long timestamp) {
-					Minecraft mc = Minecraft.getInstance();
-					mc.execute(() -> {
-						if (mc.player == null) {
-							return;
-						}
-						String myUuid = mc.player.getUUID().toString().replace("-", "");
-						String cleanSenderUuid = senderUuid != null ? senderUuid.replace("-", "").trim() : "";
-						if (!cleanSenderUuid.isEmpty() && cleanSenderUuid.equalsIgnoreCase(myUuid)) {
-							return;
-						}
-						if (sender != null && !sender.isBlank()) {
-							if (sender.equalsIgnoreCase(mc.player.getGameProfile().name()) || sender.equalsIgnoreCase(mc.player.getName().getString())) {
-								return;
-							}
-						}
-						tel.eden.mod.war.radiance.RadianceTracker.onRemoteCast(config, tier, remainingMs, System.currentTimeMillis(), 0L);
-					});
+					radiance.onRadianceCast(sender, senderUuid, tier, remainingMs, timestamp);
 				}
 
 				@Override
 				public void onTccMapPos(String sender, String senderUuid, double x, double y, double z, float yaw, boolean isWings) {
-					Minecraft mc = Minecraft.getInstance();
-					mc.execute(() -> {
-						if (mc.player != null) {
-							String myUuid = mc.player.getUUID().toString().replace("-", "");
-							String cleanSenderUuid = senderUuid != null ? senderUuid.replace("-", "").trim() : "";
-							if (!cleanSenderUuid.isEmpty() && cleanSenderUuid.equalsIgnoreCase(myUuid)) {
-								return;
-							}
-						}
-						tel.eden.mod.raid.tcc.TccLabyrinthTracker.onPeerPosition(sender, senderUuid, x, y, z, yaw, isWings);
-					});
+					raidPeers.onTccMapPos(sender, senderUuid, x, y, z, yaw, isWings);
 				}
 
 				@Override
 				public void onTccGolemDefeated(String sender, String golemId) {
-					Minecraft mc = Minecraft.getInstance();
-					mc.execute(() -> tel.eden.mod.raid.tcc.TccLabyrinthTracker.onPeerGolemDefeated(golemId));
+					raidPeers.onTccGolemDefeated(sender, golemId);
 				}
 
 				@Override
 				public void onTccExitReached(String sender, String path, double x, double z) {
-					Minecraft mc = Minecraft.getInstance();
-					mc.execute(() -> {
-						if (mc.player != null && sender != null && sender.equalsIgnoreCase(mc.player.getScoreboardName())) {
-							return;
-						}
-						tel.eden.mod.raid.tcc.TccLabyrinthTracker.onPeerExitReached(sender, path, x, z, config);
-					});
+					raidPeers.onTccExitReached(sender, path, x, z);
 				}
 
 				@Override
 				public void onBloodPool(String sender, String senderUuid, int pct, int cap) {
-					Minecraft mc = Minecraft.getInstance();
-					mc.execute(() -> {
-						if (mc.player != null) {
-							tel.eden.mod.raid.BloodPoolTracker.onRemote(config, mc.player.getUUID().toString().replace("-", ""), sender, senderUuid, pct, cap);
-						}
-					});
+					raidPeers.onBloodPool(sender, senderUuid, pct, cap);
 				}
 
 				@Override
 				public void onLightGuide(String sender, String senderUuid, boolean guiding, double x, double y, double z) {
-					Minecraft mc = Minecraft.getInstance();
-					mc.execute(() -> {
-						if (mc.player != null) {
-							tel.eden.mod.raid.LightTowerHelper.onRemoteGuide(config, mc.player.getUUID().toString().replace("-", ""), sender, senderUuid, guiding, x, y, z);
-						}
-					});
+					raidPeers.onLightGuide(sender, senderUuid, guiding, x, y, z);
 				}
 
 				@Override
 				public void onWitnessKill(String sender, String senderUuid, long timestamp) {
-					Minecraft mc = Minecraft.getInstance();
-					mc.execute(() -> {
-						if (mc.player == null) {
-							return;
-						}
-						String myUuid = mc.player.getUUID().toString().replace("-", "");
-						String cleanSenderUuid = senderUuid != null ? senderUuid.replace("-", "").trim() : "";
-						if (!cleanSenderUuid.isEmpty() && cleanSenderUuid.equalsIgnoreCase(myUuid)) {
-							return;
-						}
-						if (sender != null && !sender.isBlank()) {
-							if (sender.equalsIgnoreCase(mc.player.getGameProfile().name()) || sender.equalsIgnoreCase(mc.player.getName().getString())) {
-								return;
-							}
-						}
-						tel.eden.mod.raid.WitnessCooldownTracker.onRemoteWitnessKill(sender);
-					});
+					raidPeers.onWitnessKill(sender, senderUuid, timestamp);
 				}
 
 				@Override
@@ -1526,36 +985,7 @@ public final class EdenModClient implements ClientModInitializer {
 
 				@Override
 				public void onMailDelivery(java.util.List<MailEntry> mails) {
-					Minecraft mc = Minecraft.getInstance();
-					mc.execute(() -> {
-						// No player (mid world swap): the bot re-sends on the next world entry.
-						if (mc.player == null) {
-							return;
-						}
-						// Each push carries all unread mail. It waits for /eden mail open, which acks
-						// it; this only announces mail not yet announced this connection.
-						mailInbox = List.copyOf(mails);
-						List<MailEntry> fresh = mails.stream().filter(m -> shownMailIds.add(m.id())).toList();
-						if (fresh.isEmpty()) {
-							return;
-						}
-						String from = String.join(", ", fresh.stream().map(MailEntry::from).distinct().toList());
-						String unread = mails.size() == 1 ? "1 unread mail" : mails.size() + " unread mails";
-						Style open = Style.EMPTY.withColor(ChatFormatting.GREEN).withUnderlined(true).withClickEvent(new ClickEvent.RunCommand("/eden mail open")).withHoverEvent(new HoverEvent.ShowText(Component.literal("/eden mail open")));
-						Component line = DiscordChatFormatter.pill("mail", "You have " + unread + " (new from " + from + ")  ").copy().append(Component.literal("[Open]").setStyle(open));
-						if (!WynntilsChatBridge.sendToTab(line)) {
-							mc.player.displayClientMessage(line, false);
-						}
-						Component title = Component.literal("You have " + unread);
-						Component body = Component.literal("From " + from + " — /eden mail open");
-						SystemToast.addOrUpdate(mc.getToastManager(), SystemToast.SystemToastId.PERIODIC_NOTIFICATION, title, body);
-						if (config.mailSound) {
-							// Envelope rustle, then a two-note "ding-ding": vanilla sounds no Wynncraft cue uses.
-							mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.BOOK_PAGE_TURN, 1.0f));
-							mc.getSoundManager().playDelayed(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_CHIME, 1.0f), 4);
-							mc.getSoundManager().playDelayed(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_CHIME, 1.5f), 8);
-						}
-					});
+					mail.onMailDelivery(mails);
 				}
 
 				@Override
@@ -1565,22 +995,12 @@ public final class EdenModClient implements ClientModInitializer {
 
 				@Override
 				public void onAllyActivity(java.util.List<AllyActivityEntry> entries) {
-					allyViewPendingId.set(0);
-					boolean canManage = isChiefOwnerOrStrategist();
-					display(() -> DiscordChatFormatter.allyActivity(entries, canManage));
+					wars.onAllyActivity(entries);
 				}
 
 				@Override
 				public void onWikiReply(WikiReplyData reply) {
-					long rid = reply.requestId();
-					if (rid > 0) {
-						if (!wikiPendingId.compareAndSet(rid, 0)) {
-							return;
-						}
-					} else {
-						wikiPendingId.set(0);
-					}
-					display(() -> DiscordChatFormatter.wikiReply(reply));
+					wiki.onWikiReply(reply);
 				}
 
 				@Override
@@ -1633,110 +1053,6 @@ public final class EdenModClient implements ClientModInitializer {
 		return Component.literal("[" + keyName + "]").setStyle(style);
 	}
 
-	/** Check GitHub for a newer release once per session; prompt in chat if found. */
-	private void checkForUpdateOnce() {
-		if (updateChecked) {
-			return;
-		}
-		updateChecked = true;
-		Thread thread = new Thread(() -> {
-			// Cert expiry is local — check it first, before any network call.
-			long certDaysLeft = UpdateChecker.fulcioCertDaysLeft();
-			boolean certExpired = certDaysLeft < 0;
-			if (certExpired) {
-				pendingFulcioCertExpiredWarning = true;
-			}
-			updateChecker.check().ifPresent(update -> {
-				pendingUpdate = update;
-				pendingUpdateNotification = true;
-				// Warn if the cert is about to expire but not yet expired — this update
-				// will carry a fresh cert, so nudging the player to update now preserves
-				// full Sigstore verification for the next update cycle.
-				if (!certExpired && certDaysLeft < 90) {
-					pendingFulcioCertExpiringSoonWarning = true;
-				}
-			});
-		}, "edenmod-update-check");
-		thread.setDaemon(true);
-		thread.start();
-	}
-
-	/** {@code /eden update}: show the prompt if one is pending, else re-check + report. */
-	private void updatePrompt(FabricClientCommandSource source) {
-		UpdateInfo cached = pendingUpdate;
-		if (cached != null) {
-			source.sendFeedback(DiscordChatFormatter.updateAvailable(cached.version(), cached.pageUrl()));
-			return;
-		}
-		source.sendFeedback(DiscordChatFormatter.systemLine("Checking for updates...", ChatFormatting.GREEN));
-		Thread thread = new Thread(() -> {
-			UpdateInfo update = updateChecker.check().orElse(null);
-			if (update != null) {
-				pendingUpdate = update;
-				display(() -> DiscordChatFormatter.updateAvailable(update.version(), update.pageUrl()));
-			} else {
-				String current = UpdateChecker.currentVersion();
-				display(() -> DiscordChatFormatter.systemLine("EdenMod is up to date" + (current == null ? "" : " (" + current + ")") + ".", ChatFormatting.GREEN));
-			}
-		}, "edenmod-update-check");
-		thread.setDaemon(true);
-		thread.start();
-	}
-
-	/** {@code /eden update download}: fetch the pending update; it applies on game close. */
-	private void updateDownload(FabricClientCommandSource source) {
-		UpdateInfo info = pendingUpdate;
-		if (info == null) {
-			source.sendFeedback(DiscordChatFormatter.systemLine("No update available. Run /eden update to check.", ChatFormatting.GOLD));
-			return;
-		}
-		if (updateStaged) {
-			source.sendFeedback(DiscordChatFormatter.systemLine("Update already downloaded — it applies when you close the game.", ChatFormatting.GREEN));
-			return;
-		}
-		source.sendFeedback(DiscordChatFormatter.systemLine("Downloading EdenMod " + info.version() + "...", ChatFormatting.GREEN));
-		Thread thread = new Thread(() -> {
-			UpdateInstaller.Result result = updateInstaller.downloadAndStage(info);
-			switch (result) {
-				case SCHEDULED -> {
-					updateStaged = true;
-					display(() -> DiscordChatFormatter.systemLine("EdenMod " + info.version() + " downloaded — it applies when you close the game.", ChatFormatting.GREEN));
-				}
-				case NOT_INSTALLED_FROM_JAR -> display(() -> DiscordChatFormatter.systemLine("Couldn't auto-update (not running from a jar). Use the link to download.", ChatFormatting.GOLD));
-				case FAILED -> display(() -> DiscordChatFormatter.systemLine("Update download failed. Try again in a moment. If the issue persist, update the mod manually.", ChatFormatting.RED));
-				case VERIFICATION_FAILED -> display(() -> DiscordChatFormatter.systemLine("EdenMod " + info.version() + " downloaded but could not be verified against the official release — try again later. If the issue persists, contact FadeDave.", ChatFormatting.RED));
-			}
-		}, "edenmod-update-download");
-		thread.setDaemon(true);
-		thread.start();
-	}
-
-	/** Show the unread mail from the bot's latest push, then ack it so it isn't sent again. */
-	private int openMail(FabricClientCommandSource source) {
-		List<MailEntry> mails = mailInbox;
-		if (mails.isEmpty()) {
-			source.sendFeedback(DiscordChatFormatter.pill("mail", "No unread mail."));
-			return 1;
-		}
-		mailInbox = List.of();
-		for (MailEntry mail : mails) {
-			source.sendFeedback(DiscordChatFormatter.pill("mail", mail.from() + " (" + AspectGiveawayScreen.formatAge(mail.sentAt()) + "): " + mail.content()));
-		}
-		BridgeWebSocketClient current = socket;
-		if (current != null) {
-			current.sendMailAck(mails.stream().map(MailEntry::id).toList());
-		}
-		return 1;
-	}
-
-	private int sendMail(FabricClientCommandSource source, String player, String message) {
-		BridgeWebSocketClient current = socket;
-		if (current == null || !current.sendMail(player, message)) {
-			source.sendFeedback(notConnected());
-		}
-		return 1;
-	}
-
 	private void requestOnline(FabricClientCommandSource source) {
 		BridgeWebSocketClient current = socket;
 		if (current == null) {
@@ -1758,16 +1074,6 @@ public final class EdenModClient implements ClientModInitializer {
 		}
 	}
 
-	/** In-game {@code /eden wars}: backend-authoritative counts (matches Discord). */
-	private void requestWarCounts(FabricClientCommandSource source, int days) {
-		BridgeWebSocketClient current = socket;
-		if (current == null) {
-			source.sendFeedback(notConnected());
-			return;
-		}
-		current.sendWarCountsRequest(days);
-	}
-
 	private void requestCoinflip(FabricClientCommandSource source) {
 		BridgeWebSocketClient current = socket;
 		if (current == null) {
@@ -1786,309 +1092,7 @@ public final class EdenModClient implements ClientModInitializer {
 		current.sendDiceroll();
 	}
 
-	private int queryRewardStatus() {
-		return queryRewardStatus(false);
-	}
-
-	private int queryRewardStatus(boolean silent) {
-		BridgeWebSocketClient current = socket;
-		if (current == null || !current.isConnected()) {
-			if (!silent) {
-				displayDirect(() -> Component.literal("[Eden] Failed to fetch reward status").withStyle(ChatFormatting.RED));
-			}
-			return 0;
-		}
-		long seq = ++rewardStatusRequestSeq;
-		pendingRewardStatus = true;
-		if (!silent) {
-			userRewardStatusRequestSeq = seq;
-		}
-		current.sendRewardStatusRequest();
-		if (!silent) {
-			java.util.concurrent.CompletableFuture.delayedExecutor(4, java.util.concurrent.TimeUnit.SECONDS).execute(() -> {
-				Minecraft client = Minecraft.getInstance();
-				if (client != null) {
-					client.execute(() -> {
-						if (rewardStatusRequestSeq == seq && pendingRewardStatus) {
-							pendingRewardStatus = false;
-							displayDirect(() -> Component.literal("[Eden] Failed to fetch reward status").withStyle(ChatFormatting.RED));
-						}
-					});
-				}
-			});
-		}
-		return 1;
-	}
-
-	private int toggleRewardOptOut(String kind, boolean blocked) {
-		BridgeWebSocketClient current = socket;
-		if (current == null || !current.isConnected()) {
-			String warning = blocked ? "Failed to opt out of rewards" : "Failed to opt in to rewards";
-			displayDirect(() -> Component.literal("[Eden] " + warning).withStyle(ChatFormatting.RED));
-			return 0;
-		}
-		Boolean known = "aspects".equalsIgnoreCase(kind) ? aspectsBlockedState : ("emeralds".equalsIgnoreCase(kind) ? emeraldsBlockedState : ("warpay".equalsIgnoreCase(kind) ? warpayBlockedState : null));
-		if (known != null && known == blocked) {
-			String verb = blocked ? "opted out of" : "opted in to";
-			String source = "warpay".equalsIgnoreCase(kind) ? "guild wars." : "guild raids.";
-			displayDirect(() -> Component.literal("[Eden] You are already " + verb + " " + kind + " from " + source).withStyle(ChatFormatting.YELLOW));
-			return 0;
-		}
-		long seq = ++rewardOptOutRequestSeq;
-		pendingRewardOptOut = true;
-		pendingRewardOptOutBlocked = blocked;
-		if (!current.sendRewardOptOutRequest(kind, blocked)) {
-			pendingRewardOptOut = false;
-			String warning = blocked ? "Failed to opt out of rewards" : "Failed to opt in to rewards";
-			displayDirect(() -> Component.literal("[Eden] " + warning).withStyle(ChatFormatting.RED));
-			return 0;
-		}
-		java.util.concurrent.CompletableFuture.delayedExecutor(4, java.util.concurrent.TimeUnit.SECONDS).execute(() -> {
-			Minecraft client = Minecraft.getInstance();
-			if (client != null) {
-				client.execute(() -> {
-					if (rewardOptOutRequestSeq == seq && pendingRewardOptOut) {
-						pendingRewardOptOut = false;
-						String warning = blocked ? "Failed to opt out of rewards" : "Failed to opt in to rewards";
-						displayDirect(() -> Component.literal("[Eden] " + warning).withStyle(ChatFormatting.RED));
-					}
-				});
-			}
-		});
-		return 1;
-	}
-
-	private void requestAspectsPending(FabricClientCommandSource source) {
-		// Warm the rank cache so the payout table can show ranks straight away; the
-		// screen itself issues the backend request from its init().
-		guildRewards.ensureFresh(playerName());
-		Minecraft mc = Minecraft.getInstance();
-		mc.execute(() -> mc.setScreen(new tel.eden.mod.gui.PayoutScreen(mc.screen, this)));
-	}
-
-	/** Build {@code /eden gift <member> <aspect|emerald|tome> <amount>} (Chiefs only). */
-	private LiteralArgumentBuilder<FabricClientCommandSource> buildGiftCommand() {
-		return ClientCommandManager.literal("gift").requires(guildOnly).then(ClientCommandManager.argument("member", StringArgumentType.word()).suggests(this::suggestMembers).then(giftTypeArg("aspect", GuildRewards.RewardType.ASPECT)).then(giftTypeArg("emerald", GuildRewards.RewardType.EMERALD)).then(giftTypeArg("tome", GuildRewards.RewardType.TOME)));
-	}
-
-	private LiteralArgumentBuilder<FabricClientCommandSource> giftTypeArg(String literal, GuildRewards.RewardType type) {
-		return ClientCommandManager.literal(literal).then(ClientCommandManager.argument("amount", IntegerArgumentType.integer(1)).executes(ctx -> giftReward(ctx.getSource(), StringArgumentType.getString(ctx, "member"), type, IntegerArgumentType.getInteger(ctx, "amount"))));
-	}
-
-	/** Build {@code /eden deduct <aspects|emeralds> <member> <amount>} (Chiefs only). */
-	private LiteralArgumentBuilder<FabricClientCommandSource> buildDeductCommand() {
-		return ClientCommandManager.literal("deduct").requires(guildOnly).then(deductKindArg("aspects")).then(deductKindArg("emeralds"));
-	}
-
-	private LiteralArgumentBuilder<FabricClientCommandSource> deductKindArg(String kind) {
-		// The bound matches the backend's own validation, so an out-of-range amount is
-		// rejected by the command parser instead of making a doomed round trip.
-		return ClientCommandManager.literal(kind).then(ClientCommandManager.argument("member", StringArgumentType.word()).suggests(this::suggestMembers).then(ClientCommandManager.argument("amount", IntegerArgumentType.integer(1, 100_000)).executes(ctx -> deductReward(ctx.getSource(), kind, StringArgumentType.getString(ctx, "member"), IntegerArgumentType.getInteger(ctx, "amount")))));
-	}
-
-	private int deductReward(FabricClientCommandSource source, String rewardKind, String member, int amount) {
-		guildRewards.ensureFresh(playerName());
-		// Courtesy check only — the backend authorises by the linked account either way.
-		// Skipped while the member list is still loading, so a cold rank cache can't refuse a
-		// Chief; the unknown-member case is likewise left to the backend, whose view of
-		// the guild is fresher than the cached member list.
-		if (!guildRewards.memberNames().isEmpty() && !guildRewards.isChief()) {
-			source.sendFeedback(Component.literal("Only guild Chiefs can deduct pending rewards.").withStyle(ChatFormatting.RED));
-			return 0;
-		}
-		if (socket == null) {
-			source.sendFeedback(notConnected());
-			return 0;
-		}
-		sendDeduct(rewardKind, member, amount);
-		return 1;
-	}
-
-	/** Build {@code /eden ally (view | add <name> | remove <name>)}. */
-	private LiteralArgumentBuilder<FabricClientCommandSource> buildAllyCommand() {
-		return ClientCommandManager.literal("ally").requires(guildOnly).executes(ctx -> {
-			requestAllyView(ctx.getSource());
-			return 1;
-		}).then(ClientCommandManager.literal("view").executes(ctx -> {
-			requestAllyView(ctx.getSource());
-			return 1;
-		})).then(ClientCommandManager.literal("add").then(ClientCommandManager.argument("name", StringArgumentType.greedyString()).executes(ctx -> {
-			if (!isChiefOwnerOrStrategist()) {
-				ctx.getSource().sendFeedback(Component.literal(tel.eden.mod.guild.GuildAllyManager.PERMISSION_ERROR).withStyle(ChatFormatting.RED));
-				return 0;
-			}
-			guildAllyManager.addAlly(StringArgumentType.getString(ctx, "name"));
-			return 1;
-		}))).then(ClientCommandManager.literal("remove").then(ClientCommandManager.argument("name", StringArgumentType.greedyString()).executes(ctx -> {
-			if (!isChiefOwnerOrStrategist()) {
-				ctx.getSource().sendFeedback(Component.literal(tel.eden.mod.guild.GuildAllyManager.PERMISSION_ERROR).withStyle(ChatFormatting.RED));
-				return 0;
-			}
-			guildAllyManager.removeAlly(StringArgumentType.getString(ctx, "name"));
-			return 1;
-		})));
-	}
-
-	/** Build {@code /eden radiance (add <ign> | accept <ign> | deny <ign> | disconnect | view)}. */
-	private LiteralArgumentBuilder<FabricClientCommandSource> buildRadianceCommand() {
-		return ClientCommandManager.literal("radiance").requires(guildOnly).executes(ctx -> {
-			viewRadiance(ctx.getSource());
-			return 1;
-		}).then(ClientCommandManager.literal("view").executes(ctx -> {
-			viewRadiance(ctx.getSource());
-			return 1;
-		})).then(ClientCommandManager.literal("add").then(ClientCommandManager.argument("ign", StringArgumentType.word()).suggests(this::suggestMembers).executes(ctx -> {
-			addRadiance(ctx.getSource(), StringArgumentType.getString(ctx, "ign"));
-			return 1;
-		}))).then(ClientCommandManager.literal("accept").then(ClientCommandManager.argument("ign", StringArgumentType.word()).suggests(this::suggestMembers).executes(ctx -> {
-			respondRadiance(ctx.getSource(), StringArgumentType.getString(ctx, "ign"), true);
-			return 1;
-		}))).then(ClientCommandManager.literal("deny").then(ClientCommandManager.argument("ign", StringArgumentType.word()).suggests(this::suggestMembers).executes(ctx -> {
-			respondRadiance(ctx.getSource(), StringArgumentType.getString(ctx, "ign"), false);
-			return 1;
-		}))).then(ClientCommandManager.literal("disconnect").executes(ctx -> {
-			disconnectRadiance(ctx.getSource());
-			return 1;
-		}));
-	}
-
-	private boolean ensureRadianceMember(FabricClientCommandSource source) {
-		if (bridgeStatus == BridgeStatus.TRAVELER || bridgeStatus == BridgeStatus.NOT_LINKED || bridgeStatus == BridgeStatus.NOT_MEMBER) {
-			source.sendFeedback(Component.literal("[Radiance] ").withStyle(ChatFormatting.GOLD).append(Component.literal("Radiance is exclusive to linked Eden members.").withStyle(ChatFormatting.RED)));
-			return false;
-		}
-		BridgeWebSocketClient current = socket;
-		if (current == null || !current.isConnected() || bridgeStatus != BridgeStatus.FULL) {
-			source.sendFeedback(Component.literal("[Radiance] ").withStyle(ChatFormatting.GOLD).append(Component.literal("Unable to reach EdenBot right now — server connection is down.").withStyle(ChatFormatting.RED)));
-			return false;
-		}
-		return true;
-	}
-
-	private void addRadiance(FabricClientCommandSource source, String ign) {
-		if (!ensureRadianceMember(source)) {
-			return;
-		}
-		BridgeWebSocketClient current = socket;
-		if (current == null || !current.sendRadianceAdd(ign, config.radianceSelfTier)) {
-			source.sendFeedback(Component.literal("[Radiance] ").withStyle(ChatFormatting.GOLD).append(Component.literal("Failed to send Radiance request.").withStyle(ChatFormatting.RED)));
-		}
-	}
-
-	private void respondRadiance(FabricClientCommandSource source, String ign, boolean accept) {
-		if (!ensureRadianceMember(source)) {
-			return;
-		}
-		BridgeWebSocketClient current = socket;
-		if (current == null || !current.sendRadianceRespond(ign, accept, config.radianceSelfTier)) {
-			source.sendFeedback(Component.literal("[Radiance] ").withStyle(ChatFormatting.GOLD).append(Component.literal("Failed to send Radiance response.").withStyle(ChatFormatting.RED)));
-		}
-	}
-
-	private void disconnectRadiance(FabricClientCommandSource source) {
-		if (!ensureRadianceMember(source)) {
-			return;
-		}
-		BridgeWebSocketClient current = socket;
-		if (current == null || !current.sendRadianceDisconnect()) {
-			source.sendFeedback(Component.literal("[Radiance] ").withStyle(ChatFormatting.GOLD).append(Component.literal("Failed to disconnect Radiance link.").withStyle(ChatFormatting.RED)));
-		}
-	}
-
-	private void viewRadiance(FabricClientCommandSource source) {
-		if (isTraveler()) {
-			source.sendFeedback(Component.literal("[Radiance] ").withStyle(ChatFormatting.GOLD).append(Component.literal("Radiance is exclusive to linked Eden members.").withStyle(ChatFormatting.RED)));
-			return;
-		}
-		String partner = tel.eden.mod.war.radiance.RadianceTracker.getPartnerName();
-		int partnerTier = tel.eden.mod.war.radiance.RadianceTracker.getPartnerTier();
-		tel.eden.mod.war.radiance.RadianceTracker.LinkState state = tel.eden.mod.war.radiance.RadianceTracker.getLinkState();
-		BridgeWebSocketClient current = socket;
-		boolean serverConnected = current != null && current.isConnected();
-
-		MutableComponent statusLine;
-		if (bridgeStatus == BridgeStatus.NOT_LINKED) {
-			String msg = partner.isEmpty() ? "Unavailable (your mod is unlinked — exclusive to linked Eden members)" : "Severed with " + partner + " (your mod is unlinked)";
-			statusLine = Component.literal(msg).withStyle(ChatFormatting.RED);
-		} else if (bridgeStatus == BridgeStatus.NOT_MEMBER) {
-			statusLine = Component.literal("Unavailable (not an Eden member — exclusive to linked Eden members)").withStyle(ChatFormatting.RED);
-		} else if (!serverConnected || bridgeStatus == BridgeStatus.UNKNOWN || state == tel.eden.mod.war.radiance.RadianceTracker.LinkState.SERVER_DOWN) {
-			String msg = partner.isEmpty() ? "Severed / Unavailable (EdenBot server is down)" : "Severed with " + partner + " (EdenBot server is down)";
-			statusLine = Component.literal(msg).withStyle(ChatFormatting.RED);
-		} else {
-			statusLine = switch (state) {
-				case LINKED -> Component.literal("Linked to ").withStyle(ChatFormatting.GREEN).append(Component.literal(partner).withStyle(ChatFormatting.AQUA)).append(Component.literal(" (Partner Aspect: " + tel.eden.mod.war.radiance.RadianceTracker.formatAspectTier(partnerTier) + ")").withStyle(ChatFormatting.GREEN));
-				case PARTNER_OFFLINE -> Component.literal("Severed with " + partner + " (" + partner + " is offline; Aspect: " + tel.eden.mod.war.radiance.RadianceTracker.formatAspectTier(partnerTier) + ")").withStyle(ChatFormatting.GOLD);
-				case SEVERED_UNLINKED -> Component.literal("Severed with " + partner + " (partner mod unlinked)").withStyle(ChatFormatting.RED);
-				case SERVER_DOWN -> Component.literal("Severed with " + partner + " (EdenBot server is down)").withStyle(ChatFormatting.RED);
-				case UNLINKED -> Component.literal("Not linked (/eden radiance add <ign>)").withStyle(ChatFormatting.GRAY);
-			};
-		}
-
-		MutableComponent out = Component.literal("[Radiance] Status: ").withStyle(ChatFormatting.GOLD).append(statusLine).append(Component.literal("\n  Tracker: ").withStyle(ChatFormatting.GRAY)).append(Component.literal(config.radianceTracker ? "On" : "Off").withStyle(config.radianceTracker ? ChatFormatting.GREEN : ChatFormatting.RED)).append(Component.literal(" | Aspect: ").withStyle(ChatFormatting.GRAY)).append(Component.literal(tel.eden.mod.war.radiance.RadianceTracker.formatAspectTier(config.radianceSelfTier)).withStyle(ChatFormatting.AQUA)).append(Component.literal("\n  Grace: ").withStyle(ChatFormatting.GRAY)).append(Component.literal(String.format(Locale.ROOT, "%.2fs", config.radianceAdvanceNoticeSeconds)).withStyle(ChatFormatting.WHITE)).append(Component.literal(" | Require war: ").withStyle(ChatFormatting.GRAY)).append(Component.literal(config.radianceRequireWar ? "On" : "Off").withStyle(config.radianceRequireWar ? ChatFormatting.GREEN : ChatFormatting.YELLOW)).append(Component.literal("\n  Audio ping: ").withStyle(ChatFormatting.GRAY)).append(Component.literal(config.radiancePing ? String.format(Locale.ROOT, "On (vol %.1f, pitch %.1f)", config.radiancePingVolume, config.radiancePingPitch) : "Off").withStyle(config.radiancePing ? ChatFormatting.GREEN : ChatFormatting.RED)).append(Component.literal(" | Cast prompt: ").withStyle(ChatFormatting.GRAY)).append(Component.literal(String.format(Locale.ROOT, "%.1fs", config.radianceCastPromptSeconds)).withStyle(ChatFormatting.WHITE));
-		source.sendFeedback(out);
-	}
-
-	private void requestAllyView(FabricClientCommandSource source) {
-		BridgeWebSocketClient current = socket;
-		if (current == null) {
-			source.sendFeedback(DiscordChatFormatter.systemLine("Unable to fetch ally info, try again later.", ChatFormatting.RED));
-			return;
-		}
-		long id = allyViewRequestId.incrementAndGet();
-		allyViewPendingId.set(id);
-		current.sendAllyActivityRequest();
-		partyCommandExecutor.schedule(() -> {
-			if (allyViewPendingId.compareAndSet(id, 0)) {
-				display(() -> DiscordChatFormatter.systemLine("Unable to fetch ally info, try again later.", ChatFormatting.RED));
-			}
-		}, 5, TimeUnit.SECONDS);
-	}
-
-	private LiteralArgumentBuilder<FabricClientCommandSource> buildWikiCommand() {
-		return ClientCommandManager.literal("wiki").executes(ctx -> {
-			ctx.getSource().sendFeedback(DiscordChatFormatter.systemLine("Usage: /eden wiki <item or page name>", ChatFormatting.YELLOW));
-			return 0;
-		}).then(ClientCommandManager.argument("query", StringArgumentType.greedyString()).executes(ctx -> requestWiki(ctx.getSource(), StringArgumentType.getString(ctx, "query"))));
-	}
-
-	private int requestWiki(FabricClientCommandSource source, String rawQuery) {
-		String query = rawQuery == null ? "" : rawQuery.trim();
-		if (query.isEmpty()) {
-			source.sendFeedback(DiscordChatFormatter.systemLine("Usage: /eden wiki <item or page name>", ChatFormatting.YELLOW));
-			return 0;
-		}
-		if (query.length() > 200) {
-			source.sendFeedback(DiscordChatFormatter.systemLine("Wiki query is too long (max 200 characters).", ChatFormatting.RED));
-			return 0;
-		}
-		BridgeWebSocketClient current = socket;
-		if (current == null || !current.isConnected()) {
-			source.sendFeedback(notConnected());
-			return 0;
-		}
-		long now = System.currentTimeMillis();
-		if (now - lastWikiQueryAtMs < WIKI_CLIENT_COOLDOWN_MS) {
-			source.sendFeedback(DiscordChatFormatter.systemLine("Wait a moment before searching the wiki again.", ChatFormatting.YELLOW));
-			return 0;
-		}
-		long id = wikiRequestSeq.incrementAndGet();
-		wikiPendingId.set(id);
-		if (!current.sendWikiRequest(query, id)) {
-			wikiPendingId.compareAndSet(id, 0);
-			source.sendFeedback(current.isConnected() ? DiscordChatFormatter.systemLine("Wiki lookup requires member or traveler access.", ChatFormatting.RED) : notConnected());
-			return 0;
-		}
-		lastWikiQueryAtMs = now;
-		partyCommandExecutor.schedule(() -> {
-			if (wikiPendingId.compareAndSet(id, 0)) {
-				display(() -> DiscordChatFormatter.systemLine("Wiki lookup timed out, try again later.", ChatFormatting.RED));
-			}
-		}, 10, TimeUnit.SECONDS);
-		return 1;
-	}
-
-	private CompletableFuture<Suggestions> suggestMembers(CommandContext<FabricClientCommandSource> context, SuggestionsBuilder builder) {
+	CompletableFuture<Suggestions> suggestMembers(CommandContext<FabricClientCommandSource> context, SuggestionsBuilder builder) {
 		String remaining = builder.getRemaining().toLowerCase(Locale.ROOT);
 		for (String name : guildRewards.memberNames()) {
 			if (name.toLowerCase(Locale.ROOT).startsWith(remaining)) {
@@ -2096,146 +1100,6 @@ public final class EdenModClient implements ClientModInitializer {
 			}
 		}
 		return builder.buildFuture();
-	}
-
-	private int giftReward(FabricClientCommandSource source, String member, GuildRewards.RewardType type, int amount) {
-		if (!ensureRewardsReady(source)) {
-			return 0;
-		}
-		showGiftProgress(type.name().charAt(0) + type.name().substring(1).toLowerCase(java.util.Locale.ROOT) + " Gift");
-		guildRewards.gift(member, type, amount);
-		return 1;
-	}
-
-	private int dumpEmeralds(FabricClientCommandSource source, String member) {
-		if (!ensureRewardsReady(source)) {
-			return 0;
-		}
-		showGiftProgress("Emerald Dump");
-		guildRewards.dumpEmeralds(member);
-		return 1;
-	}
-
-	/**
-	 * {@code /eden logscan}: a Chief or Owner reads the General Guild Log (five pages)
-	 * and uploads it, behind a blocking progress screen with a Cancel button. Stops by
-	 * itself after 90 seconds or when cancelled.
-	 */
-	private int scanLog(FabricClientCommandSource source) {
-		if (!ensureRewardsReady(source)) {
-			return 0;
-		}
-		if (!guildRewards.isChief()) {
-			source.sendFeedback(Component.literal("Only Chiefs and Owners can scan the Guild Log.").withStyle(net.minecraft.ChatFormatting.RED));
-			return 0;
-		}
-		if (socket == null) {
-			source.sendFeedback(Component.literal("Not connected to the bridge, so there is nowhere to upload the log to.").withStyle(net.minecraft.ChatFormatting.RED));
-			return 0;
-		}
-		if (guildRewards.isGiftInProgress() || guildLogSync.isBusy()) {
-			source.sendFeedback(Component.literal("The Guild Log is already being read — try again in a moment.").withStyle(net.minecraft.ChatFormatting.YELLOW));
-			return 0;
-		}
-		Minecraft mc = Minecraft.getInstance();
-		tel.eden.mod.gui.GiftProgressScreen progress = new tel.eden.mod.gui.GiftProgressScreen("Guild Log Scan", guildLogSync::requestCancel);
-		showProgressScreen(progress);
-		long started = System.currentTimeMillis();
-		guildLogSync.scanWholeLog(progress::onProgress).whenComplete((rows, error) -> {
-			boolean cancelled = Integer.valueOf(GuildLogSync.CANCELLED).equals(rows) || guildLogSync.isCancelRequested();
-			progress.onDone();
-			mc.execute(() -> {
-				if (cancelled) {
-					source.sendFeedback(Component.literal("Guild Log scan cancelled.").withStyle(net.minecraft.ChatFormatting.YELLOW));
-				} else if (error != null) {
-					LOGGER.warn("Guild log scan failed after {}ms", System.currentTimeMillis() - started, error);
-					source.sendFeedback(Component.literal("Guild Log scan failed: " + error.getMessage()).withStyle(net.minecraft.ChatFormatting.RED));
-				} else if (rows > 0) {
-					source.sendFeedback(Component.literal("Guild Log scan finished: " + rows + " rows uploaded in " + Math.round((System.currentTimeMillis() - started) / 1000.0) + "s.").withStyle(net.minecraft.ChatFormatting.GREEN));
-				} else {
-					source.sendFeedback(Component.literal("Guild Log scan did not run: the log could not be opened.").withStyle(net.minecraft.ChatFormatting.RED));
-				}
-			});
-		});
-		return 1;
-	}
-
-	/** Show the blocking gift-progress screen and attach it as the run's listener, before submitting the run. */
-	private void showGiftProgress(String title) {
-		tel.eden.mod.gui.GiftProgressScreen progress = new tel.eden.mod.gui.GiftProgressScreen(title, guildRewards);
-		guildRewards.setProgressListener(progress);
-		showProgressScreen(progress);
-	}
-
-	private void showProgressScreen(tel.eden.mod.gui.GiftProgressScreen progress) {
-		Minecraft mc = Minecraft.getInstance();
-		// Deferred, not immediate: this runs from inside chat command dispatch, which
-		// itself is inside ChatScreen's own send-and-close handling — a same-tick
-		// setScreen() here loses the race against that close and gets silently
-		// overwritten back to null (see requestAspectsPending for the same pattern).
-		// isDone() guards the (unlikely but possible) case of an extremely fast run
-		// already finishing before this deferred call runs — see GiftProgressScreen's
-		// own isDone() doc for why that would otherwise leave the screen stuck open.
-		mc.execute(() -> {
-			if (!progress.isDone()) {
-				mc.setScreen(progress);
-			}
-		});
-	}
-
-	/** Send one deliberate manual deduction request, falling back to chat guidance when offline. */
-	private void sendDeduct(String rewardKind, String target, int displayUnits) {
-		BridgeWebSocketClient current = socket;
-		PendingDeduct entry = new PendingDeduct(rewardKind, target, displayUnits);
-		// Queue before sending: the reply arrives on the websocket thread and would
-		// otherwise be able to overtake the bookkeeping for its own request.
-		pendingDeducts.add(entry);
-		// A live client whose socket is mid-reconnect drops the send silently, so an
-		// unsent request must not be left outstanding — it would be answered by some
-		// later request's reply.
-		if (current == null || !current.sendRewardDeductRequest(rewardKind, target, displayUnits, true)) {
-			pendingDeducts.remove(entry);
-			displayDirect(() -> DiscordChatFormatter.systemLine("Not connected to the bridge — deduct " + target + "'s " + displayUnits + " pending " + rewardKind + " by hand:", ChatFormatting.RED));
-			displayDirect(() -> GuildRewards.manageResetFallbackLine(rewardKind, target, displayUnits));
-			return;
-		}
-		// Announce the request, not just its answer: a reply can be slow, refused, or
-		// never come at all, and without this line those cases are indistinguishable
-		// from the deduction never having been attempted.
-		displayDirect(() -> DiscordChatFormatter.systemLine("Sent deduction of " + displayUnits + " " + rewardKind + " for " + target + "...", ChatFormatting.GOLD));
-	}
-
-	/**
-	 * Remove the outstanding request a successful reply answers, if still queued.
-	 * Returns whether one was found — only a manual /rewardDeduct ever queues an
-	 * entry (see sendDeduct), so this doubles as "was this reply to a manual request".
-	 */
-	private boolean claimPendingDeduct(String target, String rewardKind) {
-		for (PendingDeduct entry : pendingDeducts) {
-			if (entry.target().equalsIgnoreCase(target) && entry.rewardKind().equals(rewardKind)) {
-				pendingDeducts.remove(entry);
-				return true;
-			}
-		}
-		return false;
-	}
-
-	/** Gate the reward commands to Wynncraft and ensure the member list is loaded. */
-	private boolean ensureRewardsReady(FabricClientCommandSource source) {
-		if (!onWynncraft) {
-			source.sendFeedback(Component.literal("Guild rewards are only available on Wynncraft.").withStyle(net.minecraft.ChatFormatting.RED));
-			return false;
-		}
-		guildRewards.ensureFresh(playerName());
-		if (guildRewards.memberNames().isEmpty()) {
-			if (guildRewards.lastRefreshFailed()) {
-				source.sendFeedback(Component.literal("Couldn't load guild data: Wynncraft's API isn't responding. Rewards are paused until it does — try again in a minute.").withStyle(net.minecraft.ChatFormatting.RED));
-			} else {
-				source.sendFeedback(Component.literal("Fetching guild data — try again in a moment.").withStyle(net.minecraft.ChatFormatting.YELLOW));
-			}
-			return false;
-		}
-		return true;
 	}
 
 	public static String playerName() {
@@ -2270,48 +1134,6 @@ public final class EdenModClient implements ClientModInitializer {
 		mc.setScreen(new tel.eden.mod.gui.EdenMenuScreen());
 	}
 
-	private int openPartyCreateGui(FabricClientCommandSource source) {
-		return openPartyCreateGui(source, null);
-	}
-
-	private int openPartyCreateGui(FabricClientCommandSource source, String target) {
-		Minecraft mc = Minecraft.getInstance();
-		mc.execute(() -> mc.setScreen(new PartyCreateScreen(mc.screen, this, target)));
-		return 1;
-	}
-
-	private int openPartyListGui(FabricClientCommandSource source) {
-		Minecraft mc = Minecraft.getInstance();
-		mc.execute(() -> mc.setScreen(new PartyListScreen(mc.screen, this)));
-		return 1;
-	}
-
-	private int openPartyManageGui(FabricClientCommandSource source) {
-		Minecraft mc = Minecraft.getInstance();
-		mc.execute(() -> {
-			PartyInfo hostedParty = hostedParty();
-			if (hostedParty != null) {
-				mc.setScreen(new PartyManageScreen(mc.screen, this, hostedParty));
-			} else if (mc.player != null) {
-				mc.player.displayClientMessage(Component.literal("You are not hosting a party!").withStyle(net.minecraft.ChatFormatting.RED), false);
-			}
-		});
-		return 1;
-	}
-
-	private PartyInfo hostedParty() {
-		String ign = playerName();
-		if (ign == null) {
-			return null;
-		}
-		for (PartyInfo party : knownParties()) {
-			if (party.host().equalsIgnoreCase(ign)) {
-				return party;
-			}
-		}
-		return null;
-	}
-
 	public KeyMapping openTerritoryMapKey() {
 		return openTerritoryMapKey;
 	}
@@ -2323,69 +1145,6 @@ public final class EdenModClient implements ClientModInitializer {
 			return;
 		}
 		mc.setScreen(new tel.eden.mod.map.TerritoryMapScreen(mc.screen, this));
-	}
-
-	private LiteralArgumentBuilder<FabricClientCommandSource> otherLiteral() {
-		return ClientCommandManager.literal("other").executes(ctx -> openPartyCreateGui(ctx.getSource(), "Other")).then(ClientCommandManager.argument("size", IntegerArgumentType.integer(2, 10)).executes(ctx -> partyOpen(ctx.getSource(), "Other", IntegerArgumentType.getInteger(ctx, "size"), "", 0)).then(ClientCommandManager.argument("filled", IntegerArgumentType.integer(0, 8)).executes(ctx -> partyOpen(ctx.getSource(), "Other", IntegerArgumentType.getInteger(ctx, "size"), "", IntegerArgumentType.getInteger(ctx, "filled"))).then(ClientCommandManager.argument("note", StringArgumentType.greedyString()).executes(ctx -> partyOpen(ctx.getSource(), "Other", IntegerArgumentType.getInteger(ctx, "size"), StringArgumentType.getString(ctx, "note"), IntegerArgumentType.getInteger(ctx, "filled"))))).then(ClientCommandManager.argument("note", StringArgumentType.greedyString()).executes(ctx -> partyOpen(ctx.getSource(), "Other", IntegerArgumentType.getInteger(ctx, "size"), StringArgumentType.getString(ctx, "note"), 0)))).then(ClientCommandManager.argument("note", StringArgumentType.greedyString()).executes(ctx -> partyOpen(ctx.getSource(), "Other", 4, StringArgumentType.getString(ctx, "note"), 0)));
-	}
-
-	/** Build the {@code /eden party ...} subcommand tree (list/create/join/leave). */
-	private LiteralArgumentBuilder<FabricClientCommandSource> buildPartyCommand() {
-		return ClientCommandManager.literal("party").executes(ctx -> openPartyListGui(ctx.getSource())).then(ClientCommandManager.literal("list").executes(ctx -> openPartyListGui(ctx.getSource()))).then(ClientCommandManager.literal("create").executes(ctx -> openPartyCreateGui(ctx.getSource())).then(raidLiteral("notg", "Nest of the Grootslangs")).then(raidLiteral("nol", "Orphion's Nexus of Light")).then(raidLiteral("tcc", "The Canyon Colossus")).then(raidLiteral("tna", "The Nameless Anomaly")).then(raidLiteral("wtp", "The Wartorn Palace")).then(otherLiteral())).then(ClientCommandManager.literal("join").executes(ctx -> openPartyListGui(ctx.getSource())).then(ClientCommandManager.argument("id", IntegerArgumentType.integer()).executes(ctx -> partyJoin(ctx.getSource(), IntegerArgumentType.getInteger(ctx, "id"))))).then(ClientCommandManager.literal("leave").executes(ctx -> partyLeave(ctx.getSource(), null)).then(ClientCommandManager.argument("id", IntegerArgumentType.integer()).executes(ctx -> partyLeave(ctx.getSource(), IntegerArgumentType.getInteger(ctx, "id")))))
-					// Driven by the "[Create party]" prompt shown when a party fills: runs
-					// /party create then invites each listed member in-game.
-					.then(ClientCommandManager.literal("makeingame").then(ClientCommandManager.argument("members", StringArgumentType.greedyString()).executes(ctx -> makeInGameParty(ctx.getSource(), StringArgumentType.getString(ctx, "members"))))).then(ClientCommandManager.literal("note").executes(ctx -> openPartyManageGui(ctx.getSource())).then(ClientCommandManager.argument("text", StringArgumentType.greedyString()).executes(ctx -> partyManage(ctx.getSource(), "note", StringArgumentType.getString(ctx, "text"), 0, "")))).then(ClientCommandManager.literal("filled").executes(ctx -> openPartyManageGui(ctx.getSource())).then(ClientCommandManager.argument("slots", IntegerArgumentType.integer(0, 8)).executes(ctx -> partyManage(ctx.getSource(), "filled", "", IntegerArgumentType.getInteger(ctx, "slots"), "")))).then(ClientCommandManager.literal("add").executes(ctx -> openPartyManageGui(ctx.getSource())).then(ClientCommandManager.argument("player", StringArgumentType.word()).suggests(this::suggestMembers).executes(ctx -> partyManage(ctx.getSource(), "add", "", 0, StringArgumentType.getString(ctx, "player"))))).then(ClientCommandManager.literal("remove").executes(ctx -> openPartyManageGui(ctx.getSource())).then(ClientCommandManager.argument("player", StringArgumentType.word()).suggests(this::suggestMembers).executes(ctx -> partyManage(ctx.getSource(), "remove", "", 0, StringArgumentType.getString(ctx, "player"))))).then(ClientCommandManager.literal("disband").executes(ctx -> partyManage(ctx.getSource(), "close", "", 0, ""))).then(ClientCommandManager.literal("close").executes(ctx -> partyManage(ctx.getSource(), "close", "", 0, "")));
-	}
-
-	private int partyManage(FabricClientCommandSource source, String action, String text, int value, String ign) {
-		BridgeWebSocketClient current = socket;
-		if (current == null) {
-			source.sendFeedback(notConnected());
-			return 0;
-		}
-		current.sendPartyManage(action, text, value, ign);
-		return 1;
-	}
-
-	/** Run {@code /party create} then {@code /party <ign>} for each member except yourself. */
-	private int makeInGameParty(FabricClientCommandSource source, String membersArg) {
-		String self = playerName();
-		List<String> invites = new ArrayList<>();
-		for (String name : membersArg.trim().split("\\s+")) {
-			if (!name.isEmpty() && (self == null || !name.equalsIgnoreCase(self)) && !name.startsWith("*")) {
-				invites.add(name);
-			}
-		}
-		createInGameParty(invites);
-		source.sendFeedback(PartyFormatter.feedback("Creating your in-game party and inviting " + invites.size() + " player(s)..."));
-		return 1;
-	}
-
-	public void createInGameParty(List<String> invites) {
-		sendServerCommandLater("party create", 0L);
-		long delay = PARTY_COMMAND_DELAY_MS;
-		for (String ign : invites) {
-			if (ign.equals("*filled*") || ign.equalsIgnoreCase(playerName()))
-				continue;
-			if (!ign.matches("[A-Za-z0-9_]{1,16}"))
-				continue;
-			sendServerCommandLater("party " + ign, delay);
-			delay += PARTY_COMMAND_DELAY_MS;
-		}
-	}
-
-	/** Send one server command after {@code delayMs}, on the client thread. */
-	private void sendServerCommandLater(String command, long delayMs) {
-		int generation = partyCommandGeneration.get();
-		partyCommandExecutor.schedule(() -> Minecraft.getInstance().execute(() -> {
-			if (partyCommandGeneration.get() != generation) {
-				return;
-			}
-			var connection = Minecraft.getInstance().getConnection();
-			if (connection != null) {
-				connection.sendCommand(command);
-			}
-		}), delayMs, TimeUnit.MILLISECONDS);
 	}
 
 	/** Observe the player's /class aliases before their server command is sent. */
@@ -2419,58 +1178,6 @@ public final class EdenModClient implements ClientModInitializer {
 		setInGameWorld(false);
 	}
 
-	private LiteralArgumentBuilder<FabricClientCommandSource> raidLiteral(String alias, String raid) {
-		return ClientCommandManager.literal(alias).executes(ctx -> openPartyCreateGui(ctx.getSource(), raid)).then(ClientCommandManager.argument("filled", IntegerArgumentType.integer(0, 2)).executes(ctx -> partyOpen(ctx.getSource(), raid, 4, "", IntegerArgumentType.getInteger(ctx, "filled"))).then(ClientCommandManager.argument("note", StringArgumentType.greedyString()).executes(ctx -> partyOpen(ctx.getSource(), raid, 4, StringArgumentType.getString(ctx, "note"), IntegerArgumentType.getInteger(ctx, "filled"))))).then(ClientCommandManager.argument("note", StringArgumentType.greedyString()).executes(ctx -> partyOpen(ctx.getSource(), raid, 4, StringArgumentType.getString(ctx, "note"), 0)));
-	}
-
-	/** Build {@code /eden anni <size> [note]} — open an Annihilation party of 2-10. */
-	private LiteralArgumentBuilder<FabricClientCommandSource> buildAnnihilationCommand() {
-		return ClientCommandManager.literal("anni").executes(ctx -> openPartyCreateGui(ctx.getSource(), "Annihilation")).then(ClientCommandManager.argument("size", IntegerArgumentType.integer(2, 10)).executes(ctx -> partyOpen(ctx.getSource(), "Annihilation", IntegerArgumentType.getInteger(ctx, "size"), "", 0)).then(ClientCommandManager.argument("filled", IntegerArgumentType.integer(0, 8)).executes(ctx -> partyOpen(ctx.getSource(), "Annihilation", IntegerArgumentType.getInteger(ctx, "size"), "", IntegerArgumentType.getInteger(ctx, "filled"))).then(ClientCommandManager.argument("note", StringArgumentType.greedyString()).executes(ctx -> partyOpen(ctx.getSource(), "Annihilation", IntegerArgumentType.getInteger(ctx, "size"), StringArgumentType.getString(ctx, "note"), IntegerArgumentType.getInteger(ctx, "filled"))))).then(ClientCommandManager.argument("note", StringArgumentType.greedyString()).executes(ctx -> partyOpen(ctx.getSource(), "Annihilation", IntegerArgumentType.getInteger(ctx, "size"), StringArgumentType.getString(ctx, "note"), 0))));
-	}
-
-	private int partyList(FabricClientCommandSource source) {
-		BridgeWebSocketClient current = socket;
-		if (current == null) {
-			source.sendFeedback(notConnected());
-			return 0;
-		}
-		current.sendPartyList();
-		return 1;
-	}
-
-	private int partyOpen(FabricClientCommandSource source, String raid, int maxSize, String note, int filled) {
-		BridgeWebSocketClient current = socket;
-		if (current == null) {
-			source.sendFeedback(notConnected());
-			return 0;
-		}
-		current.sendPartyOpen(raid, maxSize, note, filled, isTraveler(), "");
-		return 1;
-	}
-
-	private int partyJoin(FabricClientCommandSource source, int id) {
-		BridgeWebSocketClient current = socket;
-		if (current == null) {
-			source.sendFeedback(notConnected());
-			return 0;
-		}
-		current.sendPartyJoin(id);
-		return 1;
-	}
-
-	private int partyLeave(FabricClientCommandSource source, Integer id) {
-		BridgeWebSocketClient current = socket;
-		if (current == null) {
-			source.sendFeedback(notConnected());
-			return 0;
-		}
-		current.sendPartyLeave(id);
-		return 1;
-	}
-
-	// Suppress a shout preview for this long after the compose prompt (bounds the rare
-	// cancel-before-preview case); the single-shot consume is the real guard.
-	private static final long SHOUT_PREVIEW_WINDOW_MS = 5_000L;
 	// The pill label the bridge games (cf/diceroll/8ball) ride on; hidden by config toggle.
 	private static final String GAMES_PILL_LABEL = "eden";
 
@@ -2478,13 +1185,13 @@ public final class EdenModClient implements ClientModInitializer {
 		BridgeWebSocketClient current = socket;
 		Optional<ItemStringDetector.Detected> item = ItemStringDetector.detect(message);
 		if (current != null && item.isPresent()) {
-			if (!isItemDecoderAvailable()) {
+			if (!chatRouter.isItemDecoderAvailable()) {
 				source.sendFeedback(Component.literal("Sharing items in traveler chat needs Wynntils.").withStyle(ChatFormatting.RED));
 				return 0;
 			}
 			// Taken now, on the client thread, before the chat screen clears it.
 			String replyId = ChatReplyManager.takeTravelerReply();
-			itemCardExecutor.submit(() -> sendTravelerItem(current, message, item.get(), replyId));
+			chatRouter.itemCardExecutor.submit(() -> sendTravelerItem(current, message, item.get(), replyId));
 			return 1;
 		}
 		if (current == null || !current.sendTravelerChat(message, ChatReplyManager.takeTravelerReply())) {
@@ -2500,7 +1207,7 @@ public final class EdenModClient implements ClientModInitializer {
 	 */
 	private void sendTravelerItem(BridgeWebSocketClient current, String message, ItemStringDetector.Detected item, String replyId) {
 		try {
-			Optional<DecodedItem> decoded = decodeSharedItem(item.itemString(), item.craftedName());
+			Optional<DecodedItem> decoded = chatRouter.decodeSharedItem(item.itemString(), item.craftedName());
 			if (decoded.isEmpty()) {
 				displayDirect(() -> Component.literal("Couldn't read that shared item.").withStyle(ChatFormatting.RED));
 				return;
@@ -2516,7 +1223,7 @@ public final class EdenModClient implements ClientModInitializer {
 		}
 	}
 
-	private static Component notConnected() {
+	static Component notConnected() {
 		return Component.literal("Not connected to the Eden bridge.").withStyle(net.minecraft.ChatFormatting.RED);
 	}
 
@@ -2583,7 +1290,7 @@ public final class EdenModClient implements ClientModInitializer {
 	}
 
 	/** Immediately send presence and reconnect the socket if the world state changed. */
-	private void setInGameWorld(boolean active) {
+	void setInGameWorld(boolean active) {
 		if (inGameWorld == active)
 			return;
 		inGameWorld = active;
@@ -2621,20 +1328,6 @@ public final class EdenModClient implements ClientModInitializer {
 	}
 
 	/**
-	 * Hand every deduct still awaiting a reply back to the Chief, naming each one and
-	 * what became of it ({@code reason} completes "<player>'s N aspects ..."). Retrying
-	 * isn't safe — the backend may well have applied a request whose reply went missing
-	 * — so an unanswered deduct is always settled by hand.
-	 */
-	private void handBackOutstandingDeducts(String reason) {
-		for (PendingDeduct stale = pendingDeducts.poll(); stale != null; stale = pendingDeducts.poll()) {
-			PendingDeduct entry = stale;
-			displayDirect(() -> DiscordChatFormatter.systemLine(entry.target() + "'s " + entry.displayUnits() + " " + entry.rewardKind() + " " + reason + " — check and reset if needed:", ChatFormatting.RED));
-			displayDirect(() -> GuildRewards.manageResetFallbackLine(entry.rewardKind(), entry.target(), entry.displayUnits()));
-		}
-	}
-
-	/**
 	 * Apply the backend's {@code authOk} standing. Full access (linked and a member)
 	 * begins the session; otherwise the socket stays open with no guild access and the
 	 * player is prompted once per standing change. Runs off the game thread.
@@ -2657,7 +1350,7 @@ public final class EdenModClient implements ClientModInitializer {
 			if (previous != BridgeStatus.NOT_LINKED) {
 				display(() -> DiscordChatFormatter.linkReminder(openConfigButton()));
 			}
-			reportAttestationFailure();
+			updates.reportAttestationFailure();
 		} else if (traveler) {
 			bridgeStatus = BridgeStatus.TRAVELER;
 			if (previous != BridgeStatus.TRAVELER) {
@@ -2669,7 +1362,7 @@ public final class EdenModClient implements ClientModInitializer {
 			if (previous != BridgeStatus.NOT_MEMBER) {
 				display(() -> DiscordChatFormatter.systemLine("You're not in the Eden guild — the bridge is inactive.", ChatFormatting.YELLOW));
 			}
-			reportAttestationFailure();
+			updates.reportAttestationFailure();
 		}
 	}
 
@@ -2680,8 +1373,8 @@ public final class EdenModClient implements ClientModInitializer {
 
 	/** On full access, begin this session: sync prefs first, then hand back deducts and announce login once. */
 	private void onBridgeConnected() {
-		handBackOutstandingDeducts("were not confirmed deducted before the bridge dropped");
-		reportAttestationFailure();
+		rewards.handBackOutstandingDeducts("were not confirmed deducted before the bridge dropped");
+		updates.reportAttestationFailure();
 		// Sync before login/presence so the server knows whether own login/streaks are hidden.
 		syncTravelerPrefs(config);
 		if (loginPending) {
@@ -2702,27 +1395,12 @@ public final class EdenModClient implements ClientModInitializer {
 		if (connectedSocket != null) {
 			connectedSocket.sendRadianceStatusRequest(config.radianceSelfTier);
 		}
-		queryRewardStatus(true);
-	}
-
-	/** Report a failed boot attestation to the bridge, once per session, on the first connect with a standing. */
-	private void reportAttestationFailure() {
-		if (attestationFailureReported) {
-			return;
-		}
-		String failedSha = updateInstaller.bootAttestationFailureSha();
-		if (failedSha != null) {
-			attestationFailureReported = true;
-			BridgeWebSocketClient current = socket;
-			if (current != null) {
-				current.sendAttestationFailure(failedSha);
-			}
-		}
+		rewards.queryRewardStatus(true);
 	}
 
 	/** A traveler gets presence and its chat/games preferences only — nothing guild-related. */
 	private void onTravelerConnected() {
-		reportAttestationFailure();
+		updates.reportAttestationFailure();
 		if (loginPending) {
 			loginPending = false;
 			BridgeWebSocketClient current = socket;
@@ -2744,20 +1422,9 @@ public final class EdenModClient implements ClientModInitializer {
 		}
 	}
 
-	public static void syncRadianceTier(BridgeConfig config) {
-		if (config == null || instance == null || !instance.isFullMember()) {
-			return;
-		}
-		BridgeWebSocketClient current = instance.socket;
-		if (current != null && current.isConnected()) {
-			current.sendRadianceTier(config.radianceSelfTier);
-		}
-	}
-
 	private synchronized void disconnect() {
-		partyCommandGeneration.incrementAndGet();
-		shownMailIds.clear();
-		mailInbox = List.of();
+		parties.cancelQueuedCommands();
+		mail.reset();
 		onWynncraft = false;
 		loginPending = false;
 		currentWynnWorld = "";
@@ -2772,9 +1439,7 @@ public final class EdenModClient implements ClientModInitializer {
 		// Drop the captured scoreboard + war-board state so nothing carries into the next
 		// connection (stale timers/defence/heads).
 		ScoreboardCapture.reset();
-		aspectsBlockedState = null;
-		emeraldsBlockedState = null;
-		warpayBlockedState = null;
+		rewards.clearOptOutState();
 		AttackTimerMenu.reset();
 		// Likewise the raid tally: it holds players from the session that just ended, and
 		// after an account switch could attribute them to another guild's raid.
@@ -2795,354 +1460,21 @@ public final class EdenModClient implements ClientModInitializer {
 		tel.eden.mod.war.radiance.RadianceTracker.onDisconnect();
 		tel.eden.mod.war.eco.TerritoryGuideController.reset();
 		guildAllyManager.requestCancel();
-		territoryDefendedTracker.clear();
+		chatRouter.territoryDefendedTracker.clear();
 		tel.eden.mod.map.TerritoryMapService.stopBackground();
 		tel.eden.mod.map.TerritoryMapScreen.resetSavedFilters();
 		tel.eden.mod.map.TerritoryManageMapScreen.resetSavedState();
 		Minecraft.getInstance().execute(tel.eden.mod.map.TerritoryMapTexture::releaseNow);
 		cycleLeaderboards.reset();
-		wikiRequestSeq.incrementAndGet();
-		wikiPendingId.set(0);
+		wiki.reset();
 		tel.eden.mod.chat.ImagePreviewManager.clear();
 		// Before the socket goes: an outstanding deduct must not outlive the session that
 		// made it, or it resurfaces at the next connect naming a player from another
 		// server — or, after an account switch, another guild.
-		handBackOutstandingDeducts("were not confirmed deducted before the bridge dropped");
+		rewards.handBackOutstandingDeducts("were not confirmed deducted before the bridge dropped");
 		if (socket != null) {
 			socket.close();
 			socket = null;
-		}
-	}
-
-	/**
-	 * Feed reward success/rejection packets into the gift driver. Called for both normal
-	 * system chat and overlay/ticker packets, independently of bridge connectivity.
-	 */
-	public void handleRewardFeedback(Component message) {
-		if (!onWynncraft) {
-			return;
-		}
-		if (RewardUnavailableParser.matches(message)) {
-			guildRewards.onRewardUnavailable();
-			return;
-		}
-		if (RewardUnavailableParser.isOutOfStock(message)) {
-			guildRewards.onRewardOutOfStock();
-			return;
-		}
-		GuildRewardParser.parse(message).ifPresent(guildRewards::onConfirmedReward);
-	}
-
-	/**
-	 * Run Wynncraft's {@code /stream} for the auto-stream option.
-	 *
-	 * <p>Must be called on the client thread, where the connection is owned.
-	 */
-	private static void sendStreamCommand() {
-		var connection = Minecraft.getInstance().getConnection();
-		if (connection != null) {
-			connection.sendCommand("stream");
-		}
-	}
-
-	/** Called from the chat-capture mixin for every non-overlay system-chat component. */
-	public void handleSystemChat(Component message) {
-		PlayerNameResolver.observeMessage(message);
-		handleRewardFeedback(message);
-		guildAllyManager.onSystemChat(message.getString());
-		// A real chat line breaks any in-progress Discord emblem block, so the next
-		// relayed Discord message starts with a fresh shield (like guild chat).
-		DiscordChatFormatter.onServerChatLine();
-		if (onWynncraft) {
-			RaidReadyTracker.onSystemChat(message);
-			tel.eden.mod.raid.WitnessCooldownTracker.onChatMessage(message);
-			// War chat cues (start countdown → attendance capture; end → HUD summary)
-			// work even while the bridge socket is down. Keep these deferred until after
-			// this packet handler returns, alongside the rest of the client-tick state.
-			String warLine = message.getString();
-			Minecraft.getInstance().execute(() -> {
-				WarTracker.onChat(warLine);
-				if (!isObserver()) {
-					WarDPS.onChat(warLine);
-					tel.eden.mod.war.radiance.RadianceTracker.onChat(warLine);
-					tel.eden.mod.war.TerritoryLossTracker.onChat(warLine);
-					tel.eden.mod.war.WarStartPingTracker.onChat(warLine, config);
-					AttackTimerMenu.onChat(warLine);
-				}
-			});
-			// Auto /stream sits above the socket guard on purpose: it is a local
-			// convenience and has nothing to do with the bridge, so it keeps working
-			// while the backend is down or the player is unlinked.
-			if (config.autoStream && warLine.contains("Welcome to Wynncraft")) {
-				Minecraft.getInstance().execute(EdenModClient::sendStreamCommand);
-			}
-		}
-		// Entering a Wynncraft game world always sends this greeting. Use it for
-		// immediate active-state detection and to keep /gu log out of class selection.
-		if (onWynncraft && message.getString().contains("Welcome to Wynncraft!")) {
-			enteredWynnGameWorld = true;
-			// /class returns to a new world without a Fabric connection-JOIN event. Treat
-			// its welcome exactly like a fresh query lifecycle: WynnExtras/Wynntils can
-			// leave a packet-only character-selection container behind, and GuildLogSync
-			// needs a new bounded startup-recovery window for it.
-			guildLogSync.onWorldJoin();
-			territoryDefendedTracker.clear();
-			tel.eden.mod.raid.WitnessCooldownTracker.reset();
-			tel.eden.mod.raid.WatchedBeamTracker.reset();
-			tel.eden.mod.raid.BloodPoolTracker.reset();
-			tel.eden.mod.war.WarStartPingTracker.reset();
-			setInGameWorld(true);
-		}
-		BridgeWebSocketClient current = socket;
-		if (!onWynncraft || current == null) {
-			return;
-		}
-		if (message.getString().contains("Welcome to Wynncraft!")) {
-			return;
-		}
-		// Guild raid completions are aqua announcements (not player chat); handle
-		// them first so they are tracked rather than mistaken for guild chat.
-		Optional<RaidCompletion> raid = RaidCompletionParser.parse(message);
-		if (raid.isPresent()) {
-			relayRaid(current, raid.get(), "parsed");
-			return;
-		}
-		// Guild bank deposits/withdrawals — also announcements, not player chat. A
-		// per-occurrence seq keeps rapid identical deposits from being deduped away.
-		Optional<BankEvent> bank = BankEventParser.parse(message);
-		if (bank.isPresent()) {
-			BankEvent line = bank.get();
-			String signature = line.action() + "|" + line.player() + "|" + line.quantity() + "|" + line.item() + "|" + line.accessTier();
-			current.sendBankEvent(line.action(), line.player(), line.quantity(), line.item(), line.charges(), line.accessTier(), bankSeq.next(signature));
-			return;
-		}
-		// Guild rank changes (promotions/demotions) — announcements, not chat.
-		Optional<RankChange> rank = RankChangeParser.parse(message);
-		if (rank.isPresent()) {
-			RankChange line = rank.get();
-			if (rankRelay.shouldSend(new CapturedMessage(line.target(), line.newRank(), line.oldRank() + ">" + line.newRank()))) {
-				current.sendRankChange(line.target(), line.oldRank(), line.newRank(), line.setter());
-			}
-			return;
-		}
-		// Guild membership + alliance announcements (joins, invites, kicks, alliances).
-		Optional<GuildEvent> guildEvent = GuildEventParser.parse(message);
-		if (guildEvent.isPresent()) {
-			GuildEvent line = guildEvent.get();
-			if (guildEventRelay.shouldSend(new CapturedMessage(line.subject(), line.actor(), line.kind()))) {
-				current.sendGuildEvent(line.kind(), line.actor(), line.subject());
-			}
-			return;
-		}
-		// Guild reward handouts (aspects/tomes/emeralds granted to a member). A
-		// per-occurrence seq keeps a run of identical handouts distinct so the bot
-		// can count them, while collapsing the same handout seen by other clients.
-		Optional<GuildReward> reward = GuildRewardParser.parse(message);
-		if (reward.isPresent()) {
-			GuildReward line = reward.get();
-			String signature = line.giver() + "|" + line.reward() + "|" + line.receiver();
-			current.sendGuildReward(line.giver(), line.reward(), line.receiver(), rewardSeq.next(signature));
-			return;
-		}
-		// A Guild Tome dropping into the reward pool, posted to the rewards log.
-		if (tel.eden.mod.chat.GuildTomeFoundParser.matches(message)) {
-			current.sendGuildTomeFound(tomeFoundSeq.next("guildTomeFound"));
-			return;
-		}
-		// Territory economy/management announcements — tracked directly from chat for /manage log economy.
-		if (EconomyMessageFilter.isEconomyMessage(message)) {
-			EconomyMessageFilter.parseForRelay(message).ifPresent(text -> current.sendGuildEconomy(text, economySeq.next(text)));
-			return;
-		}
-		// Annihilation world-event warning (the only advance timing signal we get).
-		java.util.OptionalInt anni = AnnihilationParser.parse(message);
-		if (anni.isPresent()) {
-			annihilationActive = true;
-			int seconds = anni.getAsInt();
-			if (annihilationRelay.shouldSend(new CapturedMessage("annihilation", null, String.valueOf(seconds)))) {
-				current.sendAnnihilation(seconds);
-			}
-			return;
-		}
-		// Territory defense victory against an enemy attacking guild.
-		Optional<TerritoryDefendedEvent> defended = territoryDefendedTracker.onChat(message);
-		if (defended.isPresent()) {
-			TerritoryDefendedEvent ev = defended.get();
-			if (territoryDefendedRelay.shouldSend(new CapturedMessage(ev.attacker(), null, ev.territory()))) {
-				current.sendTerritoryDefended(ev.territory(), ev.attacker());
-				LOGGER.info("Territory defended: {} against {}", ev.territory(), ev.attacker());
-			}
-			return;
-		}
-		// The compose prompt precedes a live "<name> shouts: ..." preview of an as-yet-unsent
-		// shout; arm a short single-shot so that preview isn't relayed. (Handles the prompt and
-		// preview arriving as separate messages or one bundled component — the check runs first.)
-		if (ShoutParser.isComposePrompt(message)) {
-			shoutPreviewSuppressUntil = System.currentTimeMillis() + SHOUT_PREVIEW_WINDOW_MS;
-		}
-		// Guild shouts, mirrored into the bridge chat channel.
-		Optional<String> shout = ShoutParser.parse(message);
-		if (shout.isPresent()) {
-			if (System.currentTimeMillis() < shoutPreviewSuppressUntil) {
-				shoutPreviewSuppressUntil = 0L; // consume: this is the preview, not a sent shout
-				return;
-			}
-			String text = shout.get();
-			if (shoutRelay.shouldSend(new CapturedMessage("shout", null, text))) {
-				current.sendGuildAnnounce(text);
-			}
-			return;
-		}
-		// Level-up announcements, relayed to the bridge chat ONLY for Eden members
-		// (the member list is fetched from the API on join and refreshed periodically).
-		Optional<LevelUp> levelUp = LevelUpParser.parse(message);
-		if (levelUp.isPresent()) {
-			LevelUp lu = levelUp.get();
-			guildRewards.ensureFresh(playerName());
-			if (guildRewards.isMember(lu.name()) && levelUpRelay.shouldSend(new CapturedMessage(lu.name(), null, lu.detail()))) {
-				current.sendGuildAnnounce(lu.name() + " reached " + lu.detail() + "!");
-			}
-			return;
-		}
-		// Guild flavour announcements (weekly objective done, boosting) mirrored
-		// into the Discord bridge chat only when the actor resolves to a real IGN.
-		if (GuildAnnounceParser.parse(message).isPresent()) {
-			GuildAnnounceParser.parseForRelay(message).ifPresent(text -> {
-				if (guildAnnounceRelay.shouldSend(new CapturedMessage("announce", null, text))) {
-					current.sendGuildAnnounce(text);
-				}
-			});
-			return;
-		}
-		// Guild level-up banner ("Eden is now level N  +<reward>"), relayed verbatim
-		// into the bridge chat since the reward tail differs at every level.
-		Optional<String> guildLevel = GuildLevelUpParser.parse(message);
-		if (guildLevel.isPresent()) {
-			String text = guildLevel.get();
-			if (guildLevelUpRelay.shouldSend(new CapturedMessage("guildlevel", null, text))) {
-				current.sendGuildAnnounce(text);
-			}
-			return;
-		}
-		if (!GuildChatParser.looksLikeGuildChat(message)) {
-			return;
-		}
-		// A shared Wynncraft item string (rendered to a card) may ride alongside or
-		// instead of normal guild-chat text; handle it before the text relay.
-		maybeRelayItemCard(current, message);
-		Optional<CapturedMessage> captured = GuildChatParser.parse(message);
-		if (captured.isPresent() && config.warAttackTimers && !isObserver()) {
-			// Fold any "<territory> defense is <rating>" report (e.g. Wynntils') into the
-			// attack-timer HUD as fresher intel than the scraped advancement value. Marshal
-			// onto the client thread — the HUD reads chatDefenses on the render thread, and
-			// this runs on the netty network thread.
-			String username = captured.get().username();
-			String body = captured.get().message();
-			Minecraft.getInstance().execute(() -> AttackTimerMenu.intakeChat(username, body));
-		}
-		if (captured.isPresent() && chatRelay.shouldSend(captured.get())) {
-			CapturedMessage line = captured.get();
-			// 0-based: a first occurrence is seq 0, which matches what an old mod (no
-			// seq field) defaults to on the backend, so mixed mod versions still dedup.
-			int seq = chatSeq.next(line.username() + "|" + line.message()) - 1;
-			String replyToId = ChatReplyManager.consumePendingReply(line.username(), line.message());
-			current.sendGuildChat(line.username(), line.nickname(), line.message(), seq, replyToId);
-		}
-	}
-
-	/** Send a parsed raid completion (local-dedup guarded), logging the outcome. */
-	private void relayRaid(BridgeWebSocketClient current, RaidCompletion line, String how) {
-		boolean sent = raidRelay.shouldSend(new CapturedMessage(line.raidName(), null, String.join(",", line.party())));
-		// Allies are omitted from the announcement, so a short party means this was an
-		// allied raid; who else was present fills in the rest. Only for a raid this
-		// player was actually in — the tally is of players around us, so attaching it to
-		// another group's completion would name whoever we happened to be standing near.
-		boolean ownRaid = isOwnRaid(line.party());
-		java.util.List<String> extras = ownRaid ? RaidPartyTracker.extraPlayers(line.party()) : java.util.List.of();
-		LOGGER.info("Raid {}: {} party={} extras={} aspects={} emeralds={} sr={} -> {}", how, line.raidName(), line.party(), extras, line.aspects(), line.emeralds(), line.seasonalRating(), sent ? "sent" : "deduped");
-		if (sent) {
-			current.sendRaidCompletion(line.party(), line.raidName(), line.aspects(), line.emeralds(), line.guildExp(), line.seasonalRating(), extras);
-		}
-		// One raid, one tally — dropped even when the send was deduped, or a completion
-		// arriving within the retention window would inherit this raid's players.
-		if (ownRaid) {
-			RaidPartyTracker.reset();
-			RaidReadyTracker.reset();
-		}
-	}
-
-	/** Whether the local player is named in a raid completion's party. */
-	private boolean isOwnRaid(java.util.List<String> party) {
-		String self = playerName();
-		if (self == null || self.isBlank()) {
-			return false;
-		}
-		for (String member : party) {
-			if (self.equalsIgnoreCase(member)) {
-				return true;
-			}
-		}
-		return false;
-	}
-
-	/**
-	 * If this guild-chat line carries a shared Wynncraft item string, decode it (via
-	 * Wynntils), render a card, and relay it to the bridge as the sender — off-thread.
-	 * No-op unless enabled, Wynntils is installed, and a sender can be resolved.
-	 */
-	private void maybeRelayItemCard(BridgeWebSocketClient current, Component message) {
-		if (!isItemDecoderAvailable()) {
-			return;
-		}
-		Optional<ItemStringDetector.Detected> detected = ItemStringDetector.detect(message.getString());
-		Optional<CapturedMessage> sender = GuildChatParser.parseSender(message);
-		if (detected.isEmpty() || sender.isEmpty()) {
-			return;
-		}
-		ItemStringDetector.Detected item = detected.get();
-		CapturedMessage who = sender.get();
-		// Local dedup: each system-chat line is delivered twice (netty + render thread).
-		if (!itemCardRelay.shouldSend(new CapturedMessage(who.username(), null, item.itemString()))) {
-			return;
-		}
-		itemCardExecutor.submit(() -> renderAndSendItemCard(current, who, item));
-	}
-
-	private void renderAndSendItemCard(BridgeWebSocketClient current, CapturedMessage who, ItemStringDetector.Detected item) {
-		try {
-			Optional<DecodedItem> decoded = decodeSharedItem(item.itemString(), item.craftedName());
-			if (decoded.isEmpty()) {
-				return;
-			}
-			DecodedItem card = decoded.get();
-			String image = Base64.getEncoder().encodeToString(ItemCardRenderer.render(card));
-			String overall = card.hasOverall() ? String.format(Locale.ROOT, "%.2f", card.overallPercent()) : "";
-			current.sendItemCard(who.username(), who.nickname(), image, card.name() + "|" + overall);
-		} catch (Exception e) {
-			LOGGER.warn("Failed to render/relay shared item card", e);
-		}
-	}
-
-	private boolean isItemDecoderAvailable() {
-		try {
-			Class<?> decoder = Class.forName("tel.eden.mod.item.WynntilsItemDecoder");
-			Object available = decoder.getMethod("isAvailable").invoke(null);
-			return available instanceof Boolean b && b;
-		} catch (Throwable t) {
-			LOGGER.warn("Shared-item decoder unavailable", t);
-			return false;
-		}
-	}
-
-	@SuppressWarnings("unchecked")
-	private Optional<DecodedItem> decodeSharedItem(String itemString, String craftedName) {
-		try {
-			Class<?> decoder = Class.forName("tel.eden.mod.item.WynntilsItemDecoder");
-			Object decoded = decoder.getMethod("decode", String.class, String.class).invoke(null, itemString, craftedName);
-			return decoded instanceof Optional<?> optional ? (Optional<DecodedItem>) optional : Optional.empty();
-		} catch (Throwable t) {
-			LOGGER.warn("Shared-item decoder failed to load", t);
-			return Optional.empty();
 		}
 	}
 
@@ -3162,11 +1494,11 @@ public final class EdenModClient implements ClientModInitializer {
 	 * ordinary bridge chatter; not for reward bookkeeping, where a swallowed line is
 	 * indistinguishable from the deduction never having been attempted.
 	 */
-	private void displayDirect(java.util.function.Supplier<Component> builder) {
+	void displayDirect(java.util.function.Supplier<Component> builder) {
 		display(builder, false);
 	}
 
-	private void display(java.util.function.Supplier<Component> builder, boolean viaChatTab) {
+	void display(java.util.function.Supplier<Component> builder, boolean viaChatTab) {
 		Minecraft client = Minecraft.getInstance();
 		client.execute(() -> {
 			if (client.player != null) {
@@ -3184,16 +1516,16 @@ public final class EdenModClient implements ClientModInitializer {
 	 * is painted in it; otherwise the line keeps its built-in colours. This lets the
 	 * backend retune any message's colour without a mod update.
 	 */
-	private void displayColored(String colorHex, java.util.function.Supplier<Component> builder) {
+	void displayColored(String colorHex, java.util.function.Supplier<Component> builder) {
 		displayColored(colorHex, builder, true);
 	}
 
 	/** {@link #displayColored} for a line that must bypass the Wynntils tab bridge. */
-	private void displayColoredDirect(String colorHex, java.util.function.Supplier<Component> builder) {
+	void displayColoredDirect(String colorHex, java.util.function.Supplier<Component> builder) {
 		displayColored(colorHex, builder, false);
 	}
 
-	private void displayColored(String colorHex, java.util.function.Supplier<Component> builder, boolean viaChatTab) {
+	void displayColored(String colorHex, java.util.function.Supplier<Component> builder, boolean viaChatTab) {
 		Integer rgb = parseHexColor(colorHex);
 		if (rgb == null) {
 			display(builder, viaChatTab);

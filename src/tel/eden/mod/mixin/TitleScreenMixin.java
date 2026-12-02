@@ -38,7 +38,7 @@ public class TitleScreenMixin {
 		if (currentVer == null)
 			currentVer = "Unknown";
 
-		UpdateInfo pendingUpdate = EdenModClient.instance().getPendingUpdate();
+		UpdateInfo pendingUpdate = EdenModClient.instance().updates().getPendingUpdate();
 		String updateText = (pendingUpdate != null) ? "Update Available: " + pendingUpdate.version() : "Up to date";
 
 		String text1 = "EdenMod v" + currentVer;

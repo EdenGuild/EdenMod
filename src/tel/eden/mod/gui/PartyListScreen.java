@@ -49,7 +49,7 @@ public final class PartyListScreen extends EdenReferenceScreen {
 	}
 
 	private void refreshPartySnapshot() {
-		rawKnownParties = mod != null ? mod.knownParties() : List.of();
+		rawKnownParties = mod != null ? mod.parties().knownParties() : List.of();
 		lastKnownParties.clear();
 		lastKnownParties.addAll(rawKnownParties);
 		lastKnownParties.sort(java.util.Comparator.comparing(PartyListScreen::isFull));
@@ -63,7 +63,7 @@ public final class PartyListScreen extends EdenReferenceScreen {
 	@Override
 	public void tick() {
 		super.tick();
-		if (mod != null && !rawKnownParties.equals(mod.knownParties())) {
+		if (mod != null && !rawKnownParties.equals(mod.parties().knownParties())) {
 			refreshPartySnapshot();
 		}
 	}

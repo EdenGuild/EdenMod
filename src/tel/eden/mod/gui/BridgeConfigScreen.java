@@ -16,6 +16,7 @@ import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import tel.eden.mod.EdenModClient;
+import tel.eden.mod.RadianceLink;
 import tel.eden.mod.config.BridgeConfig;
 
 /**
@@ -262,10 +263,10 @@ public final class BridgeConfigScreen extends EdenScreen {
 				addToggleRow(Category.WAR, "Radiance tracker", () -> config.radianceTracker, v -> config.radianceTracker = v, "On", "Off", false);
 				addCycleRow(Category.WAR, "Radiance aspect", () -> radianceAspectLabel(config.radianceSelfTier), () -> {
 					config.radianceSelfTier = (config.radianceSelfTier + 1) % 4;
-					EdenModClient.syncRadianceTier(config);
+					RadianceLink.syncRadianceTier(config);
 				}, () -> {
 					config.radianceSelfTier = 0;
-					EdenModClient.syncRadianceTier(config);
+					RadianceLink.syncRadianceTier(config);
 				});
 				DoubleConfigSlider graceSlider = new DoubleConfigSlider(CONTROL_W, 20, 0.0, 3.0, 0.25, () -> config.radianceAdvanceNoticeSeconds, v -> config.radianceAdvanceNoticeSeconds = v, v -> Component.literal(formatGraceSeconds(v)));
 				addSliderRow(Category.WAR, "Radiance grace", graceSlider, graceSlider::syncFromConfig, () -> config.radianceAdvanceNoticeSeconds = 1.25);
@@ -661,7 +662,7 @@ public final class BridgeConfigScreen extends EdenScreen {
 	@Override
 	public void onClose() {
 		config.save();
-		EdenModClient.syncRadianceTier(config);
+		RadianceLink.syncRadianceTier(config);
 		EdenModClient.syncTravelerPrefs(config);
 		this.minecraft.setScreen(parent);
 	}

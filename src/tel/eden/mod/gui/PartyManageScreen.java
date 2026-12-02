@@ -70,7 +70,7 @@ public final class PartyManageScreen extends EdenReferenceScreen {
 		super.tick();
 		if (mod != null) {
 			boolean found = false;
-			for (PartyInfo p : mod.knownParties()) {
+			for (PartyInfo p : mod.parties().knownParties()) {
 				if (p.id() == party.id()) {
 					found = true;
 					if (!p.equals(party)) {
@@ -160,7 +160,7 @@ public final class PartyManageScreen extends EdenReferenceScreen {
 
 		if (isHost) {
 			Button btnCreateInGame = Button.builder(Component.literal("Create In-game"), b -> {
-				mod.createInGameParty(party.members());
+				mod.parties().createInGameParty(party.members());
 				onClose();
 			}).bounds(rightColX, layout.y(214), layout.w(160), layout.h(18)).build();
 			Button btnUpdate = Button.builder(Component.literal("Update Party"), b -> onUpdate()).bounds(rightColX, layout.y(236), layout.w(160), layout.h(18)).build();

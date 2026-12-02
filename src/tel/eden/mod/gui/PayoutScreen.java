@@ -149,15 +149,15 @@ public final class PayoutScreen extends EdenReferenceScreen implements Backgroun
 	}
 
 	private int currentGeneration() {
-		return mode == GuildRewards.RewardType.ASPECT ? mod.pendingAspectsGeneration() : mod.pendingEmeraldsGeneration();
+		return mode == GuildRewards.RewardType.ASPECT ? mod.rewards().pendingAspectsGeneration() : mod.rewards().pendingEmeraldsGeneration();
 	}
 
 	private List<PendingEntry> currentKnownPending() {
-		return mode == GuildRewards.RewardType.ASPECT ? mod.knownPendingAspects() : mod.knownPendingEmeralds();
+		return mode == GuildRewards.RewardType.ASPECT ? mod.rewards().knownPendingAspects() : mod.rewards().knownPendingEmeralds();
 	}
 
 	private String currentError() {
-		return mode == GuildRewards.RewardType.ASPECT ? mod.pendingAspectsError() : mod.pendingEmeraldsError();
+		return mode == GuildRewards.RewardType.ASPECT ? mod.rewards().pendingAspectsError() : mod.rewards().pendingEmeraldsError();
 	}
 
 	/** Adopt the latest backend reply, keeping selections for names that survived it. */

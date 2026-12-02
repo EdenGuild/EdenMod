@@ -178,7 +178,7 @@ public final class PartyCreateScreen extends EdenReferenceScreen {
 		if (initialTarget == null || initialTarget.isBlank()) {
 			return;
 		}
-		if (initialTarget.equals("Festival Minigames") && (mod == null || !mod.isFestivalEnabled())) {
+		if (initialTarget.equals("Festival Minigames") && (mod == null || !mod.parties().isFestivalEnabled())) {
 			return;
 		}
 		selectedTargets.clear();
@@ -264,10 +264,10 @@ public final class PartyCreateScreen extends EdenReferenceScreen {
 		if (selectedTargets.isEmpty()) {
 			return "Please select at least one target!";
 		}
-		if (selectedTargets.contains("Annihilation") && (mod != null && !mod.isAnnihilationActive())) {
+		if (selectedTargets.contains("Annihilation") && (mod != null && !mod.parties().isAnnihilationActive())) {
 			return "Annihilation parties can only be opened while the Annihilation timer is active. Check /party annihilation when.";
 		}
-		if (selectedTargets.contains("Festival Minigames") && (mod != null && !mod.isFestivalEnabled())) {
+		if (selectedTargets.contains("Festival Minigames") && (mod != null && !mod.parties().isFestivalEnabled())) {
 			return "Festival Minigames party finder is currently disabled by Senate.";
 		}
 		int limit = maxAllowedFilledSlots();
@@ -286,7 +286,7 @@ public final class PartyCreateScreen extends EdenReferenceScreen {
 		btnAnnihilation.setMessage(Component.literal(getButtonText("Annihilation", "Annihilation")));
 		btnOther.setMessage(Component.literal(getButtonText("Other", "Other")));
 		btnFestival.setMessage(Component.literal(getButtonText("Festival Minigames", "Festival")));
-		btnFestival.active = mod != null && mod.isFestivalEnabled();
+		btnFestival.active = mod != null && mod.parties().isFestivalEnabled();
 
 		boolean canEditMax = selectedTargets.contains("Other") || selectedTargets.contains("Annihilation") || selectedTargets.contains("Festival Minigames");
 		btnMaxMinus.active = canEditMax && maxPartySize > Math.max(2, occupancy());
@@ -399,9 +399,9 @@ public final class PartyCreateScreen extends EdenReferenceScreen {
 			if (reason != null) {
 				g.setComponentTooltipForNextFrame(this.font, List.of(Component.literal(reason).withStyle(ChatFormatting.RED)), mouseX, mouseY);
 			}
-		} else if (mod != null && !mod.isAnnihilationActive() && isHovered(scaledMouseX, scaledMouseY, btnAnnihilation)) {
+		} else if (mod != null && !mod.parties().isAnnihilationActive() && isHovered(scaledMouseX, scaledMouseY, btnAnnihilation)) {
 			g.setComponentTooltipForNextFrame(this.font, List.of(Component.literal("Annihilation parties can only be opened while the Annihilation timer is active. Check /party annihilation when.").withStyle(ChatFormatting.RED)), mouseX, mouseY);
-		} else if (mod != null && !mod.isFestivalEnabled() && isHovered(scaledMouseX, scaledMouseY, btnFestival)) {
+		} else if (mod != null && !mod.parties().isFestivalEnabled() && isHovered(scaledMouseX, scaledMouseY, btnFestival)) {
 			g.setComponentTooltipForNextFrame(this.font, List.of(Component.literal("Festival Minigames party finder is currently disabled by Senate.").withStyle(ChatFormatting.RED)), mouseX, mouseY);
 		}
 	}

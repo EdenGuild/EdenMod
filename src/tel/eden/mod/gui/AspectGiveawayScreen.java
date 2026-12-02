@@ -132,9 +132,9 @@ public final class AspectGiveawayScreen extends EdenReferenceScreen implements B
 	@Override
 	public void tick() {
 		super.tick();
-		if (seenGeneration != mod.giveawayGeneration()) {
-			seenGeneration = mod.giveawayGeneration();
-			allCandidates = mod.knownGiveawayCandidates();
+		if (seenGeneration != mod.rewards().giveawayGeneration()) {
+			seenGeneration = mod.rewards().giveawayGeneration();
+			allCandidates = mod.rewards().knownGiveawayCandidates();
 		}
 		if (!confirming) {
 			clampScroll(currentMatches().size());
@@ -270,7 +270,7 @@ public final class AspectGiveawayScreen extends EdenReferenceScreen implements B
 		reviewTargets = matches;
 		reviewAmountEach = amountEach();
 		reviewTotal = reviewTargets.size() * reviewAmountEach;
-		reviewStorage = mod.giveawayStorageAspects();
+		reviewStorage = mod.rewards().giveawayStorageAspects();
 		confirming = true;
 		scrollOffset = 0;
 		applyWidgetsForState();
@@ -406,20 +406,20 @@ public final class AspectGiveawayScreen extends EdenReferenceScreen implements B
 		if (confirming) {
 			return "Nothing to gift.";
 		}
-		if (mod.giveawayError() != null) {
-			return mod.giveawayError();
+		if (mod.rewards().giveawayError() != null) {
+			return mod.rewards().giveawayError();
 		}
 		if (mod.socket() == null) {
 			return "Not connected to the bridge";
 		}
-		if (mod.giveawayGeneration() == 0) {
+		if (mod.rewards().giveawayGeneration() == 0) {
 			return "Loading guild members...";
 		}
 		return "No members match these filters.";
 	}
 
 	private int emptyColor() {
-		return mod.giveawayError() != null || mod.socket() == null ? 0xFFFF5555 : 0xFFAAAAAA;
+		return mod.rewards().giveawayError() != null || mod.socket() == null ? 0xFFFF5555 : 0xFFAAAAAA;
 	}
 
 	private String trimToWidth(String text, int width) {

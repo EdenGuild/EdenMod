@@ -68,7 +68,7 @@ public class EdenMenuScreen extends EdenScreen {
 		}).bounds(metrics.buttonX, metrics.startY + (metrics.buttonPitch * slot++), metrics.buttonWidth, metrics.buttonHeight).build());
 
 		this.addRenderableWidget(Button.builder(Component.literal("Manage Party"), button -> {
-			tel.eden.mod.net.PartyInfo myParty = EdenModClient.instance() != null ? EdenModClient.instance().activeParty() : null;
+			tel.eden.mod.net.PartyInfo myParty = EdenModClient.instance() != null ? EdenModClient.instance().parties().activeParty() : null;
 			if (myParty != null) {
 				this.minecraft.setScreen(new PartyManageScreen(this, EdenModClient.instance(), myParty));
 			} else if (this.minecraft.player != null) {
@@ -114,7 +114,7 @@ public class EdenMenuScreen extends EdenScreen {
 			currentVer = "Unknown";
 		}
 
-		tel.eden.mod.update.UpdateInfo pendingUpdate = tel.eden.mod.EdenModClient.instance().getPendingUpdate();
+		tel.eden.mod.update.UpdateInfo pendingUpdate = tel.eden.mod.EdenModClient.instance().updates().getPendingUpdate();
 		String updateText = pendingUpdate != null ? "Update Available: " + pendingUpdate.version() : "Up to date";
 
 		String text1 = "v" + currentVer;
