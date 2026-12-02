@@ -165,12 +165,26 @@ public final class AttackTimerMenu {
 		return soonestTerritory;
 	}
 
+	/** Read-only active war snapshot for rendering attack markers on the territory map. */
+	public record ActiveAttack(String territory, String timeText, String defense) {
+	}
+
 	/** Territories with an active queued attack right now, soonest first (from the
 	 * scoreboard, independent of whether the HUD is shown). Empty when none. */
 	public static List<String> attackedTerritories() {
 		List<String> out = new ArrayList<>();
 		for (Upcoming attack : currentAttacks()) {
 			out.add(attack.territory());
+		}
+		return out;
+	}
+
+	/** Active attacks enriched with scraped/chat defense info. */
+	public static List<ActiveAttack> activeAttackOverlays() {
+		List<ActiveAttack> out = new ArrayList<>();
+		for (Upcoming attack : currentAttacks()) {
+			String territory = attack.territory();
+			out.add(new ActiveAttack(territory, attack.time(), plainDefense(territory)));
 		}
 		return out;
 	}
@@ -915,6 +929,10 @@ public final class AttackTimerMenu {
 	}
 
 	private static String coloredDefense(String territory) {
+		return colorFor(plainDefense(territory));
+	}
+
+	private static String plainDefense(String territory) {
 		// Normal priority: attack-menu scrape > recent chat report > advancement scrape.
 		// Exception: when scouts reported conflicting scraped ratings (an open attack GUI
 		// freezes its value, so two scouts can disagree), the attacker's chat report
@@ -926,20 +944,20 @@ public final class AttackTimerMenu {
 		boolean scrapeOk = scraped != null && !scraped.isEmpty();
 		if (Boolean.TRUE.equals(defenseConflict.get(territory))) {
 			if (chatOk) {
-				return colorFor(chat.defense());
+				return chat.defense();
 			}
 			if (scrapeOk) {
-				return colorFor(scraped);
+				return scraped;
 			}
 		} else {
 			if (scrapeOk) {
-				return colorFor(scraped);
+				return scraped;
 			}
 			if (chatOk) {
-				return colorFor(chat.defense());
+				return chat.defense();
 			}
 		}
-		return colorFor(TerritoryData.defense(territory));
+		return TerritoryData.defense(territory);
 	}
 
 	private static String colorFor(String defense) {
