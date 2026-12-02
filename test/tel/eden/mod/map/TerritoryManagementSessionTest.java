@@ -456,12 +456,46 @@ class TerritoryManagementSessionTest {
 	}
 
 	@Test
-	void testPresetHighlightBracketsAndConfigToggle() {
-		assertEquals(5, TerritoryUpgradeGuideOverlay.cornerBracketLength(16, 16));
-		assertEquals(3, TerritoryUpgradeGuideOverlay.cornerBracketLength(4, 4));
-		assertEquals(2, TerritoryUpgradeGuideOverlay.cornerBracketLength(2, 10));
-		assertEquals(0, TerritoryUpgradeGuideOverlay.cornerBracketLength(0, 10));
-		assertEquals(7, TerritoryUpgradeGuideOverlay.cornerBracketLength(60, 40));
+	void testPresetPixelArtGuideAndConfigToggle() {
+		// Pulsing outer radius across slot sizes and animation phases
+		assertEquals(8, TerritoryUpgradeGuideOverlay.pulseOuterRadius(16, 16, 0.0));
+		assertEquals(12, TerritoryUpgradeGuideOverlay.pulseOuterRadius(16, 16, 1.0));
+		assertTrue(TerritoryUpgradeGuideOverlay.pulseOuterRadius(4, 4, 0.0) >= 5);
+		assertTrue(TerritoryUpgradeGuideOverlay.pulseOuterRadius(200, 200, 1.0) <= 26);
+
+		// Pixel-art circle has colored body pixels and a watertight 1px black outline
+		for (int r : new int[]{8, 10, 14}) {
+			int coloredCount = 0;
+			for (int dy = -r; dy <= r; dy++) {
+				for (int dx = -r; dx <= r; dx++) {
+					int cell = TerritoryUpgradeGuideOverlay.pixelCircleCell(dx, dy, r);
+					if (cell >= 2) {
+						coloredCount++;
+						assertTrue(TerritoryUpgradeGuideOverlay.pixelCircleCell(dx - 1, dy, r) != 0);
+						assertTrue(TerritoryUpgradeGuideOverlay.pixelCircleCell(dx + 1, dy, r) != 0);
+						assertTrue(TerritoryUpgradeGuideOverlay.pixelCircleCell(dx, dy - 1, r) != 0);
+						assertTrue(TerritoryUpgradeGuideOverlay.pixelCircleCell(dx, dy + 1, r) != 0);
+					}
+				}
+			}
+			assertTrue(coloredCount > 0);
+		}
+
+		// Pixel-art checkmark has colored pixels and a watertight 1px black outline
+		int checkColored = 0;
+		for (int y = 0; y < TerritoryUpgradeGuideOverlay.CHECKMARK_H; y++) {
+			for (int x = 0; x < TerritoryUpgradeGuideOverlay.CHECKMARK_W; x++) {
+				char ch = TerritoryUpgradeGuideOverlay.checkmarkChar(x, y);
+				if (ch == 'H' || ch == 'M' || ch == 'L') {
+					checkColored++;
+					assertTrue(TerritoryUpgradeGuideOverlay.checkmarkChar(x - 1, y) != '.');
+					assertTrue(TerritoryUpgradeGuideOverlay.checkmarkChar(x + 1, y) != '.');
+					assertTrue(TerritoryUpgradeGuideOverlay.checkmarkChar(x, y - 1) != '.');
+					assertTrue(TerritoryUpgradeGuideOverlay.checkmarkChar(x, y + 1) != '.');
+				}
+			}
+		}
+		assertTrue(checkColored > 0);
 
 		BridgeConfig cfg = new BridgeConfig();
 		assertTrue(cfg.presetsEnabled());

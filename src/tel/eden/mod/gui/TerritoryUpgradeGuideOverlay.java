@@ -6,18 +6,93 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 
 /**
- * Renders visual guide overlays: crisp pulsing rectangular target frames and clicks-remaining badges.
+ * Renders visual guide overlays: pixel-art pulsing circles, pixel-art checkmarks, and clicks-remaining badges.
  */
 public final class TerritoryUpgradeGuideOverlay {
+	public static final int CHECKMARK_W = 11;
+	public static final int CHECKMARK_H = 9;
+	private static final int PIXEL_OUTLINE = 0xFF0A0A0A;
+
+	// 11x9 crisp pixel-art checkmark with watertight 1px black outline and 3-tone shading
+	static final String[] CHECKMARK_ROWS = {"........##.", ".......#HH#", "......#HM##", ".##..#HM#..", "#HH##HM#...", "#MHHML#....", ".#MML#.....", "..#LL#.....", "...##......"};
+
 	private TerritoryUpgradeGuideOverlay() {
 	}
 
-	public static int cornerBracketLength(int width, int height) {
-		int minSide = Math.min(width, height);
-		if (minSide <= 0) {
+	public static char checkmarkChar(int x, int y) {
+		if (y < 0 || y >= CHECKMARK_H || x < 0 || x >= CHECKMARK_W) {
+			return '.';
+		}
+		return CHECKMARK_ROWS[y].charAt(x);
+	}
+
+	public static void renderGreenCheckmark(GuiGraphics graphics, int centerX, int centerY) {
+		renderPixelCheckmark(graphics, centerX, centerY, 0xFF5CFF5C, 0xFF32D632, 0xFF1EA31E);
+	}
+
+	public static void renderPixelCheckmark(GuiGraphics graphics, int centerX, int centerY, int hiColor, int midColor, int loColor) {
+		int x0 = centerX - CHECKMARK_W / 2;
+		int y0 = centerY - CHECKMARK_H / 2;
+		for (int py = 0; py < CHECKMARK_H; py++) {
+			String row = CHECKMARK_ROWS[py];
+			int runStart = -1;
+			int runColor = 0;
+			for (int px = 0; px <= CHECKMARK_W; px++) {
+				char ch = px < CHECKMARK_W ? row.charAt(px) : '.';
+				int color = switch (ch) {
+					case '#' -> PIXEL_OUTLINE;
+					case 'H' -> hiColor;
+					case 'M' -> midColor;
+					case 'L' -> loColor;
+					default -> 0;
+				};
+				if (color != runColor) {
+					if (runColor != 0 && runStart >= 0) {
+						graphics.fill(x0 + runStart, y0 + py, x0 + px, y0 + py + 1, runColor);
+					}
+					runStart = px;
+					runColor = color;
+				}
+			}
+		}
+	}
+
+	public static int pulseOuterRadius(int width, int height, double phase) {
+		double clampedPhase = Math.max(0.0, Math.min(1.0, phase));
+		int base = Math.max(7, Math.min(24, Math.min(width, height) / 2 + 2));
+		return base + (int) Math.round((clampedPhase - 0.5) * 4.0);
+	}
+
+	private static boolean isCircleBody(int dx, int dy, int outerRadius) {
+		double outerBody = Math.max(2.0, outerRadius - 1.0);
+		double innerBody = Math.max(1.0, outerBody - 2.0);
+		int dSq = dx * dx + dy * dy;
+		return dSq >= innerBody * innerBody && dSq <= outerBody * outerBody;
+	}
+
+	/**
+	 * Classify a relative pixel cell on the pulsing pixel-art circle:
+	 * 0 = transparent, 1 = 1px black outline, 2 = highlight, 3 = mid, 4 = shadow.
+	 */
+	public static int pixelCircleCell(int dx, int dy, int outerRadius) {
+		if (outerRadius <= 2) {
 			return 0;
 		}
-		return Math.min(minSide, Math.max(3, Math.min(7, minSide / 3)));
+		if (isCircleBody(dx, dy, outerRadius)) {
+			double outerBody = Math.max(2.0, outerRadius - 1.0);
+			double diag = dx + dy;
+			if (diag < -outerBody * 0.35) {
+				return 2;
+			}
+			if (diag > outerBody * 0.35) {
+				return 4;
+			}
+			return 3;
+		}
+		if (isCircleBody(dx - 1, dy, outerRadius) || isCircleBody(dx + 1, dy, outerRadius) || isCircleBody(dx, dy - 1, outerRadius) || isCircleBody(dx, dy + 1, outerRadius)) {
+			return 1;
+		}
+		return 0;
 	}
 
 	public static void renderTargetPulse(GuiGraphics graphics, int slotX, int slotY) {
@@ -28,48 +103,35 @@ public final class TerritoryUpgradeGuideOverlay {
 		if (width <= 0 || height <= 0) {
 			return;
 		}
-		double phase = (Math.sin(System.currentTimeMillis() / 220.0) + 1.0) * 0.5;
-		int fillAlpha = 18 + (int) Math.round(28.0 * phase);
-		int borderAlpha = 180 + (int) Math.round(75.0 * phase);
-		int cornerAlpha = 215 + (int) Math.round(40.0 * phase);
-
-		int fillColor = (fillAlpha << 24) | 0x55FFFF;
-		int borderColor = (borderAlpha << 24) | 0x55FFFF;
-		int cornerColor = (cornerAlpha << 24) | 0xFFEE88;
-
-		// Subtle tinted inner wash
-		graphics.fill(x, y, x + width, y + height, fillColor);
-		// Outer 1px dark contrast halo
-		graphics.renderOutline(x - 1, y - 1, width + 2, height + 2, 0xA0050A0E);
-		// Pulsing 2px bright cyan border aligned tightly to bounds
-		int t = Math.min(2, Math.min(width, height));
-		graphics.fill(x, y, x + width, y + t, borderColor);
-		graphics.fill(x, y + height - t, x + width, y + height, borderColor);
-		if (height > t * 2) {
-			graphics.fill(x, y + t, x + t, y + height - t, borderColor);
-			graphics.fill(x + width - t, y + t, x + width, y + height - t, borderColor);
+		int cx = x + width / 2;
+		int cy = y + height / 2;
+		double phase = (Math.sin(System.currentTimeMillis() / 180.0) + 1.0) * 0.5;
+		int r = pulseOuterRadius(width, height, phase);
+		for (int dy = -r; dy <= r; dy++) {
+			int runStart = 0;
+			int runCell = 0;
+			for (int dx = -r; dx <= r + 1; dx++) {
+				int cell = dx <= r ? pixelCircleCell(dx, dy, r) : 0;
+				if (cell != runCell) {
+					if (runCell != 0) {
+						int color = switch (runCell) {
+							case 1 -> PIXEL_OUTLINE;
+							case 2 -> 0xFF5CFF5C;
+							case 4 -> 0xFF1EA31E;
+							default -> 0xFF32D632;
+						};
+						graphics.fill(cx + runStart, cy + dy, cx + dx, cy + dy + 1, color);
+					}
+					runStart = dx;
+					runCell = cell;
+				}
+			}
 		}
-		// Crisp gold corner brackets
-		int cLen = cornerBracketLength(width, height);
-		int ct = Math.min(2, Math.min(width, height));
-		// Top-left
-		graphics.fill(x, y, x + cLen, y + ct, cornerColor);
-		graphics.fill(x, y, x + ct, y + cLen, cornerColor);
-		// Top-right
-		graphics.fill(x + width - cLen, y, x + width, y + ct, cornerColor);
-		graphics.fill(x + width - ct, y, x + width, y + cLen, cornerColor);
-		// Bottom-left
-		graphics.fill(x, y + height - ct, x + cLen, y + height, cornerColor);
-		graphics.fill(x, y + height - cLen, x + ct, y + height, cornerColor);
-		// Bottom-right
-		graphics.fill(x + width - cLen, y + height - ct, x + width, y + height, cornerColor);
-		graphics.fill(x + width - ct, y + height - cLen, x + width, y + height, cornerColor);
 	}
 
 	public static void renderClickBadge(GuiGraphics graphics, Font font, int slotX, int slotY, int diff, boolean matches) {
 		if (matches || diff == 0) {
-			// Checkmark badge in slot corner
-			graphics.drawString(font, "§a✓", slotX + 10, slotY - 2, 0xFF55FF55);
+			renderGreenCheckmark(graphics, slotX + 12, slotY + 3);
 		} else {
 			String badge = (diff > 0) ? ("+" + diff) : String.valueOf(diff);
 			int color = (diff > 0) ? 0xFFFFAA00 : 0xFFFF5555;

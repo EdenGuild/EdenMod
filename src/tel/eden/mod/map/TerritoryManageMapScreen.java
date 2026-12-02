@@ -970,15 +970,15 @@ public final class TerritoryManageMapScreen extends Screen {
 		// Center icon / checkmark / short initials (exact ManageTerritoryPoi priority)
 		if (pending && !sel) {
 			if (sw >= 8f && sh >= 8f) {
-				g.drawString(this.font, "\u2714", Math.round(cx - 4), Math.round(cy - 4), TerritoryManagementSession.COLOR_GRAY, true);
+				TerritoryUpgradeGuideOverlay.renderPixelCheckmark(g, Math.round(cx), Math.round(cy), 0xFFD0D0D0, 0xFF9E9E9E, 0xFF707070);
 			}
 		} else if (!pending && sel) {
 			if (sw >= 8f && sh >= 8f) {
-				g.drawString(this.font, "\u2714", Math.round(cx - 4), Math.round(cy - 4), TerritoryManagementSession.COLOR_SELECTED, true);
+				TerritoryUpgradeGuideOverlay.renderGreenCheckmark(g, Math.round(cx), Math.round(cy));
 			}
 		} else if (pending && sel) {
 			if (sw >= 8f && sh >= 8f) {
-				g.drawString(this.font, "\u2714", Math.round(cx - 4), Math.round(cy - 4), TerritoryManagementSession.COLOR_PENDING, true);
+				TerritoryUpgradeGuideOverlay.renderPixelCheckmark(g, Math.round(cx), Math.round(cy), 0xFFFFEA66, 0xFFE6B82E, 0xFFB88814);
 			}
 		} else if (terr.hq()) {
 			if (sw >= 10f && sh >= 10f) {
