@@ -49,13 +49,6 @@ public final class TerritoryMapTexture {
 		};
 	}
 
-	/** Pre-decode the Tier-0 overview texture off-thread on Wynncraft join so opens have no black flash. */
-	public static void prewarmOverview() {
-		if (state == State.IDLE) {
-			startLoad();
-		}
-	}
-
 	/** Return the uploaded texture id once ready, or {@code null} while decoding on the first open. */
 	public static Identifier getOrRequest() {
 		releaseAfterMs = 0L;
