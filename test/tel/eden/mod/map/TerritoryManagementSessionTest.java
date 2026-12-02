@@ -333,5 +333,87 @@ class TerritoryManagementSessionTest {
 		assertEquals("Path to Light", pathToLight.name());
 		assertEquals("PtL", pathToLight.shortName());
 		assertEquals(TerritoryManagementSession.normalizeKey("Ragni\u2019s North Entrance"), TerritoryManagementSession.normalizeKey("Ragni's North Entrance"));
+
+		// Wynncraft custom-font spacers (\u00C0, \u00C0\u00C0\u00C0, \u058E) and smart apostrophes (\u2019)
+		assertEquals("Thanos", TerritoryManagementSession.cleanHoverName("\u00C0Thanos"));
+		assertEquals("T", TerritoryManagementSession.shortName("\u00C0Thanos"));
+		assertEquals("Cinfras Outskirts", TerritoryManagementSession.cleanHoverName("\u00C0Cinfras Outskirts"));
+		assertEquals("CO", TerritoryManagementSession.shortName("\u00C0Cinfras Outskirts"));
+		assertEquals("Fallen Village", TerritoryManagementSession.cleanHoverName("[!] \u00C0Fallen Village"));
+		assertEquals("FV", TerritoryManagementSession.shortName("[!] \u00C0Fallen Village"));
+		assertEquals("Ragni's North Entrance", TerritoryManagementSession.cleanHoverName("Ragni\u2019s North Entrance"));
+		assertEquals("RNE", TerritoryManagementSession.shortName("Ragni\u2019s North Entrance"));
+		assertEquals("Thanos", TerritoryManagementSession.cleanHoverName("\u00C0\u00C0\u00C0Thanos\u058E"));
+
+		// Lore lines with \u00C0 / \u058E still parse generators, upgrades, and alerts
+		List<String> dirtyLore = List.of("\u00C0\u24b7 +3600 Ore per Hour", "- Damage [Lv. 2]\u058E", "\u00C0- No\u2019 Link Alert", "Left-Click to view territory");
+		ManagedTerritory dirtyLoreTerr = TerritoryManagementSession.parseTerritoryItem(4, "\u00C0\u00C0\u00C0Thanos\u058E", dirtyLore, false, null);
+		assertNotNull(dirtyLoreTerr);
+		assertEquals("Thanos", dirtyLoreTerr.name());
+		assertEquals(3600, dirtyLoreTerr.generators().get(ResourceType.ORE));
+		assertEquals(2, dirtyLoreTerr.upgrades().get("Damage"));
+		assertEquals(List.of("No' Link Alert"), dirtyLoreTerr.alerts());
+	}
+
+	@Test
+	void testFallbackTimeoutEmptySlotGuardAndForceRefresh() {
+		TerritoryManagementSession s = new TerritoryManagementSession("Eden: Territories");
+		List<Integer> clicks = new ArrayList<>();
+		s.setNavigationForTesting(false, true, ApplyState.NONE);
+		for (int slot = 0; slot < TerritoryManagementSession.CONTAINER_SLOTS; slot++) {
+			if (TerritoryManagementSession.isTerritoryGridSlot(slot)) {
+				s.ingestSlotForTesting(slot, slot == 2 ? "Ragni (HQ)" : "Terr-" + slot, VIEW_LORE, false);
+			}
+		}
+		for (long t = 0; t <= TerritoryManagementSession.NORMAL_POLL_DELAY_TICKS; t++) {
+			s.tick(t, clicks::add);
+		}
+		assertEquals(1, s.currentPage());
+		s.setNavigationForTesting(true, false, ApplyState.NONE);
+		for (int slot = 0; slot < TerritoryManagementSession.CONTAINER_SLOTS; slot++) {
+			if (TerritoryManagementSession.isTerritoryGridSlot(slot)) {
+				s.ingestSlotForTesting(slot, slot == 2 ? "Detlas" : null, VIEW_LORE, false);
+			}
+		}
+		assertTrue(s.isInitialLoadFinished());
+
+		// Empty slots arriving while hasNextPage == true do NOT delete previously loaded territories
+		s.setNavigationForTesting(false, true, ApplyState.NONE);
+		s.ingestSlotForTesting(2, null, VIEW_LORE, false);
+		assertNotNull(s.byKey("Ragni"));
+		assertNotNull(s.byKey("Detlas"));
+
+		// Restore page 1 nav and simulate requestTerritoryClick back to page 0 timing out with 0 loaded items
+		s.setNavigationForTesting(true, false, ApplyState.NONE);
+		for (int slot = 0; slot < TerritoryManagementSession.CONTAINER_SLOTS; slot++) {
+			if (TerritoryManagementSession.isTerritoryGridSlot(slot)) {
+				s.ingestSlotForTesting(slot, slot == 2 ? "Detlas" : null, VIEW_LORE, false);
+			}
+		}
+		clicks.clear();
+		s.requestTerritoryClick("Ragni", clicks::add);
+		assertTrue(s.hasPendingManageAction());
+		assertEquals(0, s.currentPage());
+		// Simulate server timeout with 0 items received on page 0 -> reverts currentPage to 1 instead of drifting
+		s.tick(100L, clicks::add);
+		assertEquals(1, s.currentPage());
+		assertNotNull(s.byKey("Ragni"));
+		assertNotNull(s.byKey("Detlas"));
+
+		// Force refresh while on page 1 (hasPrevPage == true) clears cached territories and rewinds to page 0
+		s.requestForceRefresh(null);
+		assertEquals(0, s.territories().size());
+		assertTrue(s.hasPendingManageAction());
+		clicks.clear();
+		s.tick(101L, clicks::add);
+		assertEquals(List.of(TerritoryManagementSession.SLOT_PREV_PAGE), clicks);
+		s.setNavigationForTesting(false, false, ApplyState.NONE);
+		for (int slot = 0; slot < TerritoryManagementSession.CONTAINER_SLOTS; slot++) {
+			if (TerritoryManagementSession.isTerritoryGridSlot(slot)) {
+				s.ingestSlotForTesting(slot, slot == 2 ? "Ragni (HQ)" : null, VIEW_LORE, false);
+			}
+		}
+		assertTrue(s.isInitialLoadFinished());
+		assertNotNull(s.byKey("Ragni"));
 	}
 }

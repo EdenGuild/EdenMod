@@ -1807,7 +1807,7 @@ public final class TerritoryMapScreen extends Screen {
 	private void runManageCommand(MapTerritory t) {
 		Minecraft mc = this.minecraft != null ? this.minecraft : Minecraft.getInstance();
 		var conn = mc.getConnection();
-		String safeName = t != null ? TerritoryMapData.sanitizeText(t.name(), 96) : "";
+		String safeName = t != null ? TerritoryMapData.sanitizeText(TerritoryManagementSession.cleanHoverName(t.name()), 96) : "";
 		if (conn == null || safeName.isEmpty()) {
 			return;
 		}

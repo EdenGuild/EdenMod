@@ -52,6 +52,7 @@ public final class TerritoryManagementSession {
 	public static final long NORMAL_POLL_DELAY_TICKS = 5L;
 	public static final long SELECTION_POLL_DELAY_TICKS = 20L;
 	public static final long TIMEOUT_TICKS = 20L;
+	private static final long PENDING_MANAGE_TIMEOUT_TICKS = 60L;
 
 	// Wynntils palette
 	public static final int COLOR_HQ = 0xFFFFAA00;
@@ -80,6 +81,8 @@ public final class TerritoryManagementSession {
 	private static final Pattern MANAGE_TITLE_PATTERN = Pattern.compile("^.+: Territories$");
 	private static final String SELECT_TITLE = "Select Territories";
 	private static final Pattern INVISIBLE_CHARS_PATTERN = Pattern.compile("[\\p{Cf}\\p{Cc}\\p{Co}]");
+	private static final Pattern NON_ASCII_NAME_PATTERN = Pattern.compile("[^\\x20-\\x7E]");
+	private static final Pattern MULTI_SPACE_PATTERN = Pattern.compile("\\s+");
 	private static final Pattern NAME_PREFIX_ALERT_PATTERN = Pattern.compile("^(?:\\[\\s*!\\s*\\]\\s*)+");
 	private static final Pattern LAST_LINE_PATTERN = Pattern.compile("^(Left-Click to view territory|Click to Select|Click to Unselect)$");
 	private static final Pattern GENERATOR_PATTERN = Pattern.compile("^\\s*(?:[\\u24b7\\u24b8\\u24bf\\u24c0✦]\\s+)?\\+([0-9]+)\\s+(Emeralds|Ore|Wood|Fish|Crops)\\s+per\\s+Hour\\s*$", Pattern.CASE_INSENSITIVE);
@@ -196,11 +199,13 @@ public final class TerritoryManagementSession {
 	private ApplyState applyState = ApplyState.NONE;
 	private int currentPage = 0;
 	private int requestedPage = -1;
+	private int pageBeforeRequest = -1;
 	private boolean initialLoadFinished = false;
 	private int loadedItemsOnPage = 0;
 	private long lastItemLoadedTick = Long.MAX_VALUE;
 	private long nextRequestTick = 0L;
 	private String pendingManageKey = null;
+	private long pendingManageTick = Long.MAX_VALUE;
 	private int inFlightClickAbsSlot = -1;
 	private long lastClickTick = Long.MAX_VALUE;
 	private long currentTick = 0L;
@@ -273,6 +278,10 @@ public final class TerritoryManagementSession {
 
 	public int dataVersion() {
 		return dataVersion;
+	}
+
+	public boolean hasPendingManageAction() {
+		return !selectionMode && (pendingManageKey != null || requestedPage != -1 || rewindingToPageZero);
 	}
 
 	public Collection<ManagedTerritory> territories() {
@@ -382,8 +391,9 @@ public final class TerritoryManagementSession {
 		if (!prev && currentPage == 0) {
 			hasReachedPageZero = true;
 			rewindingToPageZero = false;
-		} else if (prev && !hasReachedPageZero && currentPage == 0) {
-			// Server opened the menu on Page 2+ (e.g. after Back); rewind to Page 0 first.
+		} else if (prev && currentPage == 0 && !rewindingToPageZero) {
+			// Server opened on (or drifted to) Page 2+; rewind to Page 0 before overwriting slots.
+			hasReachedPageZero = false;
 			rewindingToPageZero = true;
 			initialLoadFinished = false;
 			long delay = selectionMode ? SELECTION_POLL_DELAY_TICKS : NORMAL_POLL_DELAY_TICKS;
@@ -441,14 +451,16 @@ public final class TerritoryManagementSession {
 		}
 		if (!rewindingToPageZero) {
 			if (isEmpty) {
-				ManagedTerritory removed = byAbsSlot.remove(absSlot);
-				if (removed != null) {
-					byKey.remove(removed.canonicalKey());
-					dataVersion++;
+				if (!hasNextPage) {
+					ManagedTerritory removed = byAbsSlot.remove(absSlot);
+					if (removed != null && byKey.get(removed.canonicalKey()) == removed) {
+						byKey.remove(removed.canonicalKey());
+						dataVersion++;
+					}
 				}
 			} else if (parsed != null) {
 				ManagedTerritory prevAtSlot = byAbsSlot.put(absSlot, parsed);
-				if (prevAtSlot != null && !prevAtSlot.canonicalKey().equals(parsed.canonicalKey())) {
+				if (prevAtSlot != null && !prevAtSlot.canonicalKey().equals(parsed.canonicalKey()) && byKey.get(prevAtSlot.canonicalKey()) == prevAtSlot) {
 					byKey.remove(prevAtSlot.canonicalKey());
 				}
 				byKey.put(parsed.canonicalKey(), parsed);
@@ -458,6 +470,7 @@ public final class TerritoryManagementSession {
 		lastItemLoadedTick = currentTick;
 		if (loadedItemsOnPage >= ITEMS_PER_PAGE) {
 			requestedPage = -1;
+			pageBeforeRequest = -1;
 			loadedItemsOnPage = 0;
 			nextRequestTick = currentTick + (selectionMode ? SELECTION_POLL_DELAY_TICKS : NORMAL_POLL_DELAY_TICKS);
 			lastItemLoadedTick = Long.MAX_VALUE;
@@ -465,6 +478,36 @@ public final class TerritoryManagementSession {
 				maxPageLoaded = Math.max(maxPageLoaded, currentPage);
 				initialLoadFinished = hasReachedPageZero && !hasNextPage;
 			}
+		}
+	}
+
+	/** Clear cached territory data and restart a clean scan from Page 0. */
+	public void requestForceRefresh(List<ItemStack> currentItems) {
+		byAbsSlot.clear();
+		byKey.clear();
+		pendingManageKey = null;
+		pendingManageTick = Long.MAX_VALUE;
+		inFlightClickAbsSlot = -1;
+		lastClickTick = Long.MAX_VALUE;
+		requestedPage = -1;
+		pageBeforeRequest = -1;
+		loadedItemsOnPage = 0;
+		lastItemLoadedTick = Long.MAX_VALUE;
+		nextRequestTick = 0L;
+		maxPageLoaded = -1;
+		initialLoadFinished = false;
+		currentPage = 0;
+		if (hasPrevPage) {
+			hasReachedPageZero = false;
+			rewindingToPageZero = true;
+			dataVersion++;
+			return;
+		}
+		hasReachedPageZero = true;
+		rewindingToPageZero = false;
+		dataVersion++;
+		if (currentItems != null && !currentItems.isEmpty()) {
+			onContainerContent(currentItems);
 		}
 	}
 
@@ -484,10 +527,12 @@ public final class TerritoryManagementSession {
 			return;
 		}
 		pendingManageKey = target.canonicalKey();
+		pendingManageTick = currentTick;
 		int targetPage = pageOfAbsoluteSlot(target.absSlot());
 		if (currentPage == targetPage && requestedPage == -1 && !rewindingToPageZero) {
 			clicker.clickSlot(relativeSlot(currentPage, target.absSlot()));
 			pendingManageKey = null;
+			pendingManageTick = Long.MAX_VALUE;
 			return;
 		}
 		if (requestedPage == -1 && !rewindingToPageZero) {
@@ -500,13 +545,17 @@ public final class TerritoryManagementSession {
 	public void tick(long tickCount, SlotClicker clicker) {
 		this.currentTick = tickCount;
 		if (lastItemLoadedTick != Long.MAX_VALUE && tickCount >= lastItemLoadedTick + TIMEOUT_TICKS) {
-			if (hasReceivedServerData && !rewindingToPageZero) {
+			if (requestedPage != -1 && loadedItemsOnPage == 0 && pageBeforeRequest >= 0) {
+				// Page click received no response; restore prior page to avoid drifting out of sync with server.
+				currentPage = pageBeforeRequest;
+			} else if (hasReceivedServerData && !rewindingToPageZero) {
 				maxPageLoaded = Math.max(maxPageLoaded, currentPage);
 				if (hasReachedPageZero && !hasNextPage) {
 					initialLoadFinished = true;
 				}
 			}
 			requestedPage = -1;
+			pageBeforeRequest = -1;
 			loadedItemsOnPage = 0;
 			nextRequestTick = tickCount;
 			lastItemLoadedTick = Long.MAX_VALUE;
@@ -514,6 +563,10 @@ public final class TerritoryManagementSession {
 		if (lastClickTick != Long.MAX_VALUE && tickCount >= lastClickTick + TIMEOUT_TICKS) {
 			inFlightClickAbsSlot = -1;
 			lastClickTick = Long.MAX_VALUE;
+		}
+		if (pendingManageKey != null && pendingManageTick != Long.MAX_VALUE && tickCount >= pendingManageTick + PENDING_MANAGE_TIMEOUT_TICKS) {
+			pendingManageKey = null;
+			pendingManageTick = Long.MAX_VALUE;
 		}
 
 		// Rewind to Page 0 first if Wynncraft opened the chest on Page 2+ so absSlot numbering stays 0-based.
@@ -555,12 +608,14 @@ public final class TerritoryManagementSession {
 			ManagedTerritory target = byKey.get(pendingManageKey);
 			if (target == null) {
 				pendingManageKey = null;
+				pendingManageTick = Long.MAX_VALUE;
 				return false;
 			}
 			int targetPage = pageOfAbsoluteSlot(target.absSlot());
 			if (currentPage == targetPage) {
 				if (requestedPage == -1) {
 					pendingManageKey = null;
+					pendingManageTick = Long.MAX_VALUE;
 					clicker.clickSlot(relativeSlot(currentPage, target.absSlot()));
 				}
 				return true;
@@ -621,9 +676,11 @@ public final class TerritoryManagementSession {
 		if (requestedPage > currentPage) {
 			if (!hasNextPage) {
 				requestedPage = -1;
+				pageBeforeRequest = -1;
 				initialLoadFinished = true;
 				return;
 			}
+			pageBeforeRequest = currentPage;
 			currentPage++;
 			loadedItemsOnPage = 0;
 			lastItemLoadedTick = currentTick;
@@ -632,8 +689,10 @@ public final class TerritoryManagementSession {
 		}
 		if (!hasPrevPage && currentPage == 0) {
 			requestedPage = -1;
+			pageBeforeRequest = -1;
 			return;
 		}
+		pageBeforeRequest = currentPage;
 		currentPage--;
 		loadedItemsOnPage = 0;
 		lastItemLoadedTick = currentTick;
@@ -724,7 +783,7 @@ public final class TerritoryManagementSession {
 		boolean selected = selectedByItem || "Click to Unselect".equals(lastLine);
 
 		for (String rawLine : rawLoreLines) {
-			String raw = rawLine != null ? rawLine.trim() : "";
+			String raw = normalizeWynnText(rawLine).trim();
 			String line = stripFormatting(raw).trim();
 			strippedLore.add(line);
 			if (line.isEmpty()) {
@@ -994,14 +1053,24 @@ public final class TerritoryManagementSession {
 		return ((alpha & 0xFF) << 24) | ((r & 0xFF) << 16) | ((g & 0xFF) << 8) | (b & 0xFF);
 	}
 
-	/** Strip formatting, invisible/PUA glyphs, and leading {@code [!]} prefix while keeping server casing. */
+	/** Replace Wynncraft custom-font spacer/PUA glyphs and smart apostrophes matching Wynntils {@code WynnUtils.normalizeBadString}. */
+	public static String normalizeWynnText(String raw) {
+		if (raw == null || raw.isEmpty()) {
+			return "";
+		}
+		String s = raw.replace("\u00C0\u00C0\u00C0", " ").replace("\u00C0", "").replace("\u058E", "").replace('\u2019', '\'').replace('\u00A0', ' ');
+		return INVISIBLE_CHARS_PATTERN.matcher(s).replaceAll("");
+	}
+
+	/** Strip formatting, Wynncraft spacer/PUA glyphs, non-ASCII markers, and leading {@code [!]} prefix while keeping server casing. */
 	public static String cleanHoverName(String raw) {
 		if (raw == null || raw.isEmpty()) {
 			return "";
 		}
-		String stripped = stripFormatting(raw).replace('\u00A0', ' ');
-		stripped = INVISIBLE_CHARS_PATTERN.matcher(stripped).replaceAll("").trim();
-		return NAME_PREFIX_ALERT_PATTERN.matcher(stripped).replaceFirst("").trim();
+		String stripped = normalizeWynnText(stripFormatting(raw));
+		stripped = NON_ASCII_NAME_PATTERN.matcher(stripped).replaceAll("");
+		stripped = NAME_PREFIX_ALERT_PATTERN.matcher(stripped.trim()).replaceFirst("");
+		return MULTI_SPACE_PATTERN.matcher(stripped).replaceAll(" ").trim();
 	}
 
 	/** Exact Wynntils POI label abbreviation: first letter of each space-separated word. */

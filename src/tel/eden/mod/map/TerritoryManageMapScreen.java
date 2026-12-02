@@ -725,6 +725,7 @@ public final class TerritoryManageMapScreen extends Screen {
 		boolean showResIcons = camScale >= 0.2f;
 		RenderPair hoveredDrawPair = null;
 
+		// Pass 1: territory fills, borders, cooldown rings, and upgrade guide pulses
 		for (RenderPair pair : cachedPairs) {
 			ManagedTerritory terr = pair.managed();
 			MapTerritory poly = pair.poly();
@@ -766,8 +767,25 @@ public final class TerritoryManageMapScreen extends Screen {
 			if (!cachedGuideTargetKeys.isEmpty() && cachedGuideTargetKeys.contains(terr.canonicalKey())) {
 				TerritoryUpgradeGuideOverlay.renderTargetPulse(g, x1, y1, Math.max(4, x2 - x1), Math.max(4, y2 - y1));
 			}
+		}
 
-			drawManageTerritoryContent(g, terr, sx, sy, sw, sh, colors.get(0), showResIcons, cdMs);
+		// Pass 2: territory content (abbreviations, HQ star, icons, cooldown text) above neighbor borders
+		for (RenderPair pair : cachedPairs) {
+			ManagedTerritory terr = pair.managed();
+			MapTerritory poly = pair.poly();
+			if (poly.minX() > viewRight || poly.maxX() < viewLeft || poly.minZ() > viewBottom || poly.maxZ() < viewTop) {
+				continue;
+			}
+			if (!searchFilter.isEmpty() && !matchesSearch(terr, searchFilter)) {
+				continue;
+			}
+			float sx = (poly.minX() - camX) * camScale;
+			float sy = (poly.minZ() - camZ) * camScale;
+			float sw = (poly.maxX() - poly.minX()) * camScale;
+			float sh = (poly.maxZ() - poly.minZ()) * camScale;
+			int primaryColor = TerritoryManagementSession.modeColors(terr, infoMode).get(0);
+			long cdMs = TerritoryMapData.cooldownLeftMs(poly.acquiredMs(), now);
+			drawManageTerritoryContent(g, terr, sx, sy, sw, sh, primaryColor, showResIcons, cdMs);
 			if (terr.canonicalKey().equals(hoveredKey)) {
 				hoveredDrawPair = pair;
 			}
@@ -947,9 +965,10 @@ public final class TerritoryManageMapScreen extends Screen {
 		int routesW = this.font.width("Routes") + 12;
 		int hqW = this.font.width("HQ") + 12;
 		int fitW = this.font.width("Fit") + 12;
+		int refreshW = this.font.width("Refresh") + 12;
 		int actionW = this.font.width(actionLabel) + 12;
 
-		int fixedW = 4 + backW + 4 + 5 + modesW + 5 + outW + 4 + routesW + 4 + hqW + 4 + fitW + 4 + actionW + 4;
+		int fixedW = 4 + backW + 4 + 5 + modesW + 5 + outW + 4 + routesW + 4 + hqW + 4 + fitW + 4 + refreshW + 4 + actionW + 4;
 		int availW = Math.max(260, mapWidth() - TerritoryMapScreen.TOOLBAR_PAD * 2);
 		int searchW = Math.max(54, Math.min(130, availW - fixedW));
 		int totalW = Math.min(mapWidth() - TerritoryMapScreen.TOOLBAR_PAD * 2, fixedW + searchW);
@@ -995,6 +1014,7 @@ public final class TerritoryManageMapScreen extends Screen {
 			userMovedCamera = true;
 			fitGuildTerritories(true);
 		}) - 1;
+		bx = addButton(g, bx, by, refreshW, 18, "Refresh", false, 0xFF60AAD6, mouseX, mouseY, (btn, s, c) -> forceRefresh()) - 1;
 
 		actionBtnX = bx;
 		actionBtnY = by;
@@ -1353,7 +1373,19 @@ public final class TerritoryManageMapScreen extends Screen {
 		return null;
 	}
 
+	private void forceRefresh() {
+		pendingCommandFallbackName = null;
+		pendingCommandFallbackTick = Long.MAX_VALUE;
+		session.requestForceRefresh(menu != null ? menu.getItems() : null);
+		TerritoryMapService.requestRefresh(true);
+		cachedDataVersion = -1;
+		cachedGuideVersion = -1;
+	}
+
 	private void activateTerritory(RenderPair hit) {
+		if (!session.isSelectionMode() && (pendingCommandFallbackName != null || session.hasPendingManageAction())) {
+			return;
+		}
 		TerritoryMapScreen.playClickSound();
 		String name = hit.managed().name();
 		if (!session.isSelectionMode()) {
@@ -1363,7 +1395,7 @@ public final class TerritoryManageMapScreen extends Screen {
 			Minecraft mc = this.minecraft != null ? this.minecraft : Minecraft.getInstance();
 			var conn = mc != null ? mc.getConnection() : null;
 			if (conn != null && !isWarActive()) {
-				String safeName = TerritoryMapData.sanitizeText(name, 96);
+				String safeName = TerritoryMapData.sanitizeText(TerritoryManagementSession.cleanHoverName(name), 96);
 				if (!safeName.isEmpty()) {
 					conn.sendCommand("gu territory " + safeName);
 					pendingCommandFallbackName = name;
