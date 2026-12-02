@@ -77,16 +77,30 @@ class BloodPoolTrackerTest {
 	}
 
 	@Test
-	void roundedBarNameStillReadsEveryCap() {
-		// The name shows a whole percent; the fill carries the real pool, up to half a point off.
+	void flooredBarNameStillReadsEveryCap() {
+		// The name shows the pool rounded down; the fill carries the real pool, up to a point more.
 		for (int cap = BloodPoolTracker.MIN_CAP; cap <= BloodPoolTracker.MAX_CAP; cap += BloodPoolTracker.CAP_STEP) {
-			for (int pct = BloodPoolTracker.MIN_PCT_FOR_CAP; pct <= cap; pct++) {
-				for (float off : new float[]{-0.49f, 0f, 0.49f}) {
-					float fill = Math.min(1f, (pct + off) / cap);
-					assertEquals(cap, BloodPoolTracker.capFor(pct, fill, 0), "cap " + cap + " at " + pct + "% off " + off);
+			for (int pct = 1; pct <= cap; pct++) {
+				for (float frac : new float[]{0f, 0.5f, 0.99f}) {
+					float fill = Math.min(1f, (pct + frac) / cap);
+					assertEquals(cap, BloodPoolTracker.capFor(pct, fill, cap), "kept cap " + cap + " at " + pct + " + " + frac);
+					// From 20 up only one cap fits, so a first reading gets it too.
+					if (pct >= 20) {
+						assertEquals(cap, BloodPoolTracker.capFor(pct, fill, 0), "cap " + cap + " at " + pct + " + " + frac);
+					}
 				}
 			}
 		}
+	}
+
+	@Test
+	void replayedCap200PoolNeverReadsAs190() {
+		// From a Flashback replay: pool 20.8 of 200 named "20%", which nearest-rounding read as 190.
+		assertEquals(200, BloodPoolTracker.capFor(20, 0.104f, 200));
+		assertEquals(200, BloodPoolTracker.capFor(20, 0.104f, 0));
+		assertEquals(200, BloodPoolTracker.capFor(30, 0.154f, 200));
+		// 148 of 200 arriving as 147.9999 still fits.
+		assertEquals(200, BloodPoolTracker.capFor(147, 0.74f, 200));
 	}
 
 	@Test

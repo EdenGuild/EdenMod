@@ -42,6 +42,7 @@ public class ClientPacketListenerMixin {
 	private void edenBridge$observeBossBar(ClientboundBossEventPacket packet, CallbackInfo ci) {
 		if (Minecraft.getInstance().isSameThread()) {
 			tel.eden.mod.raid.BloodPoolTracker.onBossPacket(packet);
+			tel.eden.mod.raid.LightTowerHelper.onBossPacket(packet);
 		}
 	}
 
@@ -56,6 +57,7 @@ public class ClientPacketListenerMixin {
 			ci.cancel();
 			return;
 		}
+		tel.eden.mod.raid.WatchedBeamTracker.onSoundPacket(packet);
 		if (packet.getSound().value().location().getPath().contains("ender_dragon.growl")) {
 			tel.eden.mod.war.AttackMenuScraper.onAttackSound();
 		}
