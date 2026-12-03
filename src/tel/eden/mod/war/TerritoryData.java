@@ -155,13 +155,13 @@ public final class TerritoryData {
 			return;
 		}
 		try {
-			for (AdvancementNode node : connection.getAdvancements().getTree().nodes()) {
+			for (AdvancementNode node : connection.getAdvancements().tree().nodes()) {
 				DisplayInfo display = node.advancement().display().orElse(null);
 				if (display == null) {
 					continue;
 				}
-				String territory = display.getTitle().getString().trim();
-				String description = normalize(display.getDescription().getString());
+				String territory = display.title().getString().trim();
+				String description = normalize(display.description().getString());
 				Matcher matcher = DEFENSE.matcher(description);
 				if (matcher.find()) {
 					defenses.put(territory, matcher.group(1).trim());

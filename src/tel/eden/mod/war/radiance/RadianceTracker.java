@@ -1,11 +1,11 @@
 package tel.eden.mod.war.radiance;
 
+import tel.eden.mod.util.UiSounds;
 import java.util.Locale;
 import java.util.regex.Pattern;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.PlayerTabOverlay;
-import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.network.chat.Component;
 import net.minecraft.sounds.SoundEvents;
 import tel.eden.mod.EdenModClient;
@@ -320,12 +320,12 @@ public final class RadianceTracker {
 		}
 	}
 
-	public static void render(BridgeConfig config, GuiGraphics graphics) {
+	public static void render(BridgeConfig config, GuiGraphicsExtractor graphics) {
 		if (!isActive(config)) {
 			return;
 		}
 		Minecraft client = Minecraft.getInstance();
-		if (client.player == null || client.options.hideGui) {
+		if (client.player == null || client.gui.hud.isHidden()) {
 			return;
 		}
 
@@ -451,13 +451,13 @@ public final class RadianceTracker {
 		float volume = Math.max(1.5f, config.radiancePingVolume * 1.5f);
 		try {
 			if (client.getSoundManager() != null) {
-				client.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_PLING.value(), pitch, volume));
+				client.getSoundManager().play(UiSounds.forUI(SoundEvents.NOTE_BLOCK_PLING, pitch, volume));
 				return;
 			}
 		} catch (Throwable ignored) {
 		}
 		if (client.player != null) {
-			client.player.playSound(SoundEvents.NOTE_BLOCK_PLING.value(), volume, pitch);
+			client.player.playSound(SoundEvents.NOTE_BLOCK_PLING, volume, pitch);
 		}
 	}
 
@@ -509,7 +509,7 @@ public final class RadianceTracker {
 		if (client == null || client.gui == null) {
 			return null;
 		}
-		PlayerTabOverlay tabList = client.gui.getTabList();
+		PlayerTabOverlay tabList = client.gui.hud.getTabList();
 		if (!(tabList instanceof PlayerTabOverlayAccessor accessor)) {
 			return null;
 		}

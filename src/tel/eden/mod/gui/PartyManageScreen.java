@@ -1,18 +1,19 @@
 package tel.eden.mod.gui;
 
+import tel.eden.mod.util.DynamicTextures;
+import net.minecraft.client.gui.GuiPipeline;
 import com.mojang.blaze3d.platform.NativeImage;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.MouseButtonEvent;
-import net.minecraft.client.renderer.RenderPipelines;
-import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.client.renderer.pipeline.RenderPipelines;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import tel.eden.mod.EdenModClient;
@@ -300,7 +301,9 @@ public final class PartyManageScreen extends EdenReferenceScreen {
 	}
 
 	@Override
-	public void render(GuiGraphics g, int mouseX, int mouseY, float delta) {
+	public void extractRenderState(GuiGraphicsExtractor g) {
+		int mouseX = g.mouseX();
+		int mouseY = g.mouseY();
 		int scaledMouseX = scaledMouseX(mouseX);
 		int scaledMouseY = scaledMouseY(mouseY);
 
@@ -308,11 +311,11 @@ public final class PartyManageScreen extends EdenReferenceScreen {
 		layout.drawPanel(g);
 		g.fill(layout.x(175), layout.y(30), layout.x(176), layout.y(300), 0xFF555555);
 
-		super.render(g, scaledMouseX, scaledMouseY, delta);
+		super.extractRenderState(g);
 
-		g.drawCenteredString(this.font, this.title, layout.centerX(), layout.y(12), 0xFFFFFFFF);
+		g.centeredText(this.font, this.title, layout.centerX(), layout.y(12), 0xFFFFFFFF);
 		String scopeTag = openToAllies ? "§b[Ally] " : "§6[Guild] ";
-		g.drawCenteredString(this.font, scopeTag + "Party (" + (realMembers() + filledSlots) + "/" + maxSize + ")", layout.x(87), layout.y(20), 0xFF55FF55);
+		g.centeredText(this.font, scopeTag + "Party (" + (realMembers() + filledSlots) + "/" + maxSize + ")", layout.x(87), layout.y(20), 0xFF55FF55);
 
 		int yPos = layout.y(38);
 		int headSize = Math.max(8, layout.h(12));
@@ -335,12 +338,12 @@ public final class PartyManageScreen extends EdenReferenceScreen {
 				g.pose().pushMatrix();
 				g.pose().translate(layout.x(10), yPos - 1);
 				g.pose().scale(headSize / 12.0f, headSize / 12.0f);
-				g.blit(RenderPipelines.GUI_TEXTURED, headId, 0, 0, 0.0f, 0.0f, 12, 12, 12, 12);
+				g.blit(GuiPipeline.TEXTURED, headId, 0, 0, 0.0f, 0.0f, 12, 12, 12, 12);
 				g.pose().popMatrix();
 			}
 
 			String displayName = party.displayMember(memberIdx);
-			g.drawString(this.font, displayName, layout.x(26), yPos + 2, member.equalsIgnoreCase(party.host()) ? 0xFFFFD700 : 0xFFFFFFFF);
+			g.text(this.font, displayName, layout.x(26), yPos + 2, member.equalsIgnoreCase(party.host()) ? 0xFFFFD700 : 0xFFFFFFFF);
 			yPos += layout.h(24);
 			memberIdx++;
 		}
@@ -350,7 +353,7 @@ public final class PartyManageScreen extends EdenReferenceScreen {
 			if (yPos > layout.y(270))
 				break;
 			g.fill(layout.x(10), yPos - 1, layout.x(10) + headSize, yPos - 1 + headSize, 0xFF222222);
-			g.drawString(this.font, i < filledSlots ? "§7*Filled Slot*" : "§8*Empty*", layout.x(26), yPos + 2, 0xFFAAAAAA);
+			g.text(this.font, i < filledSlots ? "§7*Filled Slot*" : "§8*Empty*", layout.x(26), yPos + 2, 0xFFAAAAAA);
 			yPos += layout.h(24);
 		}
 
@@ -359,21 +362,21 @@ public final class PartyManageScreen extends EdenReferenceScreen {
 			g.pose().pushMatrix();
 			g.pose().translate(layout.x(258), layout.y(34));
 			g.pose().scale(iconSize / 64.0f, iconSize / 64.0f);
-			g.blit(RenderPipelines.GUI_TEXTURED, iconTarget, 0, 0, 0.0f, 0.0f, 64, 64, 64, 64);
+			g.blit(GuiPipeline.TEXTURED, iconTarget, 0, 0, 0.0f, 0.0f, 64, 64, 64, 64);
 			g.pose().popMatrix();
 		}
-		g.drawCenteredString(this.font, party.raid(), layout.x(270), layout.y(62), 0xFF55FF55);
+		g.centeredText(this.font, party.raid(), layout.x(270), layout.y(62), 0xFF55FF55);
 		if (party.world() != null && !party.world().isBlank()) {
-			g.drawCenteredString(this.font, "§eServer: " + party.world(), layout.x(270), layout.y(74), 0xFFFFFF55);
+			g.centeredText(this.font, "§eServer: " + party.world(), layout.x(270), layout.y(74), 0xFFFFFF55);
 		}
 
-		g.drawString(this.font, "Max Size:", layout.x(190), layout.y(110), 0xFFAAAAAA);
-		g.drawCenteredString(this.font, String.valueOf(this.maxSize), layout.x(275), layout.y(110), 0xFFFFFFFF);
+		g.text(this.font, "Max Size:", layout.x(190), layout.y(110), 0xFFAAAAAA);
+		g.centeredText(this.font, String.valueOf(this.maxSize), layout.x(275), layout.y(110), 0xFFFFFFFF);
 
-		g.drawString(this.font, "Filled Slots:", layout.x(190), layout.y(132), 0xFFAAAAAA);
-		g.drawCenteredString(this.font, String.valueOf(this.filledSlots), layout.x(275), layout.y(132), 0xFFFFFFFF);
+		g.text(this.font, "Filled Slots:", layout.x(190), layout.y(132), 0xFFAAAAAA);
+		g.centeredText(this.font, String.valueOf(this.filledSlots), layout.x(275), layout.y(132), 0xFFFFFFFF);
 
-		g.drawString(this.font, "Party Note:", layout.x(190), layout.y(174), 0xFFAAAAAA);
+		g.text(this.font, "Party Note:", layout.x(190), layout.y(174), 0xFFAAAAAA);
 		popReferencePose(g);
 	}
 
@@ -453,8 +456,7 @@ public final class PartyManageScreen extends EdenReferenceScreen {
 			Minecraft.getInstance().execute(() -> {
 				try {
 					Identifier loc = Identifier.parse("edenmod:head/" + member.toLowerCase());
-					var texture = new DynamicTexture(() -> member, finalImg);
-					Minecraft.getInstance().getTextureManager().register(loc, texture);
+					DynamicTextures.register(loc, member, finalImg, false);
 					HEAD_CACHE.put(member, loc);
 					HEAD_FAILURES.remove(member);
 				} catch (Exception e) {

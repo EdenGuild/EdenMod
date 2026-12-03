@@ -12,7 +12,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
-import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
+import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
@@ -21,7 +21,6 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.Style;
-import org.lwjgl.glfw.GLFW;
 import tel.eden.mod.config.BridgeConfig;
 import tel.eden.mod.gui.CommandAliasScreen;
 import tel.eden.mod.gui.CommandKeybindScreen;
@@ -42,26 +41,26 @@ public final class CommandShortcuts {
 
 	private int openCommandAliasGui(FabricClientCommandSource source) {
 		Minecraft mc = Minecraft.getInstance();
-		mc.execute(() -> mc.setScreen(new CommandAliasScreen(mc.screen, mod)));
+		mc.execute(() -> mc.gui.setScreen(new CommandAliasScreen(mc.gui.screen(), mod)));
 		return 1;
 	}
 
 	private int openCommandKeybindGui(FabricClientCommandSource source) {
 		Minecraft mc = Minecraft.getInstance();
-		mc.execute(() -> mc.setScreen(new CommandKeybindScreen(mc.screen, mod)));
+		mc.execute(() -> mc.gui.setScreen(new CommandKeybindScreen(mc.gui.screen(), mod)));
 		return 1;
 	}
 
 	LiteralArgumentBuilder<FabricClientCommandSource> buildCommandCommand() {
-		return ClientCommandManager.literal("command").executes(ctx -> showCommandSectionHelp(ctx.getSource())).then(buildCommandAliasCommand()).then(buildCommandKeybindCommand());
+		return ClientCommands.literal("command").executes(ctx -> showCommandSectionHelp(ctx.getSource())).then(buildCommandAliasCommand()).then(buildCommandKeybindCommand());
 	}
 
 	private LiteralArgumentBuilder<FabricClientCommandSource> buildCommandAliasCommand() {
-		return ClientCommandManager.literal("alias").executes(ctx -> openCommandAliasGui(ctx.getSource())).then(ClientCommandManager.literal("list").executes(ctx -> listCommandAliases(ctx.getSource()))).then(ClientCommandManager.literal("add").then(ClientCommandManager.argument("alias", StringArgumentType.word()).then(ClientCommandManager.argument("command", StringArgumentType.greedyString()).executes(ctx -> upsertCommandAlias(ctx.getSource(), StringArgumentType.getString(ctx, "alias"), StringArgumentType.getString(ctx, "command")))))).then(ClientCommandManager.literal("remove").executes(ctx -> openCommandAliasGui(ctx.getSource())).then(ClientCommandManager.argument("alias", StringArgumentType.word()).suggests(this::suggestCommandAliases).executes(ctx -> removeCommandAlias(ctx.getSource(), StringArgumentType.getString(ctx, "alias"))))).then(ClientCommandManager.literal("clear").executes(ctx -> clearCommandAliases(ctx.getSource())));
+		return ClientCommands.literal("alias").executes(ctx -> openCommandAliasGui(ctx.getSource())).then(ClientCommands.literal("list").executes(ctx -> listCommandAliases(ctx.getSource()))).then(ClientCommands.literal("add").then(ClientCommands.argument("alias", StringArgumentType.word()).then(ClientCommands.argument("command", StringArgumentType.greedyString()).executes(ctx -> upsertCommandAlias(ctx.getSource(), StringArgumentType.getString(ctx, "alias"), StringArgumentType.getString(ctx, "command")))))).then(ClientCommands.literal("remove").executes(ctx -> openCommandAliasGui(ctx.getSource())).then(ClientCommands.argument("alias", StringArgumentType.word()).suggests(this::suggestCommandAliases).executes(ctx -> removeCommandAlias(ctx.getSource(), StringArgumentType.getString(ctx, "alias"))))).then(ClientCommands.literal("clear").executes(ctx -> clearCommandAliases(ctx.getSource())));
 	}
 
 	private LiteralArgumentBuilder<FabricClientCommandSource> buildCommandKeybindCommand() {
-		return ClientCommandManager.literal("keybind").executes(ctx -> openCommandKeybindGui(ctx.getSource())).then(ClientCommandManager.literal("list").executes(ctx -> listCommandKeybinds(ctx.getSource()))).then(ClientCommandManager.literal("remove").executes(ctx -> openCommandKeybindGui(ctx.getSource())).then(ClientCommandManager.argument("input", StringArgumentType.word()).suggests(this::suggestCommandKeybindInputs).executes(ctx -> removeCommandKeybind(ctx.getSource(), StringArgumentType.getString(ctx, "input"))))).then(ClientCommandManager.literal("clear").executes(ctx -> clearCommandKeybinds(ctx.getSource())));
+		return ClientCommands.literal("keybind").executes(ctx -> openCommandKeybindGui(ctx.getSource())).then(ClientCommands.literal("list").executes(ctx -> listCommandKeybinds(ctx.getSource()))).then(ClientCommands.literal("remove").executes(ctx -> openCommandKeybindGui(ctx.getSource())).then(ClientCommands.argument("input", StringArgumentType.word()).suggests(this::suggestCommandKeybindInputs).executes(ctx -> removeCommandKeybind(ctx.getSource(), StringArgumentType.getString(ctx, "input"))))).then(ClientCommands.literal("clear").executes(ctx -> clearCommandKeybinds(ctx.getSource())));
 	}
 
 	public synchronized List<BridgeConfig.CommandAlias> commandAliases() {
@@ -340,7 +339,7 @@ public final class CommandShortcuts {
 	}
 
 	void pollCommandKeybinds(Minecraft client) {
-		if (client.player == null || client.getConnection() == null || client.screen != null) {
+		if (client.player == null || client.getConnection() == null || client.gui.screen() != null) {
 			releaseAllCommandKeybinds();
 			return;
 		}
@@ -454,11 +453,11 @@ public final class CommandShortcuts {
 			return null;
 		}
 		return switch (token) {
-			case "left", "1" -> InputConstants.Type.MOUSE.getOrCreate(GLFW.GLFW_MOUSE_BUTTON_LEFT).getName();
-			case "right", "2" -> InputConstants.Type.MOUSE.getOrCreate(GLFW.GLFW_MOUSE_BUTTON_RIGHT).getName();
-			case "middle", "3" -> InputConstants.Type.MOUSE.getOrCreate(GLFW.GLFW_MOUSE_BUTTON_MIDDLE).getName();
-			case "4", "button4", "back" -> InputConstants.Type.MOUSE.getOrCreate(GLFW.GLFW_MOUSE_BUTTON_4).getName();
-			case "5", "button5", "forward" -> InputConstants.Type.MOUSE.getOrCreate(GLFW.GLFW_MOUSE_BUTTON_5).getName();
+			case "left", "1" -> InputConstants.Type.MOUSE.getOrCreate(InputConstants.MOUSE_BUTTON_LEFT).getName();
+			case "right", "2" -> InputConstants.Type.MOUSE.getOrCreate(InputConstants.MOUSE_BUTTON_RIGHT).getName();
+			case "middle", "3" -> InputConstants.Type.MOUSE.getOrCreate(InputConstants.MOUSE_BUTTON_MIDDLE).getName();
+			case "4", "button4", "back" -> InputConstants.Type.MOUSE.getOrCreate(InputConstants.MOUSE_BUTTON_4).getName();
+			case "5", "button5", "forward" -> InputConstants.Type.MOUSE.getOrCreate(InputConstants.MOUSE_BUTTON_5).getName();
 			default -> {
 				InputConstants.Key key = parseInputKey(token.startsWith("key.mouse.") ? token : "key.mouse." + token.toLowerCase(Locale.ROOT));
 				yield key == null ? null : key.getName();
@@ -476,7 +475,7 @@ public final class CommandShortcuts {
 	}
 
 	private static boolean isInputDown(com.mojang.blaze3d.platform.Window window, InputConstants.Key key) {
-		return key.getType() == InputConstants.Type.MOUSE ? GLFW.glfwGetMouseButton(window.handle(), key.getValue()) == GLFW.GLFW_PRESS : InputConstants.isKeyDown(window, key.getValue());
+		return key.getType() == InputConstants.Type.MOUSE ? tel.eden.mod.util.InputCompat.isMouseDown(key.getValue()) : InputConstants.isKeyDown(key.getValue());
 	}
 
 	private static String normalizeTargetCommand(String command) {

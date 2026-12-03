@@ -1,10 +1,10 @@
 package tel.eden.mod.raid;
 
+import tel.eden.mod.util.UiSounds;
 import java.util.Locale;
 import java.util.function.LongSupplier;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.resources.sounds.SimpleSoundInstance;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.protocol.game.ClientboundSoundPacket;
 import net.minecraft.sounds.SoundEvents;
 import tel.eden.mod.EdenModClient;
@@ -150,7 +150,7 @@ public final class WatchedBeamTracker {
 	private static void ping(Minecraft mc) {
 		pinged = true;
 		if (mc != null && mc.getSoundManager() != null) {
-			mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_PLING.value(), 2.0f));
+			mc.getSoundManager().play(UiSounds.forUI(SoundEvents.NOTE_BLOCK_PLING, 2.0f));
 		}
 	}
 
@@ -195,12 +195,12 @@ public final class WatchedBeamTracker {
 		return firstAt != 0L ? 0xFFFFFF55 : 0xFFAAAAAA;
 	}
 
-	public static void render(BridgeConfig config, GuiGraphics graphics) {
+	public static void render(BridgeConfig config, GuiGraphicsExtractor graphics) {
 		if (config == null || !config.watchedBeamHelper) {
 			return;
 		}
 		Minecraft mc = Minecraft.getInstance();
-		if (mc == null || mc.player == null || mc.options.hideGui) {
+		if (mc == null || mc.player == null || mc.gui.hud.isHidden()) {
 			return;
 		}
 		long now = timeSupplier.getAsLong();

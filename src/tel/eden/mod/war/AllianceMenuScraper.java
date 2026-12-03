@@ -72,7 +72,7 @@ public final class AllianceMenuScraper {
 
 	/** Client-thread tick: if the Diplomacy menu is open, read and relay the alliance list. */
 	public static void onTick(Minecraft mc) {
-		if (!(mc.screen instanceof AbstractContainerScreen<?> screen) || !isDiplomacyTitle(screen)) {
+		if (!(mc.gui.screen() instanceof AbstractContainerScreen<?> screen) || !isDiplomacyTitle(screen)) {
 			menuOpen = false;
 			disconnectedWarningLogged = false;
 			pendingAllies = List.of();

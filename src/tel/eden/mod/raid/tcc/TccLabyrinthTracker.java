@@ -1,5 +1,6 @@
 package tel.eden.mod.raid.tcc;
 
+import tel.eden.mod.util.UiSounds;
 import com.mojang.blaze3d.platform.InputConstants;
 import java.util.Collection;
 import java.util.Collections;
@@ -7,14 +8,12 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
-import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.network.chat.Component;
 import net.minecraft.sounds.SoundEvents;
-import org.lwjgl.glfw.GLFW;
 import tel.eden.mod.config.BridgeConfig;
 import tel.eden.mod.net.BridgeWebSocketClient;
 
@@ -248,7 +247,7 @@ public final class TccLabyrinthTracker {
 	}
 
 	public static void registerKeybind(KeyMapping.Category category) {
-		reportExitKey = KeyBindingHelper.registerKeyBinding(new KeyMapping("key.edenmod.tcc_report_exit", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_UNKNOWN, category));
+		reportExitKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.edenmod.tcc_report_exit", InputConstants.Type.KEYBOARD, InputConstants.UNKNOWN.getValue(), category));
 	}
 
 	/** Treat the player as inside Room 2 regardless of position (tests have no player). */
@@ -362,7 +361,7 @@ public final class TccLabyrinthTracker {
 			return;
 		}
 		if (!isInRoom2()) {
-			mc.player.displayClientMessage(Component.literal("Unable to report exit").withStyle(ChatFormatting.RED), false);
+			mc.player.sendSystemMessage(Component.literal("Unable to report exit").withStyle(ChatFormatting.RED));
 			return;
 		}
 
@@ -371,13 +370,13 @@ public final class TccLabyrinthTracker {
 		if (now - lastReportKeyMs < cooldownMs) {
 			double remainingSec = (cooldownMs - (now - lastReportKeyMs)) / 1000.0;
 			String timeStr = String.format(java.util.Locale.ROOT, "%.1fs", remainingSec);
-			mc.player.displayClientMessage(Component.literal("Reporting exits on cooldown, try again in " + timeStr).withStyle(ChatFormatting.RED), false);
+			mc.player.sendSystemMessage(Component.literal("Reporting exits on cooldown, try again in " + timeStr).withStyle(ChatFormatting.RED));
 			return;
 		}
 
 		java.util.List<String> party = getRaidPartyMembers();
 		if (party.isEmpty()) {
-			mc.player.displayClientMessage(Component.literal("Unable to report exit, could not resolve party").withStyle(ChatFormatting.RED), false);
+			mc.player.sendSystemMessage(Component.literal("Unable to report exit, could not resolve party").withStyle(ChatFormatting.RED));
 			return;
 		}
 
@@ -387,17 +386,17 @@ public final class TccLabyrinthTracker {
 		float yaw = mc.player.getYRot();
 		ExitPoint ep = reportExit(px, pz, yaw, config, socket);
 		if (ep == null) {
-			mc.player.displayClientMessage(Component.literal("Unable to report exit").withStyle(ChatFormatting.RED), false);
+			mc.player.sendSystemMessage(Component.literal("Unable to report exit").withStyle(ChatFormatting.RED));
 			return;
 		}
 
 		lastReportKeyMs = now;
 		String myName = mc.player.getScoreboardName();
-		mc.player.displayClientMessage(Component.literal(myName + " has reported an exit at " + ep.displayName).withStyle(ep.color.chatFormatting), false);
+		mc.player.sendSystemMessage(Component.literal(myName + " has reported an exit at " + ep.displayName).withStyle(ep.color.chatFormatting));
 		if (prev != null && prev != ep) {
-			mc.player.displayClientMessage(Component.literal("Corrected TCC Exit: " + ep.displayName).withStyle(ChatFormatting.YELLOW), true);
+			mc.player.sendOverlayMessage(Component.literal("Corrected TCC Exit: " + ep.displayName).withStyle(ChatFormatting.YELLOW));
 		} else {
-			mc.player.displayClientMessage(Component.literal("Reported TCC Exit: " + ep.displayName).withStyle(ep.color.chatFormatting), true);
+			mc.player.sendOverlayMessage(Component.literal("Reported TCC Exit: " + ep.displayName).withStyle(ep.color.chatFormatting));
 		}
 		TccLabyrinthMapHud.triggerAlert(myName + " has reported an exit at " + ep.displayName, ep.color.argb);
 		if (prev == ep && config != null && config.tccExitPing) {
@@ -451,7 +450,7 @@ public final class TccLabyrinthTracker {
 	private static void playDiscoveryPing() {
 		Minecraft mc = Minecraft.getInstance();
 		if (mc != null && mc.getSoundManager() != null) {
-			mc.execute(() -> mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.EXPERIENCE_ORB_PICKUP, 1.25f)));
+			mc.execute(() -> mc.getSoundManager().play(UiSounds.forUI(SoundEvents.EXPERIENCE_ORB_PICKUP, 1.25f)));
 		}
 	}
 
@@ -535,7 +534,7 @@ public final class TccLabyrinthTracker {
 				String reporter = (sender != null && !sender.isBlank()) ? sender : "A player";
 				Component msg = Component.literal(reporter + " has reported an exit at " + ep.displayName).withStyle(ep.color.chatFormatting);
 				if (mc.player != null) {
-					mc.player.displayClientMessage(msg, false);
+					mc.player.sendSystemMessage(msg);
 				}
 				TccLabyrinthMapHud.triggerAlert(reporter + " has reported an exit at " + ep.displayName, ep.color.argb);
 			}

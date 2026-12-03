@@ -3,7 +3,9 @@ package tel.eden.mod.render;
 import com.mojang.blaze3d.pipeline.RenderPipeline;
 import java.lang.reflect.Method;
 import net.fabricmc.loader.api.FabricLoader;
-import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.oit.OitStage;
+import net.minecraft.client.renderer.pipeline.RenderPipelines;
+import net.minecraft.client.renderer.pipeline.variant.DebugPrimitiveRenderPipelineVariant;
 import tel.eden.mod.EdenModClient;
 
 /**
@@ -32,9 +34,12 @@ public final class IrisCompat {
 			Object api = apiClass.getMethod("getInstance").invoke(null);
 			Method assign = apiClass.getMethod("assignPipeline", RenderPipeline.class, programClass);
 			Object program = programClass.getField(PROGRAM).get(null);
-			// Gizmo rectangles are drawn with DEBUG_FILLED_BOX; DEBUG_QUADS is its sibling for other debug quads.
-			assign.invoke(api, RenderPipelines.DEBUG_FILLED_BOX, program);
-			assign.invoke(api, RenderPipelines.DEBUG_QUADS, program);
+			// Gizmo rectangles are drawn with the debug-primitive quad pipeline, which exists once per
+			// order-independent-transparency stage (and once without one).
+			assign.invoke(api, RenderPipelines.debugPrimitive(new RenderPipelines.DebugPrimitiveParameters(DebugPrimitiveRenderPipelineVariant.QUADS, null)), program);
+			for (OitStage stage : OitStage.values()) {
+				assign.invoke(api, RenderPipelines.debugPrimitive(new RenderPipelines.DebugPrimitiveParameters(DebugPrimitiveRenderPipelineVariant.QUADS, stage)), program);
+			}
 			EdenModClient.LOGGER.info("Iris found: territory walls assigned to the shader pack's {} program", PROGRAM);
 		} catch (ReflectiveOperationException | LinkageError e) {
 			EdenModClient.LOGGER.warn("Iris found, but its API did not match; territory walls may be invisible under shaders", e);

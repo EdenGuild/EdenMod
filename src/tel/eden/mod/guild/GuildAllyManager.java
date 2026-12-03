@@ -15,7 +15,7 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
-import net.minecraft.world.inventory.ClickType;
+import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.ItemLore;
 import tel.eden.mod.EdenLogger;
@@ -137,7 +137,7 @@ public final class GuildAllyManager {
 				}
 
 				progress.setStatus("Entering removal mode...");
-				Boolean enterClick = onClient(() -> session.click(REMOVE_ALLIES_SLOT, 0, ClickType.PICKUP));
+				Boolean enterClick = onClient(() -> session.click(REMOVE_ALLIES_SLOT, 0, ContainerInput.PICKUP));
 				if (!Boolean.TRUE.equals(enterClick)) {
 					chat("Failed to enter removal mode.", ChatFormatting.RED);
 					return;
@@ -178,7 +178,7 @@ public final class GuildAllyManager {
 					return;
 				progress.setStatus("Selecting " + matchedName + "...");
 				final int slotToClick = targetSlot;
-				Boolean selectClick = onClient(() -> session.click(slotToClick, 0, ClickType.PICKUP));
+				Boolean selectClick = onClient(() -> session.click(slotToClick, 0, ContainerInput.PICKUP));
 				if (!Boolean.TRUE.equals(selectClick)) {
 					chat("Failed to select ally for removal.", ChatFormatting.RED);
 					return;
@@ -191,7 +191,7 @@ public final class GuildAllyManager {
 				long beforeConfirmRev = session.snapshotRevision();
 				removeAllySuccess = false;
 				removeAllyFailureReason = null;
-				Boolean confirmClick = onClient(() -> session.click(REMOVE_ALLIES_SLOT, 0, ClickType.PICKUP));
+				Boolean confirmClick = onClient(() -> session.click(REMOVE_ALLIES_SLOT, 0, ContainerInput.PICKUP));
 				if (!Boolean.TRUE.equals(confirmClick)) {
 					chat("Failed to confirm ally removal.", ChatFormatting.RED);
 					return;
@@ -310,7 +310,7 @@ public final class GuildAllyManager {
 					return;
 				progress.setStatus("Submitting alliance request for " + target + "...");
 				promptAppeared = false;
-				Boolean addClick = onClient(() -> session.click(ADD_ALLY_SLOT, 0, ClickType.PICKUP));
+				Boolean addClick = onClient(() -> session.click(ADD_ALLY_SLOT, 0, ContainerInput.PICKUP));
 				if (!Boolean.TRUE.equals(addClick)) {
 					chat("Failed to click add ally.", ChatFormatting.RED);
 					return;
@@ -381,7 +381,7 @@ public final class GuildAllyManager {
 		AllyProgressScreen screen = new AllyProgressScreen(title, listener);
 		mc.execute(() -> {
 			if (!screen.isDone()) {
-				mc.setScreen(screen);
+				mc.gui.setScreen(screen);
 			}
 		});
 		return screen;
@@ -422,7 +422,7 @@ public final class GuildAllyManager {
 	private boolean transitionClick(int slot, Predicate<String> nextTitle, int nextSlots) {
 		Long before = onClient(() -> {
 			long rev = session.snapshotRevision();
-			return session.prepareInPlaceTransition(nextTitle, nextSlots) && session.click(slot, 0, ClickType.PICKUP) ? rev : null;
+			return session.prepareInPlaceTransition(nextTitle, nextSlots) && session.click(slot, 0, ContainerInput.PICKUP) ? rev : null;
 		});
 		if (before == null) {
 			return false;
@@ -483,7 +483,7 @@ public final class GuildAllyManager {
 		Minecraft mc = Minecraft.getInstance();
 		onClientRun(() -> {
 			if (mc.player != null) {
-				mc.player.displayClientMessage(Component.literal(message).withStyle(color), false);
+				mc.player.sendSystemMessage(Component.literal(message).withStyle(color));
 			}
 		});
 	}

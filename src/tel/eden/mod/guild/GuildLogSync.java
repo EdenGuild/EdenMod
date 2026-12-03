@@ -544,7 +544,7 @@ public final class GuildLogSync {
 	private boolean selectFilter(FilterButton filter) {
 		Long before = onClient(() -> {
 			long revision = session.snapshotRevision();
-			return session.prepareInPlaceTransition(title -> title.contains("Log:"), LOG_SLOTS) && session.click(filter.slot(), 0, net.minecraft.world.inventory.ClickType.PICKUP) ? revision : null;
+			return session.prepareInPlaceTransition(title -> title.contains("Log:"), LOG_SLOTS) && session.click(filter.slot(), 0, net.minecraft.world.inventory.ContainerInput.PICKUP) ? revision : null;
 		});
 		if (before == null || !waitUntil(() -> cancelRequested || session.isAborted() || session.snapshotRevision() > before && isGuildLogLoaded()) || cancelRequested || session.isAborted()) {
 			LOGGER.warn("Guild log full scan: timed out opening filter slot {} '{}'", filter.slot(), filter.name());
@@ -732,7 +732,7 @@ public final class GuildLogSync {
 		}
 		Long before = onClient(() -> {
 			long revision = session.snapshotRevision();
-			return session.prepareInPlaceTransition(title -> title.contains("Log:"), LOG_SLOTS) && session.click(filterSlot, 0, net.minecraft.world.inventory.ClickType.PICKUP) ? revision : null;
+			return session.prepareInPlaceTransition(title -> title.contains("Log:"), LOG_SLOTS) && session.click(filterSlot, 0, net.minecraft.world.inventory.ContainerInput.PICKUP) ? revision : null;
 		});
 		if (before == null || !waitUntil(() -> session.isAborted() || session.snapshotRevision() > before && isGuildLogLoaded())) {
 			LOGGER.warn("Guild log: timed out opening {} filter", category);
@@ -772,7 +772,7 @@ public final class GuildLogSync {
 				return null;
 			}
 			long revision = session.snapshotRevision();
-			return session.prepareInPlaceTransition(title -> title.contains("Log:"), LOG_SLOTS) && session.click(NEXT_PAGE_SLOT, 0, net.minecraft.world.inventory.ClickType.PICKUP) ? revision : null;
+			return session.prepareInPlaceTransition(title -> title.contains("Log:"), LOG_SLOTS) && session.click(NEXT_PAGE_SLOT, 0, net.minecraft.world.inventory.ContainerInput.PICKUP) ? revision : null;
 		});
 	}
 
@@ -866,7 +866,7 @@ public final class GuildLogSync {
 	}
 
 	private void readRewardStorage() {
-		Boolean clicked = onClient(() -> session.prepareInPlaceTransition(title -> title.contains("Manage") || title.contains("Members"), 45) && session.click(0, 0, net.minecraft.world.inventory.ClickType.PICKUP));
+		Boolean clicked = onClient(() -> session.prepareInPlaceTransition(title -> title.contains("Manage") || title.contains("Members"), 45) && session.click(0, 0, net.minecraft.world.inventory.ContainerInput.PICKUP));
 		if (!Boolean.TRUE.equals(clicked))
 			return;
 		if (!waitUntil(() -> session.isAborted() || session.isSettled() && GuildRewardStorageParser.parse(session.items()).isPresent()) || session.isAborted()) {

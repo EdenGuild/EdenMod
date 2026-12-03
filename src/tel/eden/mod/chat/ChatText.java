@@ -94,7 +94,7 @@ public final class ChatText {
 			return null;
 		}
 		Set<String> candidates = new LinkedHashSet<>();
-		message.visit((style, fragment) -> {
+		message.visitUnbounded((style, fragment) -> {
 			String hover = hoverRealName(style);
 			if (hover != null) {
 				candidates.add(hover);
@@ -136,7 +136,7 @@ public final class ChatText {
 			return List.of();
 		}
 		List<MetaChar> out = new ArrayList<>();
-		message.visit((style, fragment) -> {
+		message.visitUnbounded((style, fragment) -> {
 			String hover = hoverRealName(style);
 			String insertion = style.getInsertion();
 			boolean previousWasSpace = !out.isEmpty() && out.get(out.size() - 1).value() == ' ';

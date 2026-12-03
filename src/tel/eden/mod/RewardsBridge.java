@@ -8,7 +8,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
-import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
+import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
@@ -142,30 +142,30 @@ public final class RewardsBridge {
 	}
 
 	LiteralArgumentBuilder<FabricClientCommandSource> buildAspectsCommand() {
-		return ClientCommandManager.literal("aspects").requires(mod.guildOnly).then(ClientCommandManager.literal("pending").executes(ctx -> {
+		return ClientCommands.literal("aspects").requires(mod.guildOnly).then(ClientCommands.literal("pending").executes(ctx -> {
 			requestAspectsPending(ctx.getSource());
 			return 1;
-		})).then(ClientCommandManager.literal("optout").executes(ctx -> toggleRewardOptOut("aspects", true)).then(ClientCommandManager.argument("enabled", com.mojang.brigadier.arguments.BoolArgumentType.bool()).executes(ctx -> toggleRewardOptOut("aspects", com.mojang.brigadier.arguments.BoolArgumentType.getBool(ctx, "enabled"))))).then(ClientCommandManager.literal("optin").executes(ctx -> toggleRewardOptOut("aspects", false))).then(ClientCommandManager.literal("status").executes(ctx -> queryRewardStatus()));
+		})).then(ClientCommands.literal("optout").executes(ctx -> toggleRewardOptOut("aspects", true)).then(ClientCommands.argument("enabled", com.mojang.brigadier.arguments.BoolArgumentType.bool()).executes(ctx -> toggleRewardOptOut("aspects", com.mojang.brigadier.arguments.BoolArgumentType.getBool(ctx, "enabled"))))).then(ClientCommands.literal("optin").executes(ctx -> toggleRewardOptOut("aspects", false))).then(ClientCommands.literal("status").executes(ctx -> queryRewardStatus()));
 	}
 
 	LiteralArgumentBuilder<FabricClientCommandSource> buildEmeraldsCommand() {
-		return ClientCommandManager.literal("emeralds").requires(mod.guildOnly).then(ClientCommandManager.literal("optout").executes(ctx -> toggleRewardOptOut("emeralds", true)).then(ClientCommandManager.argument("enabled", com.mojang.brigadier.arguments.BoolArgumentType.bool()).executes(ctx -> toggleRewardOptOut("emeralds", com.mojang.brigadier.arguments.BoolArgumentType.getBool(ctx, "enabled"))))).then(ClientCommandManager.literal("optin").executes(ctx -> toggleRewardOptOut("emeralds", false))).then(ClientCommandManager.literal("status").executes(ctx -> queryRewardStatus()));
+		return ClientCommands.literal("emeralds").requires(mod.guildOnly).then(ClientCommands.literal("optout").executes(ctx -> toggleRewardOptOut("emeralds", true)).then(ClientCommands.argument("enabled", com.mojang.brigadier.arguments.BoolArgumentType.bool()).executes(ctx -> toggleRewardOptOut("emeralds", com.mojang.brigadier.arguments.BoolArgumentType.getBool(ctx, "enabled"))))).then(ClientCommands.literal("optin").executes(ctx -> toggleRewardOptOut("emeralds", false))).then(ClientCommands.literal("status").executes(ctx -> queryRewardStatus()));
 	}
 
 	LiteralArgumentBuilder<FabricClientCommandSource> buildWarpayCommand() {
-		return ClientCommandManager.literal("warpay").requires(mod.guildOnly).executes(ctx -> queryRewardStatus()).then(ClientCommandManager.literal("optout").executes(ctx -> toggleRewardOptOut("warpay", true)).then(ClientCommandManager.argument("enabled", com.mojang.brigadier.arguments.BoolArgumentType.bool()).executes(ctx -> toggleRewardOptOut("warpay", com.mojang.brigadier.arguments.BoolArgumentType.getBool(ctx, "enabled"))))).then(ClientCommandManager.literal("optin").executes(ctx -> toggleRewardOptOut("warpay", false))).then(ClientCommandManager.literal("status").executes(ctx -> queryRewardStatus()));
+		return ClientCommands.literal("warpay").requires(mod.guildOnly).executes(ctx -> queryRewardStatus()).then(ClientCommands.literal("optout").executes(ctx -> toggleRewardOptOut("warpay", true)).then(ClientCommands.argument("enabled", com.mojang.brigadier.arguments.BoolArgumentType.bool()).executes(ctx -> toggleRewardOptOut("warpay", com.mojang.brigadier.arguments.BoolArgumentType.getBool(ctx, "enabled"))))).then(ClientCommands.literal("optin").executes(ctx -> toggleRewardOptOut("warpay", false))).then(ClientCommands.literal("status").executes(ctx -> queryRewardStatus()));
 	}
 
 	LiteralArgumentBuilder<FabricClientCommandSource> buildRewardsCommand() {
-		return ClientCommandManager.literal("rewards").requires(mod.guildOnly).executes(ctx -> queryRewardStatus()).then(ClientCommandManager.literal("status").executes(ctx -> queryRewardStatus()));
+		return ClientCommands.literal("rewards").requires(mod.guildOnly).executes(ctx -> queryRewardStatus()).then(ClientCommands.literal("status").executes(ctx -> queryRewardStatus()));
 	}
 
 	LiteralArgumentBuilder<FabricClientCommandSource> buildLogScanCommand() {
-		return ClientCommandManager.literal("logscan").requires(mod.guildOnly).executes(ctx -> scanLog(ctx.getSource()));
+		return ClientCommands.literal("logscan").requires(mod.guildOnly).executes(ctx -> scanLog(ctx.getSource()));
 	}
 
 	LiteralArgumentBuilder<FabricClientCommandSource> buildDumpCommand() {
-		return ClientCommandManager.literal("dump").requires(mod.guildOnly).then(ClientCommandManager.argument("member", StringArgumentType.word()).suggests(mod::suggestMembers).executes(ctx -> dumpEmeralds(ctx.getSource(), StringArgumentType.getString(ctx, "member"))));
+		return ClientCommands.literal("dump").requires(mod.guildOnly).then(ClientCommands.argument("member", StringArgumentType.word()).suggests(mod::suggestMembers).executes(ctx -> dumpEmeralds(ctx.getSource(), StringArgumentType.getString(ctx, "member"))));
 	}
 
 	/** The gift lock, held through the bridge for the length of a gift run. */
@@ -278,27 +278,27 @@ public final class RewardsBridge {
 		// screen itself issues the backend request from its init().
 		mod.guildRewards.ensureFresh(EdenModClient.playerName());
 		Minecraft mc = Minecraft.getInstance();
-		mc.execute(() -> mc.setScreen(new tel.eden.mod.gui.PayoutScreen(mc.screen, mod)));
+		mc.execute(() -> mc.gui.setScreen(new tel.eden.mod.gui.PayoutScreen(mc.gui.screen(), mod)));
 	}
 
 	/** Build {@code /eden gift <member> <aspect|emerald|tome> <amount>} (Chiefs only). */
 	LiteralArgumentBuilder<FabricClientCommandSource> buildGiftCommand() {
-		return ClientCommandManager.literal("gift").requires(mod.guildOnly).then(ClientCommandManager.argument("member", StringArgumentType.word()).suggests(mod::suggestMembers).then(giftTypeArg("aspect", GuildRewards.RewardType.ASPECT)).then(giftTypeArg("emerald", GuildRewards.RewardType.EMERALD)).then(giftTypeArg("tome", GuildRewards.RewardType.TOME)));
+		return ClientCommands.literal("gift").requires(mod.guildOnly).then(ClientCommands.argument("member", StringArgumentType.word()).suggests(mod::suggestMembers).then(giftTypeArg("aspect", GuildRewards.RewardType.ASPECT)).then(giftTypeArg("emerald", GuildRewards.RewardType.EMERALD)).then(giftTypeArg("tome", GuildRewards.RewardType.TOME)));
 	}
 
 	private LiteralArgumentBuilder<FabricClientCommandSource> giftTypeArg(String literal, GuildRewards.RewardType type) {
-		return ClientCommandManager.literal(literal).then(ClientCommandManager.argument("amount", IntegerArgumentType.integer(1)).executes(ctx -> giftReward(ctx.getSource(), StringArgumentType.getString(ctx, "member"), type, IntegerArgumentType.getInteger(ctx, "amount"))));
+		return ClientCommands.literal(literal).then(ClientCommands.argument("amount", IntegerArgumentType.integer(1)).executes(ctx -> giftReward(ctx.getSource(), StringArgumentType.getString(ctx, "member"), type, IntegerArgumentType.getInteger(ctx, "amount"))));
 	}
 
 	/** Build {@code /eden deduct <aspects|emeralds> <member> <amount>} (Chiefs only). */
 	LiteralArgumentBuilder<FabricClientCommandSource> buildDeductCommand() {
-		return ClientCommandManager.literal("deduct").requires(mod.guildOnly).then(deductKindArg("aspects")).then(deductKindArg("emeralds"));
+		return ClientCommands.literal("deduct").requires(mod.guildOnly).then(deductKindArg("aspects")).then(deductKindArg("emeralds"));
 	}
 
 	private LiteralArgumentBuilder<FabricClientCommandSource> deductKindArg(String kind) {
 		// The bound matches the backend's own validation, so an out-of-range amount is
 		// rejected by the command parser instead of making a doomed round trip.
-		return ClientCommandManager.literal(kind).then(ClientCommandManager.argument("member", StringArgumentType.word()).suggests(mod::suggestMembers).then(ClientCommandManager.argument("amount", IntegerArgumentType.integer(1, 100_000)).executes(ctx -> deductReward(ctx.getSource(), kind, StringArgumentType.getString(ctx, "member"), IntegerArgumentType.getInteger(ctx, "amount")))));
+		return ClientCommands.literal(kind).then(ClientCommands.argument("member", StringArgumentType.word()).suggests(mod::suggestMembers).then(ClientCommands.argument("amount", IntegerArgumentType.integer(1, 100_000)).executes(ctx -> deductReward(ctx.getSource(), kind, StringArgumentType.getString(ctx, "member"), IntegerArgumentType.getInteger(ctx, "amount")))));
 	}
 
 	private int deductReward(FabricClientCommandSource source, String rewardKind, String member, int amount) {
@@ -399,7 +399,7 @@ public final class RewardsBridge {
 		// own isDone() doc for why that would otherwise leave the screen stuck open.
 		mc.execute(() -> {
 			if (!progress.isDone()) {
-				mc.setScreen(progress);
+				mc.gui.setScreen(progress);
 			}
 		});
 	}

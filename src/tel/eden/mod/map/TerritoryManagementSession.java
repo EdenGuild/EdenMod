@@ -1,5 +1,6 @@
 package tel.eden.mod.map;
 
+import tel.eden.mod.util.ChatCompat;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -72,8 +73,8 @@ public final class TerritoryManagementSession {
 	private static final Map<Integer, Character> COLOR_TO_CODE = new HashMap<>();
 	static {
 		for (ChatFormatting cf : ChatFormatting.values()) {
-			if (cf.isColor() && cf.getColor() != null) {
-				COLOR_TO_CODE.put(cf.getColor(), cf.getChar());
+			if (ChatCompat.colorRgb(cf) != null) {
+				COLOR_TO_CODE.put(ChatCompat.colorRgb(cf), ChatCompat.code(cf));
 			}
 		}
 	}
@@ -708,7 +709,7 @@ public final class TerritoryManagementSession {
 			return "";
 		}
 		StringBuilder sb = new StringBuilder();
-		component.visit(new FormattedText.StyledContentConsumer<Void>() {
+		component.visitUnbounded(new FormattedText.StyledContentConsumer<Void>() {
 			@Override
 			public Optional<Void> accept(Style style, String text) {
 				if (text == null || text.isEmpty()) {

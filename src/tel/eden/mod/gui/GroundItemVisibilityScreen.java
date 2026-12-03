@@ -1,9 +1,10 @@
 package tel.eden.mod.gui;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.MouseButtonEvent;
@@ -71,7 +72,7 @@ public final class GroundItemVisibilityScreen extends EdenReferenceScreen {
 	}
 
 	private RuleRow createRow(BridgeConfig.GroundItemVisibilityRule rule) {
-		Button editButton = Button.builder(Component.literal("Edit"), button -> this.minecraft.setScreen(new GroundItemVisibilityRuleScreen(this, config, rule))).bounds(0, 0, layout.w(EDIT_WIDTH), layout.h(ROW_BUTTON_HEIGHT)).build();
+		Button editButton = Button.builder(Component.literal("Edit"), button -> this.minecraft.gui.setScreen(new GroundItemVisibilityRuleScreen(this, config, rule))).bounds(0, 0, layout.w(EDIT_WIDTH), layout.h(ROW_BUTTON_HEIGHT)).build();
 		Button removeButton = Button.builder(Component.literal("Remove"), button -> onDelete(rule)).bounds(0, 0, layout.w(REMOVE_WIDTH), layout.h(ROW_BUTTON_HEIGHT)).build();
 		this.addWidget(editButton);
 		this.addWidget(removeButton);
@@ -82,13 +83,13 @@ public final class GroundItemVisibilityScreen extends EdenReferenceScreen {
 		BridgeConfig.GroundItemVisibilityRule rule = new BridgeConfig.GroundItemVisibilityRule("", 1.0f);
 		config.groundItemVisibilityRules.add(0, rule);
 		config.save();
-		this.minecraft.setScreen(new GroundItemVisibilityRuleScreen(this, config, rule));
+		this.minecraft.gui.setScreen(new GroundItemVisibilityRuleScreen(this, config, rule));
 	}
 
 	private void onDelete(BridgeConfig.GroundItemVisibilityRule rule) {
 		config.groundItemVisibilityRules.remove(rule);
 		config.save();
-		this.minecraft.setScreen(new GroundItemVisibilityScreen(parent, config));
+		this.minecraft.gui.setScreen(new GroundItemVisibilityScreen(parent, config));
 	}
 
 	private int maxScrollOffset() {
@@ -100,9 +101,9 @@ public final class GroundItemVisibilityScreen extends EdenReferenceScreen {
 			RuleRow row = rows.get(index);
 			int visibleIndex = index - scrollOffset;
 			boolean inView = visibleIndex >= 0 && visibleIndex < VISIBLE_ROWS;
-			row.editButton.visible = inView;
+			row.editButton.setVisible(inView);
 			row.editButton.active = inView;
-			row.removeButton.visible = inView;
+			row.removeButton.setVisible(inView);
 			row.removeButton.active = inView;
 			if (!inView) {
 				continue;
@@ -122,7 +123,9 @@ public final class GroundItemVisibilityScreen extends EdenReferenceScreen {
 	}
 
 	@Override
-	public void render(GuiGraphics graphics, int mouseX, int mouseY, float delta) {
+	public void extractRenderState(GuiGraphicsExtractor graphics) {
+		int mouseX = graphics.mouseX();
+		int mouseY = graphics.mouseY();
 		int scaledMouseX = scaledMouseX(mouseX);
 		int scaledMouseY = scaledMouseY(mouseY);
 
@@ -148,18 +151,18 @@ public final class GroundItemVisibilityScreen extends EdenReferenceScreen {
 			graphics.fill(layout.x(ROW_X), rowTop, layout.x(ROW_X + ROW_WIDTH), rowTop + layout.h(ROW_INNER_HEIGHT), 0x44282828);
 
 			int textWidth = layout.x(EDIT_X) - layout.x(SUMMARY_X) - layout.w(8);
-			graphics.drawString(this.font, trimToWidth(summaryLine(row.rule), textWidth), layout.x(SUMMARY_X), rowTop + layout.h(4), 0xFFFFFFFF);
-			graphics.drawString(this.font, trimToWidth(actionLine(row.rule), textWidth), layout.x(SUMMARY_X), rowTop + layout.h(14), 0xFFA0A0A0);
-			row.editButton.render(graphics, scaledMouseX, scaledMouseY, delta);
-			row.removeButton.render(graphics, scaledMouseX, scaledMouseY, delta);
+			graphics.text(this.font, trimToWidth(summaryLine(row.rule), textWidth), layout.x(SUMMARY_X), rowTop + layout.h(4), 0xFFFFFFFF);
+			graphics.text(this.font, trimToWidth(actionLine(row.rule), textWidth), layout.x(SUMMARY_X), rowTop + layout.h(14), 0xFFA0A0A0);
+			row.editButton.extractRenderState(graphics);
+			row.removeButton.extractRenderState(graphics);
 		}
 		graphics.disableScissor();
 
 		layout.drawScrollbar(graphics, layout.x(SCROLLBAR_X), listTop, layout.w(8), listHeight, VISIBLE_ROWS, rows.size(), scrollOffset);
-		super.render(graphics, scaledMouseX, scaledMouseY, delta);
-		graphics.drawCenteredString(this.font, this.title, layout.centerX(), layout.y(12), 0xFFFFFFFF);
+		super.extractRenderState(graphics);
+		graphics.centeredText(this.font, this.title, layout.centerX(), layout.y(12), 0xFFFFFFFF);
 		if (rows.isEmpty()) {
-			graphics.drawCenteredString(this.font, "No item rules yet", layout.centerX(), layout.y(136), 0xFFAAAAAA);
+			graphics.centeredText(this.font, "No item rules yet", layout.centerX(), layout.y(136), 0xFFAAAAAA);
 		}
 		popReferencePose(graphics);
 	}
@@ -182,7 +185,7 @@ public final class GroundItemVisibilityScreen extends EdenReferenceScreen {
 	@Override
 	public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
 		MouseButtonEvent scaled = rescale(event);
-		if (scaled.button() == 0 && isOverScrollbar(scaled.x(), scaled.y())) {
+		if (scaled.button() == InputConstants.MOUSE_BUTTON_LEFT && isOverScrollbar(scaled.x(), scaled.y())) {
 			draggingScrollbar = true;
 			updateScrollFromMouse(scaled.y());
 			return true;

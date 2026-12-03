@@ -1,5 +1,6 @@
 package tel.eden.mod.party;
 
+import tel.eden.mod.util.ChatCompat;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -297,7 +298,7 @@ public final class PartyHealthTracker {
 		if (message == null) {
 			return result;
 		}
-		for (Component fragment : message.toFlatList()) {
+		for (Component fragment : ChatCompat.toFlatList(message)) {
 			Style style = fragment.getStyle();
 			TextColor textColor = style.getColor();
 			int baseColor = textColor != null ? textColor.getValue() : -1;
@@ -312,8 +313,8 @@ public final class PartyHealthTracker {
 						ChatFormatting formatting = ChatFormatting.getByCode(code);
 						if (formatting == ChatFormatting.RESET) {
 							currentColor = baseColor;
-						} else if (formatting != null && formatting.getColor() != null) {
-							currentColor = formatting.getColor();
+						} else if (formatting != null && ChatCompat.colorRgb(formatting) != null) {
+							currentColor = ChatCompat.colorRgb(formatting);
 						}
 						i++;
 					}

@@ -169,7 +169,7 @@ public final class RaidCompletionParser {
 
 	private static List<Segment> collect(Component message) {
 		List<Segment> segments = new ArrayList<>();
-		message.visit((style, text) -> {
+		message.visitUnbounded((style, text) -> {
 			if (!text.isEmpty()) {
 				HoverEvent hover = style.getHoverEvent();
 				String hoverStr = (hover instanceof HoverEvent.ShowText showText) ? showText.value().getString() : null;

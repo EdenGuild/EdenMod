@@ -1,16 +1,16 @@
 package tel.eden.mod.emote;
 
+import tel.eden.mod.util.UiSounds;
+import com.mojang.blaze3d.platform.InputConstants;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
-import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.network.chat.Component;
 import net.minecraft.sounds.SoundEvents;
-import org.lwjgl.glfw.GLFW;
 import tel.eden.mod.EdenModClient;
 import tel.eden.mod.config.BridgeConfig;
 
@@ -51,8 +51,10 @@ public final class EmoteWheelScreen extends Screen {
 	}
 
 	@Override
-	public void render(GuiGraphics graphics, int mouseX, int mouseY, float delta) {
-		super.render(graphics, mouseX, mouseY, delta);
+	public void extractRenderState(GuiGraphicsExtractor graphics) {
+		int mouseX = graphics.mouseX();
+		int mouseY = graphics.mouseY();
+		super.extractRenderState(graphics);
 		int centerX = this.width / 2;
 		int centerY = this.height / 2;
 		hoveredSector = activeSector(mouseX, mouseY, centerX, centerY);
@@ -62,11 +64,11 @@ public final class EmoteWheelScreen extends Screen {
 			int squareY = pos[1] - SQUARE_SIZE / 2;
 			graphics.fill(squareX, squareY, squareX + SQUARE_SIZE, squareY + SQUARE_SIZE, hoveredSector == i ? COLOR_ACTIVE : COLOR_IDLE);
 			String label = (i < emotes.size()) ? emotes.get(i) : "";
-			graphics.drawCenteredString(this.font, Component.literal(label.isEmpty() ? "-" : label), pos[0], pos[1] - 4, COLOR_TEXT);
-			graphics.drawCenteredString(this.font, Component.literal(Integer.toString(i + 1)), squareX + 6, squareY + 4, COLOR_TEXT);
+			graphics.centeredText(this.font, Component.literal(label.isEmpty() ? "-" : label), pos[0], pos[1] - 4, COLOR_TEXT);
+			graphics.centeredText(this.font, Component.literal(Integer.toString(i + 1)), squareX + 6, squareY + 4, COLOR_TEXT);
 		}
 		if (totalPages > 1) {
-			graphics.drawCenteredString(this.font, Component.literal("Page " + (currentPage + 1) + "/" + totalPages), centerX, centerY - 4, COLOR_TEXT);
+			graphics.centeredText(this.font, Component.literal("Page " + (currentPage + 1) + "/" + totalPages), centerX, centerY - 4, COLOR_TEXT);
 		}
 	}
 
@@ -93,16 +95,16 @@ public final class EmoteWheelScreen extends Screen {
 
 	@Override
 	public boolean keyPressed(KeyEvent event) {
-		if (event.key() >= GLFW.GLFW_KEY_1 && event.key() <= GLFW.GLFW_KEY_1 + EmoteWheel.SLOTS - 1) {
-			playAndClose(event.key() - GLFW.GLFW_KEY_1);
+		if (event.key() >= InputConstants.KEY_1 && event.key() <= InputConstants.KEY_1 + EmoteWheel.SLOTS - 1) {
+			playAndClose(event.key() - InputConstants.KEY_1);
 			return true;
 		}
 		if (totalPages > 1) {
-			if (event.key() == GLFW.GLFW_KEY_LEFT || event.key() == GLFW.GLFW_KEY_A) {
+			if (event.key() == InputConstants.KEY_LEFT || event.key() == InputConstants.KEY_A) {
 				switchToPage((currentPage - 1 + totalPages) % totalPages);
 				return true;
 			}
-			if (event.key() == GLFW.GLFW_KEY_RIGHT || event.key() == GLFW.GLFW_KEY_D) {
+			if (event.key() == InputConstants.KEY_RIGHT || event.key() == InputConstants.KEY_D) {
 				switchToPage((currentPage + 1) % totalPages);
 				return true;
 			}
@@ -124,7 +126,7 @@ public final class EmoteWheelScreen extends Screen {
 		this.emotes = EmoteWheel.favoritesForPage(page);
 		Minecraft mc = Minecraft.getInstance();
 		if (mc != null && mc.getSoundManager() != null) {
-			mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.2f));
+			mc.getSoundManager().play(UiSounds.forUI(SoundEvents.UI_BUTTON_CLICK, 1.2f));
 		}
 	}
 

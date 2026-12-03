@@ -1,16 +1,16 @@
 package tel.eden.mod.emote;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.CycleButton;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
-import org.lwjgl.glfw.GLFW;
 import tel.eden.mod.config.BridgeConfig;
 import tel.eden.mod.gui.EdenScreen;
 
@@ -271,7 +271,7 @@ public final class EmoteConfigScreen extends EdenScreen {
 		}
 		if (pool.isEmpty()) {
 			if (this.minecraft != null && this.minecraft.player != null) {
-				this.minecraft.player.displayClientMessage(Component.literal("No unlocked emotes found to randomize from! Open Wynncraft's /emote menu first.").withStyle(net.minecraft.ChatFormatting.RED), true);
+				this.minecraft.player.sendOverlayMessage(Component.literal("No unlocked emotes found to randomize from! Open Wynncraft's /emote menu first.").withStyle(net.minecraft.ChatFormatting.RED));
 			}
 			return;
 		}
@@ -290,11 +290,11 @@ public final class EmoteConfigScreen extends EdenScreen {
 	@Override
 	public boolean keyPressed(KeyEvent event) {
 		if (pages.size() > 1) {
-			if (event.key() == GLFW.GLFW_KEY_LEFT || event.key() == GLFW.GLFW_KEY_PAGE_UP) {
+			if (event.key() == InputConstants.KEY_LEFT || event.key() == InputConstants.KEY_PAGEUP) {
 				previousPage();
 				return true;
 			}
-			if (event.key() == GLFW.GLFW_KEY_RIGHT || event.key() == GLFW.GLFW_KEY_PAGE_DOWN) {
+			if (event.key() == InputConstants.KEY_RIGHT || event.key() == InputConstants.KEY_PAGEDOWN) {
 				nextPage();
 				return true;
 			}
@@ -304,7 +304,7 @@ public final class EmoteConfigScreen extends EdenScreen {
 
 	@Override
 	public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-		if (event.button() == 1) { // Right-click steps backwards through options
+		if (event.button() == InputConstants.MOUSE_BUTTON_RIGHT) { // Right-click steps backwards through options
 			for (int i = 0; i < slotButtons.size(); i++) {
 				CycleButton<String> button = slotButtons.get(i);
 				if (button.isMouseOver(event.x(), event.y())) {
@@ -334,19 +334,19 @@ public final class EmoteConfigScreen extends EdenScreen {
 	}
 
 	@Override
-	public void render(GuiGraphics graphics, int mouseX, int mouseY, float delta) {
-		super.render(graphics, mouseX, mouseY, delta);
-		graphics.drawCenteredString(this.font, this.title, this.width / 2, 10, 0xFFFFFFFF);
+	public void extractRenderState(GuiGraphicsExtractor graphics) {
+		super.extractRenderState(graphics);
+		graphics.centeredText(this.font, this.title, this.width / 2, 10, 0xFFFFFFFF);
 
 		int gridW = 2 * BUTTON_W + GAP_X;
 		int startX = (this.width - gridW) / 2;
 		int startY = Math.max(34, (this.height - 180) / 2);
 
 		String pageIndicator = "Page " + (currentPageIndex + 1) + " of " + pages.size();
-		graphics.drawCenteredString(this.font, Component.literal(pageIndicator), startX + 65, startY + 6, 0xFFFFFFFF);
+		graphics.centeredText(this.font, Component.literal(pageIndicator), startX + 65, startY + 6, 0xFFFFFFFF);
 
 		if (config.emoteUnlocked.isEmpty()) {
-			graphics.drawCenteredString(this.font, Component.literal("Open Wynncraft's emotes menu once to fill this list."), this.width / 2, 24, 0xFFA0A0A0);
+			graphics.centeredText(this.font, Component.literal("Open Wynncraft's emotes menu once to fill this list."), this.width / 2, 24, 0xFFA0A0A0);
 		}
 	}
 
@@ -368,7 +368,7 @@ public final class EmoteConfigScreen extends EdenScreen {
 		config.emoteWheelFavorites = new ArrayList<>(pages.get(activePageIndex));
 		config.save();
 		if (this.minecraft != null) {
-			this.minecraft.setScreen(parent);
+			this.minecraft.gui.setScreen(parent);
 		}
 	}
 }

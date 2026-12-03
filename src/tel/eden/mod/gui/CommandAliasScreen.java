@@ -1,15 +1,15 @@
 package tel.eden.mod.gui;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import java.util.ArrayList;
 import java.util.List;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
-import org.lwjgl.glfw.GLFW;
 import tel.eden.mod.EdenModClient;
 import tel.eden.mod.config.BridgeConfig;
 
@@ -122,7 +122,7 @@ public final class CommandAliasScreen extends EdenReferenceScreen {
 		double mouseX = scaled.x();
 		double mouseY = scaled.y();
 
-		if (scaled.button() == 0) {
+		if (scaled.button() == InputConstants.MOUSE_BUTTON_LEFT) {
 			if (isOverScrollbar(mouseX, mouseY)) {
 				commitInlineEdit();
 				draggingScrollbar = true;
@@ -201,12 +201,12 @@ public final class CommandAliasScreen extends EdenReferenceScreen {
 
 	@Override
 	public boolean keyPressed(KeyEvent event) {
-		if (editingCell != Cell.NONE && event.key() == GLFW.GLFW_KEY_ENTER) {
+		if (editingCell != Cell.NONE && event.key() == InputConstants.KEY_RETURN) {
 			commitInlineEdit();
 			hideInlineEditor();
 			return true;
 		}
-		if (editingCell != Cell.NONE && event.key() == GLFW.GLFW_KEY_ESCAPE) {
+		if (editingCell != Cell.NONE && event.key() == InputConstants.KEY_ESCAPE) {
 			cancelInlineEdit();
 			hideInlineEditor();
 			return true;
@@ -329,7 +329,9 @@ public final class CommandAliasScreen extends EdenReferenceScreen {
 	}
 
 	@Override
-	public void render(GuiGraphics g, int mouseX, int mouseY, float delta) {
+	public void extractRenderState(GuiGraphicsExtractor g) {
+		int mouseX = g.mouseX();
+		int mouseY = g.mouseY();
 		int scaledMouseX = scaledMouseX(mouseX);
 		int scaledMouseY = scaledMouseY(mouseY);
 
@@ -360,22 +362,22 @@ public final class CommandAliasScreen extends EdenReferenceScreen {
 
 			AliasRow row = rows.get(index);
 			if (!(selected && editingCell == Cell.COMMAND)) {
-				g.drawCenteredString(this.font, Component.literal(trimToWidth(displayCommand(row.command), commandWidth - layout.w(12))), layout.x(ROW_X) + (commandWidth / 2), rowTop + layout.h(8), row.command.isEmpty() ? 0xFF888888 : 0xFFFFFFFF);
+				g.centeredText(this.font, Component.literal(trimToWidth(displayCommand(row.command), commandWidth - layout.w(12))), layout.x(ROW_X) + (commandWidth / 2), rowTop + layout.h(8), row.command.isEmpty() ? 0xFF888888 : 0xFFFFFFFF);
 			}
 			if (!(selected && editingCell == Cell.ALIAS)) {
-				g.drawCenteredString(this.font, Component.literal(trimToWidth(displayAlias(row.alias), aliasWidth - layout.w(12))), layout.x(ALIAS_X) + (aliasWidth / 2), rowTop + layout.h(8), row.alias.isEmpty() ? 0xFF888888 : 0xFFFFFFFF);
+				g.centeredText(this.font, Component.literal(trimToWidth(displayAlias(row.alias), aliasWidth - layout.w(12))), layout.x(ALIAS_X) + (aliasWidth / 2), rowTop + layout.h(8), row.alias.isEmpty() ? 0xFF888888 : 0xFFFFFFFF);
 			}
 		}
 
 		layout.drawScrollbar(g, layout.x(SCROLLBAR_X), listTop, layout.w(8), listHeight, VISIBLE_ROWS, rows.size(), scrollOffset);
 		repositionInlineEditor();
-		super.render(g, scaledMouseX, scaledMouseY, delta);
+		super.extractRenderState(g);
 
-		g.drawCenteredString(this.font, this.title, layout.centerX(), layout.y(12), 0xFFFFFFFF);
-		g.drawString(this.font, "Command", layout.x(15), layout.y(30), 0xFFA0A0A0);
-		g.drawString(this.font, "Alias", layout.x(245), layout.y(30), 0xFFA0A0A0);
+		g.centeredText(this.font, this.title, layout.centerX(), layout.y(12), 0xFFFFFFFF);
+		g.text(this.font, "Command", layout.x(15), layout.y(30), 0xFFA0A0A0);
+		g.text(this.font, "Alias", layout.x(245), layout.y(30), 0xFFA0A0A0);
 		if ((rowAt(scaledMouseX, scaledMouseY) >= 0 || System.currentTimeMillis() <= showHintUntil) && editingCell == Cell.NONE) {
-			g.drawCenteredString(this.font, EDIT_HINT, layout.centerX(), layout.y(236), 0xFFA0A0A0);
+			g.centeredText(this.font, EDIT_HINT, layout.centerX(), layout.y(236), 0xFFA0A0A0);
 		}
 		popReferencePose(g);
 	}

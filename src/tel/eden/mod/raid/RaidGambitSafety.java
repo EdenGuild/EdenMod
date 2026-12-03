@@ -1,5 +1,7 @@
 package tel.eden.mod.raid;
 
+import tel.eden.mod.util.UiSounds;
+import net.minecraft.client.gui.GuiPipeline;
 import com.mojang.blaze3d.platform.InputConstants;
 import java.util.ArrayList;
 import java.util.List;
@@ -7,20 +9,18 @@ import java.util.Locale;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.renderer.RenderPipelines;
-import net.minecraft.client.resources.sounds.SimpleSoundInstance;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.renderer.pipeline.RenderPipelines;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.inventory.AbstractContainerMenu;
-import net.minecraft.world.inventory.ClickType;
+import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.ItemLore;
-import org.lwjgl.glfw.GLFW;
 import tel.eden.mod.EdenLogger;
 import tel.eden.mod.config.BridgeConfig;
 
@@ -219,7 +219,7 @@ public final class RaidGambitSafety {
 		try {
 			Minecraft mc = Minecraft.getInstance();
 			if (mc != null && mc.getWindow() != null) {
-				return InputConstants.isKeyDown(mc.getWindow(), GLFW.GLFW_KEY_LEFT_SHIFT) || InputConstants.isKeyDown(mc.getWindow(), GLFW.GLFW_KEY_RIGHT_SHIFT);
+				return InputConstants.isKeyDown(InputConstants.KEY_LSHIFT) || InputConstants.isKeyDown(InputConstants.KEY_RSHIFT);
 			}
 		} catch (Throwable ignored) {
 		}
@@ -291,11 +291,11 @@ public final class RaidGambitSafety {
 	 * Returns active block reason messages in priority order (minimum gambit error first,
 	 * guild raid safety error second).
 	 */
-	public static List<String> getActiveBlockReasons(int slotIndex, boolean isRaidMenu, boolean isAlreadyReadied, int enabledGambits, boolean isGuildRaid, ClickType clickType, boolean shiftHeld, BridgeConfig config) {
+	public static List<String> getActiveBlockReasons(int slotIndex, boolean isRaidMenu, boolean isAlreadyReadied, int enabledGambits, boolean isGuildRaid, ContainerInput clickType, boolean shiftHeld, BridgeConfig config) {
 		if (config == null || slotIndex < READY_SLOT_MIN || slotIndex > READY_SLOT_MAX || !isRaidMenu || isAlreadyReadied) {
 			return List.of();
 		}
-		boolean isShift = (clickType == ClickType.QUICK_MOVE || shiftHeld);
+		boolean isShift = (clickType == ContainerInput.QUICK_MOVE || shiftHeld);
 		List<String> reasons = new ArrayList<>(2);
 
 		if (!isShift && config.raidGambitSafety && config.raidGambitMinimum > 0 && enabledGambits < config.raidGambitMinimum) {
@@ -310,7 +310,7 @@ public final class RaidGambitSafety {
 	}
 
 	/** Returns active block reason messages for a clicked container slot. */
-	public static List<String> getActiveBlockReasons(AbstractContainerMenu menu, Slot slot, ClickType clickType, BridgeConfig config) {
+	public static List<String> getActiveBlockReasons(AbstractContainerMenu menu, Slot slot, ContainerInput clickType, BridgeConfig config) {
 		if (config == null || !isReadyClickSlot(slot) || !isRaidReadyMenu(menu) || isPlayerAlreadyReadied(menu)) {
 			return List.of();
 		}
@@ -345,17 +345,17 @@ public final class RaidGambitSafety {
 	}
 
 	/** Evaluates whether a ready click should be blocked based on active gambits and settings. */
-	public static boolean evaluateSafetyBlock(int slotIndex, boolean isRaidMenu, boolean isAlreadyReadied, int enabledGambits, ClickType clickType, boolean shiftHeld, BridgeConfig config) {
+	public static boolean evaluateSafetyBlock(int slotIndex, boolean isRaidMenu, boolean isAlreadyReadied, int enabledGambits, ContainerInput clickType, boolean shiftHeld, BridgeConfig config) {
 		return evaluateSafetyBlock(slotIndex, isRaidMenu, isAlreadyReadied, enabledGambits, true, clickType, shiftHeld, config);
 	}
 
 	/** Evaluates whether a ready click should be blocked based on active gambits, guild raid status, and settings. */
-	public static boolean evaluateSafetyBlock(int slotIndex, boolean isRaidMenu, boolean isAlreadyReadied, int enabledGambits, boolean isGuildRaid, ClickType clickType, boolean shiftHeld, BridgeConfig config) {
+	public static boolean evaluateSafetyBlock(int slotIndex, boolean isRaidMenu, boolean isAlreadyReadied, int enabledGambits, boolean isGuildRaid, ContainerInput clickType, boolean shiftHeld, BridgeConfig config) {
 		return !getActiveBlockReasons(slotIndex, isRaidMenu, isAlreadyReadied, enabledGambits, isGuildRaid, clickType, shiftHeld, config).isEmpty();
 	}
 
 	/** Determines whether the clicked slot should be blocked from readying up. */
-	public static boolean shouldBlockReadyClick(AbstractContainerMenu menu, Slot slot, ClickType clickType, BridgeConfig config) {
+	public static boolean shouldBlockReadyClick(AbstractContainerMenu menu, Slot slot, ContainerInput clickType, BridgeConfig config) {
 		return !getActiveBlockReasons(menu, slot, clickType, config).isEmpty();
 	}
 
@@ -422,7 +422,7 @@ public final class RaidGambitSafety {
 	 * click's reasons while they last, otherwise the live gambit warning. A blocked click's
 	 * gambit reason is dropped once enough gambits are enabled.
 	 */
-	public static void renderPopupWarning(GuiGraphics graphics, Font font, int screenWidth, String title, AbstractContainerMenu menu, BridgeConfig config) {
+	public static void renderPopupWarning(GuiGraphicsExtractor graphics, Font font, int screenWidth, String title, AbstractContainerMenu menu, BridgeConfig config) {
 		List<String> live = liveWarning(title, menu, config);
 		List<String> messages = getActivePopupMessages();
 		if (messages != null && live == null && config != null) {
@@ -482,7 +482,7 @@ public final class RaidGambitSafety {
 		// Eden logo on left
 		int logoX = boxX + 8;
 		int logoY = boxY + (boxHeight - logoSize) / 2;
-		graphics.blit(RenderPipelines.GUI_TEXTURED, LOGO_TEXTURE, logoX, logoY, 0.0f, 0.0f, logoSize, logoSize, LOGO_SRC_SIZE, LOGO_SRC_SIZE, LOGO_SRC_SIZE, LOGO_SRC_SIZE);
+		graphics.blit(GuiPipeline.TEXTURED, LOGO_TEXTURE, logoX, logoY, 0.0f, 0.0f, logoSize, logoSize, LOGO_SRC_SIZE, LOGO_SRC_SIZE, LOGO_SRC_SIZE, LOGO_SRC_SIZE);
 
 		// Text lines to the right of logo
 		int textStartX = logoX + logoSize + 7;
@@ -490,7 +490,7 @@ public final class RaidGambitSafety {
 		for (int i = 0; i < wrappedLines.size(); i++) {
 			FormattedCharSequence line = wrappedLines.get(i);
 			int lineY = textStartY + i * (lineHeight + 2);
-			graphics.drawString(font, line, textStartX, lineY, 0xFFFFFFFF, true);
+			graphics.text(font, line, textStartX, lineY, 0xFFFFFFFF, true);
 		}
 	}
 
@@ -501,7 +501,7 @@ public final class RaidGambitSafety {
 		}
 		try {
 			if (mc.getSoundManager() != null) {
-				mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_BASS, 0.8f));
+				mc.getSoundManager().play(UiSounds.forUI(SoundEvents.NOTE_BLOCK_BASS, 0.8f));
 			}
 		} catch (Throwable ignored) {
 		}

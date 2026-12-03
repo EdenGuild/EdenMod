@@ -1,7 +1,7 @@
 package tel.eden.mod.gui;
 
 import java.util.Locale;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractSliderButton;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
@@ -61,19 +61,21 @@ public final class GroundItemVisibilityRuleScreen extends EdenReferenceScreen {
 	}
 
 	@Override
-	public void render(GuiGraphics graphics, int mouseX, int mouseY, float delta) {
+	public void extractRenderState(GuiGraphicsExtractor graphics) {
+		int mouseX = graphics.mouseX();
+		int mouseY = graphics.mouseY();
 		int scaledMouseX = scaledMouseX(mouseX);
 		int scaledMouseY = scaledMouseY(mouseY);
 
 		pushReferencePose(graphics);
 		layout.drawPanel(graphics);
 		graphics.fill(layout.x(PANEL_PADDING), layout.y(FORM_TOP), layout.x(BASE_PANEL_WIDTH - PANEL_PADDING), layout.y(FORM_BOTTOM), 0x22000000);
-		super.render(graphics, scaledMouseX, scaledMouseY, delta);
+		super.extractRenderState(graphics);
 
-		graphics.drawCenteredString(this.font, this.title, layout.centerX(), layout.y(12), 0xFFFFFFFF);
+		graphics.centeredText(this.font, this.title, layout.centerX(), layout.y(12), 0xFFFFFFFF);
 		String[] labels = {"Name contains", "Size"};
 		for (int row = 0; row < labels.length; row++) {
-			graphics.drawString(this.font, labels[row], layout.x(LABEL_X), layout.y(rowY(row) + 6), 0xFFA0A0A0);
+			graphics.text(this.font, labels[row], layout.x(LABEL_X), layout.y(rowY(row) + 6), 0xFFA0A0A0);
 		}
 
 		popReferencePose(graphics);

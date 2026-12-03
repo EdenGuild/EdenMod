@@ -1,10 +1,11 @@
 package tel.eden.mod.gui;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import net.minecraft.ChatFormatting;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.CycleButton;
 import net.minecraft.client.gui.components.EditBox;
@@ -75,7 +76,7 @@ public final class AspectGiveawayScreen extends EdenReferenceScreen implements B
 		super.init();
 		layout = centeredLayout(BASE_PANEL_WIDTH, BASE_PANEL_HEIGHT);
 
-		toggleButton = Button.builder(Component.literal("← Payouts"), b -> this.minecraft.setScreen(new PayoutScreen(parent, mod))).bounds(layout.x(315), layout.y(8), layout.w(90), layout.h(16)).build();
+		toggleButton = Button.builder(Component.literal("← Payouts"), b -> this.minecraft.gui.setScreen(new PayoutScreen(parent, mod))).bounds(layout.x(315), layout.y(8), layout.w(90), layout.h(16)).build();
 
 		hoursField = new EditBox(this.font, layout.x(15), layout.y(40), layout.w(120), layout.h(20), Component.literal("Max hours since seen"));
 		hoursField.setValue(DEFAULT_HOURS);
@@ -290,13 +291,13 @@ public final class AspectGiveawayScreen extends EdenReferenceScreen implements B
 		}
 		GiftProgressScreen progress = new GiftProgressScreen("Aspect Giveaway", mod.guildRewards());
 		mod.guildRewards().setProgressListener(progress);
-		this.minecraft.setScreen(progress);
+		this.minecraft.gui.setScreen(progress);
 		mod.guildRewards().giveaway(targets);
 	}
 
 	private void sendChat(String message) {
 		if (this.minecraft.player != null) {
-			this.minecraft.player.displayClientMessage(Component.literal(message).withStyle(ChatFormatting.RED), false);
+			this.minecraft.player.sendSystemMessage(Component.literal(message).withStyle(ChatFormatting.RED));
 		}
 	}
 
@@ -333,22 +334,24 @@ public final class AspectGiveawayScreen extends EdenReferenceScreen implements B
 	// -- rendering ----------------------------------------------------------------
 
 	@Override
-	public void render(GuiGraphics g, int mouseX, int mouseY, float delta) {
+	public void extractRenderState(GuiGraphicsExtractor g) {
+		int mouseX = g.mouseX();
+		int mouseY = g.mouseY();
 		int scaledMouseX = scaledMouseX(mouseX);
 		int scaledMouseY = scaledMouseY(mouseY);
 
 		pushReferencePose(g);
 		layout.drawPanel(g);
-		super.render(g, scaledMouseX, scaledMouseY, delta);
+		super.extractRenderState(g);
 
-		g.drawCenteredString(this.font, confirming ? "Confirm Aspect Giveaway" : "Aspect Giveaways", layout.centerX(), layout.y(12), 0xFFFFFFFF);
+		g.centeredText(this.font, confirming ? "Confirm Aspect Giveaway" : "Aspect Giveaways", layout.centerX(), layout.y(12), 0xFFFFFFFF);
 
 		if (!confirming) {
-			g.drawString(this.font, "Last seen (h) (0=online)", layout.x(15), layout.y(30), 0xFFA0A0A0);
-			g.drawString(this.font, "Bill. XP contr. (blank=any)", layout.x(150), layout.y(30), 0xFFA0A0A0);
-			g.drawString(this.font, "Aspects each", layout.x(285), layout.y(30), 0xFFA0A0A0);
-			g.drawString(this.font, "From rank", layout.x(15), layout.y(68), 0xFFA0A0A0);
-			g.drawString(this.font, "To rank", layout.x(220), layout.y(68), 0xFFA0A0A0);
+			g.text(this.font, "Last seen (h) (0=online)", layout.x(15), layout.y(30), 0xFFA0A0A0);
+			g.text(this.font, "Bill. XP contr. (blank=any)", layout.x(150), layout.y(30), 0xFFA0A0A0);
+			g.text(this.font, "Aspects each", layout.x(285), layout.y(30), 0xFFA0A0A0);
+			g.text(this.font, "From rank", layout.x(15), layout.y(68), 0xFFA0A0A0);
+			g.text(this.font, "To rank", layout.x(220), layout.y(68), 0xFFA0A0A0);
 		}
 
 		int listLeft = layout.x(15);
@@ -359,7 +362,7 @@ public final class AspectGiveawayScreen extends EdenReferenceScreen implements B
 
 		List<GiveawayCandidate> rows = displayedRows();
 		if (rows.isEmpty()) {
-			g.drawCenteredString(this.font, emptyMessage(), layout.centerX(), layout.y(190), emptyColor());
+			g.centeredText(this.font, emptyMessage(), layout.centerX(), layout.y(190), emptyColor());
 		} else {
 			renderRows(g, rows);
 		}
@@ -367,22 +370,22 @@ public final class AspectGiveawayScreen extends EdenReferenceScreen implements B
 		layout.drawScrollbar(g, layout.x(393), listTop, layout.w(8), listHeight, VISIBLE_ROWS, rows.size(), scrollOffset);
 
 		if (confirming) {
-			g.drawString(this.font, "Gifting " + reviewTargets.size() + " members × " + reviewAmountEach + " aspects = " + reviewTotal + " total", layout.x(15), layout.y(286), 0xFFCCCCCC);
+			g.text(this.font, "Gifting " + reviewTargets.size() + " members × " + reviewAmountEach + " aspects = " + reviewTotal + " total", layout.x(15), layout.y(286), 0xFFCCCCCC);
 			int remaining = reviewStorage - reviewTotal;
 			int color = remaining < 0 ? 0xFFFF5555 : 0xFF55FF55;
-			g.drawString(this.font, "Guild storage: " + reviewStorage + " → " + remaining + " remaining", layout.x(15), layout.y(302), color);
+			g.text(this.font, "Guild storage: " + reviewStorage + " → " + remaining + " remaining", layout.x(15), layout.y(302), color);
 			if (remaining < 0) {
-				g.drawString(this.font, "Not enough aspects in storage — nothing will be gifted.", layout.x(15), layout.y(302 + this.font.lineHeight + 2), 0xFFFF5555);
+				g.text(this.font, "Not enough aspects in storage — nothing will be gifted.", layout.x(15), layout.y(302 + this.font.lineHeight + 2), 0xFFFF5555);
 			}
 		} else {
 			int total = currentMatches().size() * amountEach();
-			g.drawString(this.font, "Matching: " + currentMatches().size() + " members — " + total + " aspects", layout.x(15), layout.y(294), 0xFFCCCCCC);
+			g.text(this.font, "Matching: " + currentMatches().size() + " members — " + total + " aspects", layout.x(15), layout.y(294), 0xFFCCCCCC);
 		}
 
 		popReferencePose(g);
 	}
 
-	private void renderRows(GuiGraphics g, List<GiveawayCandidate> rows) {
+	private void renderRows(GuiGraphicsExtractor g, List<GiveawayCandidate> rows) {
 		for (int visible = 0; visible < VISIBLE_ROWS; visible++) {
 			int index = scrollOffset + visible;
 			if (index >= rows.size()) {
@@ -394,11 +397,11 @@ public final class AspectGiveawayScreen extends EdenReferenceScreen implements B
 			g.fill(layout.x(17), rowTop, layout.x(391), rowBottom, 0x44282828);
 
 			int textY = rowTop + layout.h(6);
-			g.drawString(this.font, trimToWidth(entry.name(), layout.w(120)), layout.x(23), textY, 0xFFFFFFFF);
-			g.drawString(this.font, trimToWidth(entry.rank(), layout.w(90)), layout.x(160), textY, 0xFFAAAAAA);
-			g.drawString(this.font, formatXp(entry.contributedXp()) + " XP", layout.x(260), textY, 0xFFAAAAAA);
+			g.text(this.font, trimToWidth(entry.name(), layout.w(120)), layout.x(23), textY, 0xFFFFFFFF);
+			g.text(this.font, trimToWidth(entry.rank(), layout.w(90)), layout.x(160), textY, 0xFFAAAAAA);
+			g.text(this.font, formatXp(entry.contributedXp()) + " XP", layout.x(260), textY, 0xFFAAAAAA);
 			String seen = formatAge(entry.lastSeenEpochMs());
-			g.drawString(this.font, seen, layout.x(385) - this.font.width(seen), textY, 0xFF88CC88);
+			g.text(this.font, seen, layout.x(385) - this.font.width(seen), textY, 0xFF88CC88);
 		}
 	}
 
@@ -434,7 +437,7 @@ public final class AspectGiveawayScreen extends EdenReferenceScreen implements B
 	@Override
 	public boolean mouseClicked(MouseButtonEvent event, boolean bl) {
 		MouseButtonEvent scaled = rescale(event);
-		if (scaled.button() == 0 && isOverScrollbar(scaled.x(), scaled.y())) {
+		if (scaled.button() == InputConstants.MOUSE_BUTTON_LEFT && isOverScrollbar(scaled.x(), scaled.y())) {
 			draggingScrollbar = true;
 			updateScrollFromMouse(scaled.y());
 			return true;
@@ -442,7 +445,7 @@ public final class AspectGiveawayScreen extends EdenReferenceScreen implements B
 		// Right-click steps a rank picker backwards, mirroring the left-click's forward
 		// cycle — otherwise reaching an earlier rank means cycling almost all the way
 		// around.
-		if (!confirming && scaled.button() == 1) {
+		if (!confirming && scaled.button() == InputConstants.MOUSE_BUTTON_RIGHT) {
 			if (isOverWidget(fromRankButton, scaled.x(), scaled.y())) {
 				cycleRankBackward(fromRankButton, value -> fromRank = value);
 				return true;

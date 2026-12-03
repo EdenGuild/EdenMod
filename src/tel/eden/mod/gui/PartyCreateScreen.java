@@ -1,17 +1,18 @@
 package tel.eden.mod.gui;
 
+import net.minecraft.client.gui.GuiPipeline;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.MouseButtonEvent;
-import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.pipeline.RenderPipelines;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import tel.eden.mod.EdenModClient;
@@ -132,7 +133,7 @@ public final class PartyCreateScreen extends EdenReferenceScreen {
 
 		// Clear Added Members Button (only visible when addedMembers is non-empty)
 		btnClearAdded = Button.builder(Component.literal("§cClear"), b -> onClearAdded()).bounds(layout.x(280), layout.y(204), layout.w(55), layout.h(16)).build();
-		btnClearAdded.visible = !addedMembers.isEmpty();
+		btnClearAdded.setVisible(!addedMembers.isEmpty());
 		this.addRenderableWidget(btnClearAdded);
 
 		// Note Text Field
@@ -299,7 +300,7 @@ public final class PartyCreateScreen extends EdenReferenceScreen {
 			btnAddPlayer.active = occupancy() < maxPartySize;
 		}
 		if (btnClearAdded != null) {
-			btnClearAdded.visible = !addedMembers.isEmpty();
+			btnClearAdded.setVisible(!addedMembers.isEmpty());
 		}
 
 		btnCreate.active = (getCreateDisabledReason() == null);
@@ -330,14 +331,16 @@ public final class PartyCreateScreen extends EdenReferenceScreen {
 	}
 
 	@Override
-	public void render(GuiGraphics g, int mouseX, int mouseY, float delta) {
+	public void extractRenderState(GuiGraphicsExtractor g) {
+		int mouseX = g.mouseX();
+		int mouseY = g.mouseY();
 		int scaledMouseX = scaledMouseX(mouseX);
 		int scaledMouseY = scaledMouseY(mouseY);
 
 		pushReferencePose(g);
 		layout.drawPanel(g);
 
-		super.render(g, scaledMouseX, scaledMouseY, delta);
+		super.extractRenderState(g);
 
 		// Draw custom icons on buttons
 		drawButtonIcon(g, btnNotg, ICON_NOTG);
@@ -350,14 +353,14 @@ public final class PartyCreateScreen extends EdenReferenceScreen {
 		drawButtonIcon(g, btnFestival, ICON_FESTIVAL);
 
 		// Draw Screen Title (Opaque White)
-		g.drawCenteredString(this.font, this.title, layout.centerX(), layout.y(12), 0xFFFFFFFF);
+		g.centeredText(this.font, this.title, layout.centerX(), layout.y(12), 0xFFFFFFFF);
 
 		// Draw Labels & Values (Opaque Colors)
-		g.drawString(this.font, "Max Party Size:", layout.x(15), layout.y(141), 0xFFA0A0A0);
-		g.drawCenteredString(this.font, String.valueOf(this.maxPartySize), layout.x(255), layout.y(141), 0xFFFFFFFF);
+		g.text(this.font, "Max Party Size:", layout.x(15), layout.y(141), 0xFFA0A0A0);
+		g.centeredText(this.font, String.valueOf(this.maxPartySize), layout.x(255), layout.y(141), 0xFFFFFFFF);
 
-		g.drawString(this.font, "Filled Slots:", layout.x(15), layout.y(163), 0xFFA0A0A0);
-		g.drawCenteredString(this.font, String.valueOf(this.filledSlots), layout.x(255), layout.y(163), 0xFFFFFFFF);
+		g.text(this.font, "Filled Slots:", layout.x(15), layout.y(163), 0xFFA0A0A0);
+		g.centeredText(this.font, String.valueOf(this.filledSlots), layout.x(255), layout.y(163), 0xFFFFFFFF);
 
 		// Draw Added Members if present
 		if (!addedMembers.isEmpty()) {
@@ -365,14 +368,14 @@ public final class PartyCreateScreen extends EdenReferenceScreen {
 			if (this.font.width(membersText) > layout.w(255)) {
 				membersText = "§aMembers: §f" + addedMembers.size() + " added";
 			}
-			g.drawString(this.font, membersText, layout.x(15), layout.y(208), 0xFFFFFFFF);
+			g.text(this.font, membersText, layout.x(15), layout.y(208), 0xFFFFFFFF);
 		}
 
-		g.drawString(this.font, "Party Note:", layout.x(15), layout.y(224), 0xFFA0A0A0);
+		g.text(this.font, "Party Note:", layout.x(15), layout.y(224), 0xFFA0A0A0);
 
 		// Draw Preview Message (Opaque Colors)
 		if (selectedTargets.isEmpty()) {
-			g.drawCenteredString(this.font, "Please select at least one target!", layout.centerX(), layout.y(266), 0xFFFF5555);
+			g.centeredText(this.font, "Please select at least one target!", layout.centerX(), layout.y(266), 0xFFFF5555);
 		} else {
 			String preview;
 			String scopeTag = sendToAlly ? "[Ally] " : "[Guild] ";
@@ -390,7 +393,7 @@ public final class PartyCreateScreen extends EdenReferenceScreen {
 				preview = scopeTag + String.join(" / ", shortNames) + " (" + occupancy() + "/4)";
 			}
 			boolean ready = getCreateDisabledReason() == null;
-			g.drawCenteredString(this.font, (ready ? "Ready: " : "Preview: ") + preview, layout.centerX(), layout.y(266), ready ? 0xFF55FF55 : 0xFFA0A0A0);
+			g.centeredText(this.font, (ready ? "Ready: " : "Preview: ") + preview, layout.centerX(), layout.y(266), ready ? 0xFF55FF55 : 0xFFA0A0A0);
 		}
 		popReferencePose(g);
 
@@ -410,13 +413,13 @@ public final class PartyCreateScreen extends EdenReferenceScreen {
 		return btn != null && mouseX >= btn.getX() && mouseX <= btn.getX() + btn.getWidth() && mouseY >= btn.getY() && mouseY <= btn.getY() + btn.getHeight();
 	}
 
-	private void drawButtonIcon(GuiGraphics g, Button btn, Identifier icon) {
+	private void drawButtonIcon(GuiGraphicsExtractor g, Button btn, Identifier icon) {
 		if (btn != null && icon != null) {
 			int size = Math.max(8, btn.getHeight() - 4);
 			g.pose().pushMatrix();
 			g.pose().translate(btn.getX() + 2, btn.getY() + 2);
 			g.pose().scale(size / 64.0f, size / 64.0f);
-			g.blit(RenderPipelines.GUI_TEXTURED, icon, 0, 0, 0.0f, 0.0f, 64, 64, 64, 64);
+			g.blit(GuiPipeline.TEXTURED, icon, 0, 0, 0.0f, 0.0f, 64, 64, 64, 64);
 			g.pose().popMatrix();
 		}
 	}

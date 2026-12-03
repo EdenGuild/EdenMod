@@ -13,7 +13,7 @@ import net.minecraft.network.protocol.game.ServerboundContainerClickPacket;
 import net.minecraft.network.protocol.game.ServerboundContainerClosePacket;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
-import net.minecraft.world.inventory.ClickType;
+import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import tel.eden.mod.EdenLogger;
@@ -72,7 +72,7 @@ public final class BackgroundContainerSession {
 		if (owner == null || owner.isBlank() || expectedTitle == null || menuSlotCount <= 0 || mc.player == null || mc.getConnection() == null) {
 			return false;
 		}
-		if (mc.screen instanceof AbstractContainerScreen<?>) {
+		if (mc.gui.screen() instanceof AbstractContainerScreen<?>) {
 			return false;
 		}
 		if (open || !this.owner.isEmpty()) {
@@ -113,7 +113,7 @@ public final class BackgroundContainerSession {
 		if (mc.player == null) {
 			return;
 		}
-		if (mc.screen instanceof tel.eden.mod.gui.BackgroundProgressScreen) {
+		if (mc.gui.screen() instanceof tel.eden.mod.gui.BackgroundProgressScreen) {
 			if (mc.player.containerMenu != mc.player.inventoryMenu && mc.getConnection() != null) {
 				mc.getConnection().send(new ServerboundContainerClosePacket(mc.player.containerMenu.containerId));
 				mc.player.containerMenu = mc.player.inventoryMenu;
@@ -146,7 +146,7 @@ public final class BackgroundContainerSession {
 		var changedSlots = new Int2ObjectOpenHashMap<HashedStack>();
 		changedSlots.put(slot, HashedStack.create(new ItemStack(Items.AIR), hashGenerator));
 		HashedStack carried = HashedStack.create(clicked, hashGenerator);
-		mc.getConnection().send(new ServerboundContainerClickPacket(mc.player.inventoryMenu.containerId, 0, (short) slot, (byte) 0, ClickType.PICKUP, changedSlots, carried));
+		mc.getConnection().send(new ServerboundContainerClickPacket(mc.player.inventoryMenu.containerId, 0, (short) slot, (byte) 0, ContainerInput.PICKUP, changedSlots, carried));
 		return true;
 	}
 
@@ -177,7 +177,7 @@ public final class BackgroundContainerSession {
 	}
 
 	/** Send a packet-level GUI click without creating a visible client screen. */
-	public boolean click(int slot, int button, ClickType clickType) {
+	public boolean click(int slot, int button, ContainerInput clickType) {
 		Minecraft mc = Minecraft.getInstance();
 		if (!open || aborted || slot < 0 || slot >= menuSlotCount || slot >= items.size() || mc.getConnection() == null) {
 			return false;
@@ -262,7 +262,7 @@ public final class BackgroundContainerSession {
 		if (mc.player == null) {
 			return "no player";
 		}
-		String screen = mc.screen == null ? "none" : mc.screen.getClass().getName();
+		String screen = mc.gui.screen() == null ? "none" : mc.gui.screen().getClass().getName();
 		long untilCommands = Math.max(0L, WORLD_COMMAND_GRACE_MS - (System.currentTimeMillis() - joinedAt));
 		return "screen=" + screen + ", containerId=" + mc.player.containerMenu.containerId + ", inventoryMenu=" + (mc.player.containerMenu == mc.player.inventoryMenu) + ", observedServerContainerId=" + observedServerContainerId + ", observedServerTitle='" + observedServerTitle + "', commandGraceMs=" + untilCommands;
 	}

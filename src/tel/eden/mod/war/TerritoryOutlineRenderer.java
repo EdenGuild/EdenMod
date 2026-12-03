@@ -1,7 +1,7 @@
 package tel.eden.mod.war;
 
 import com.mojang.blaze3d.platform.InputConstants;
-import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
@@ -11,12 +11,11 @@ import net.minecraft.gizmos.GizmoStyle;
 import net.minecraft.gizmos.Gizmos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.phys.Vec3;
-import org.lwjgl.glfw.GLFW;
 
 /**
  * Draws the boundary of the territory the player is standing in as a flat, full-height
  * wall using the per-frame debug gizmos (added during
- * {@code WorldRenderEvents.AFTER_ENTITIES}).
+ * {@code LevelRenderEvents.BEFORE_GIZMOS}).
  *
  * <p>A keybind (comma by default) toggles it on. While on, it always shows the border of
  * the player's <em>current</em> territory as four full-height translucent walls (world
@@ -51,7 +50,7 @@ public final class TerritoryOutlineRenderer {
 	private static boolean enabled;
 
 	public static void register(KeyMapping.Category category) {
-		key = KeyBindingHelper.registerKeyBinding(new KeyMapping("key.edenmod.toggle_territory_outlines", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_COMMA, category));
+		key = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.edenmod.toggle_territory_outlines", InputConstants.Type.KEYBOARD, InputConstants.KEY_COMMA, category));
 	}
 
 	public static void onTick(Minecraft mc) {
@@ -61,7 +60,7 @@ public final class TerritoryOutlineRenderer {
 		while (key.consumeClick()) {
 			enabled = !enabled;
 			if (mc.player != null) {
-				mc.player.displayClientMessage(Component.literal("Territory wall " + (enabled ? "enabled" : "disabled")).withStyle(enabled ? ChatFormatting.GREEN : ChatFormatting.RED), false);
+				mc.player.sendSystemMessage(Component.literal("Territory wall " + (enabled ? "enabled" : "disabled")).withStyle(enabled ? ChatFormatting.GREEN : ChatFormatting.RED));
 			}
 		}
 	}

@@ -116,7 +116,7 @@ public class ClientPacketListenerMixin {
 		if (!minecraft.isSameThread()) {
 			return;
 		}
-		if (minecraft.screen instanceof tel.eden.mod.map.TerritoryManageMapScreen scr) {
+		if (minecraft.gui.screen() instanceof tel.eden.mod.map.TerritoryManageMapScreen scr) {
 			scr.onContainerContent(packet.containerId(), packet.items());
 		} else {
 			tel.eden.mod.map.TerritoryManageMapScreen.onBackRedirectContainerContent(minecraft, packet.containerId(), packet.items());
@@ -141,7 +141,7 @@ public class ClientPacketListenerMixin {
 		if (!minecraft.isSameThread()) {
 			return;
 		}
-		if (minecraft.screen instanceof tel.eden.mod.map.TerritoryManageMapScreen scr) {
+		if (minecraft.gui.screen() instanceof tel.eden.mod.map.TerritoryManageMapScreen scr) {
 			scr.onContainerSlot(packet.getContainerId(), packet.getSlot(), packet.getItem());
 		} else {
 			tel.eden.mod.map.TerritoryManageMapScreen.onBackRedirectContainerSlot(minecraft, packet.getContainerId(), packet.getSlot(), packet.getItem());
@@ -198,7 +198,7 @@ public class ClientPacketListenerMixin {
 			minecraft.execute(() -> {
 				Minecraft mc = Minecraft.getInstance();
 				if (mc.player != null) {
-					mc.player.displayClientMessage(finalModified, false);
+					mc.player.sendSystemMessage(finalModified);
 				}
 			});
 		}

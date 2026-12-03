@@ -11,7 +11,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.entity.state.AvatarRenderState;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
-import net.minecraft.client.renderer.state.CameraRenderState;
+import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.phys.Vec3;
 import tel.eden.mod.EdenModClient;
@@ -98,7 +98,7 @@ public final class PartyHealthBarRenderer {
 		float effectiveScale = NAMETAG_SCALE * scaleFactor * distanceMultiplier;
 		float yOffset = computeWorldYOffset(state);
 		poseStack.translate(attachment.x, attachment.y + yOffset, attachment.z);
-		poseStack.mulPose(cameraRenderState.orientation);
+		poseStack.mulPose(new org.joml.Matrix4f().rotation(cameraRenderState.orientation));
 		poseStack.scale(effectiveScale, -effectiveScale, effectiveScale);
 
 		submitEdenBar(submitNodeCollector, poseStack, uuid, health, config);

@@ -158,7 +158,7 @@ EdenMod stores its configuration and update-related files within the Minecraft i
 
 ### Prerequisites
 
-- JDK 21
+- JDK 25
 - Git
 - [pre-commit](https://pre-commit.com/) (recommended for contributors)
 

@@ -22,11 +22,10 @@ import net.minecraft.client.renderer.entity.state.DisplayEntityRenderState;
 import net.minecraft.client.renderer.entity.state.EntityRenderState;
 import net.minecraft.client.renderer.entity.state.HumanoidRenderState;
 import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
-import net.minecraft.client.renderer.state.CameraRenderState;
+import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.client.renderer.special.PlayerHeadSpecialRenderer;
 import net.minecraft.world.entity.Display;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
@@ -82,7 +81,7 @@ class BabyPlayerHeadMixin {
 // Scaling here therefore keeps armour and the outer skin layer attached to the model.
 @Mixin(LivingEntityRenderer.class)
 class BabyPlayerScaleMixin {
-	@Inject(method = "submit(Lnet/minecraft/client/renderer/entity/state/LivingEntityRenderState;Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;Lnet/minecraft/client/renderer/state/CameraRenderState;)V", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/entity/LivingEntityRenderer;scale(Lnet/minecraft/client/renderer/entity/state/LivingEntityRenderState;Lcom/mojang/blaze3d/vertex/PoseStack;)V"))
+	@Inject(method = "submit(Lnet/minecraft/client/renderer/entity/state/LivingEntityRenderState;Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;Lnet/minecraft/client/renderer/state/level/CameraRenderState;)V", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/entity/LivingEntityRenderer;scale(Lnet/minecraft/client/renderer/entity/state/LivingEntityRenderState;Lcom/mojang/blaze3d/vertex/PoseStack;)V"))
 	private void edenmod$scalePlayerModel(LivingEntityRenderState state, PoseStack poseStack, SubmitNodeCollector submitNodeCollector, CameraRenderState cameraState, CallbackInfo ci) {
 		if (EdenMenuScreen.isBabyModeEnabled() && state instanceof AvatarRenderState avatarState && BabyPlayerEmoteTracker.isActualPlayer(avatarState)) {
 			float scale = EdenMenuScreen.BABY_PLAYER_SCALE;
@@ -139,7 +138,7 @@ class BabyPlayerShadowMixin {
 // do not pass through the player renderer, so their position and size are handled here.
 @Mixin(DisplayRenderer.class)
 abstract class BabyPlayerEmoteDisplayMixin {
-	@Inject(method = "submit(Lnet/minecraft/client/renderer/entity/state/DisplayEntityRenderState;Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;Lnet/minecraft/client/renderer/state/CameraRenderState;)V", at = @At("HEAD"))
+	@Inject(method = "submit(Lnet/minecraft/client/renderer/entity/state/DisplayEntityRenderState;Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;Lnet/minecraft/client/renderer/state/level/CameraRenderState;)V", at = @At("HEAD"))
 	private void edenmod$beginDisplaySubmission(DisplayEntityRenderState state, PoseStack poseStack, SubmitNodeCollector submitNodeCollector, CameraRenderState cameraState, CallbackInfo ci) {
 		if (EdenMenuScreen.isBabyModeEnabled()) {
 			BabyPlayerEmoteTracker.beginDisplaySubmission(state);
@@ -156,7 +155,7 @@ abstract class BabyPlayerEmoteDisplayMixin {
 		((EdenDisplayState) state).edenmod$setSourceDisplay(display);
 	}
 
-	@Inject(method = "submit(Lnet/minecraft/client/renderer/entity/state/DisplayEntityRenderState;Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;Lnet/minecraft/client/renderer/state/CameraRenderState;)V", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/entity/DisplayRenderer;submitInner(Lnet/minecraft/client/renderer/entity/state/DisplayEntityRenderState;Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;IF)V"))
+	@Inject(method = "submit(Lnet/minecraft/client/renderer/entity/state/DisplayEntityRenderState;Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;Lnet/minecraft/client/renderer/state/level/CameraRenderState;)V", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/entity/DisplayRenderer;submitInner(Lnet/minecraft/client/renderer/entity/state/DisplayEntityRenderState;Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;IF)V"))
 	private void edenmod$scaleWynncraftEmoteDisplay(DisplayEntityRenderState state, PoseStack poseStack, SubmitNodeCollector submitNodeCollector, CameraRenderState cameraState, CallbackInfo ci) {
 		if (!EdenMenuScreen.isBabyModeEnabled()) {
 			return;
@@ -178,11 +177,11 @@ abstract class BabyPlayerEmoteDisplayMixin {
 		long renderStamp = BabyPlayerEmoteTracker.currentRenderStamp();
 		Vec3 ownerPosition = owner.getPosition(partialTick);
 		Vec3 worldPivot = BabyPlayerEmoteTracker.scalePivotForRender(owner, renderStamp, ownerPosition, partialTick);
-		Vec3 pivot = worldPivot.subtract(minecraft.gameRenderer.getMainCamera().position());
+		Vec3 pivot = worldPivot.subtract(minecraft.gameRenderer.mainCamera().position());
 		edenmod$scaleAboutPivot(poseStack, pivot, EdenMenuScreen.BABY_PLAYER_SCALE);
 	}
 
-	@Inject(method = "submit(Lnet/minecraft/client/renderer/entity/state/DisplayEntityRenderState;Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;Lnet/minecraft/client/renderer/state/CameraRenderState;)V", at = @At("RETURN"))
+	@Inject(method = "submit(Lnet/minecraft/client/renderer/entity/state/DisplayEntityRenderState;Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;Lnet/minecraft/client/renderer/state/level/CameraRenderState;)V", at = @At("RETURN"))
 	private void edenmod$endDisplaySubmission(DisplayEntityRenderState state, PoseStack poseStack, SubmitNodeCollector submitNodeCollector, CameraRenderState cameraState, CallbackInfo ci) {
 		BabyPlayerEmoteTracker.endDisplaySubmission();
 	}
@@ -241,8 +240,8 @@ class BabyPlayerEmoteMixin {
 	@Final
 	private SkullModelBase modelBase;
 
-	@Inject(method = "submit(Lnet/minecraft/client/renderer/PlayerSkinRenderCache$RenderInfo;Lnet/minecraft/world/item/ItemDisplayContext;Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;IIZI)V", at = @At("HEAD"), cancellable = true)
-	private void edenmod$scaleWynncraftEmotePart(PlayerSkinRenderCache.RenderInfo renderInfo, ItemDisplayContext displayContext, PoseStack poseStack, SubmitNodeCollector submitNodeCollector, int packedLight, int packedOverlay, boolean hasFoil, int color, CallbackInfo ci, @Share("edenmod$posePushed") LocalBooleanRef posePushed) {
+	@Inject(method = "submit(Lnet/minecraft/client/renderer/PlayerSkinRenderCache$RenderInfo;Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;IIZI)V", at = @At("HEAD"), cancellable = true)
+	private void edenmod$scaleWynncraftEmotePart(PlayerSkinRenderCache.RenderInfo renderInfo, PoseStack poseStack, SubmitNodeCollector submitNodeCollector, int packedLight, int packedOverlay, boolean hasFoil, int color, CallbackInfo ci, @Share("edenmod$posePushed") LocalBooleanRef posePushed) {
 		if (EDENMOD_EMOTE_RENDER_DEPTH.get() > 0 || !EdenMenuScreen.isBabyModeEnabled()) {
 			return;
 		}
@@ -273,7 +272,7 @@ class BabyPlayerEmoteMixin {
 		}
 		BabyPlayerEmoteTracker.markActive(owner.getUUID());
 
-		Vec3 cameraPosition = minecraft.gameRenderer.getMainCamera().position();
+		Vec3 cameraPosition = minecraft.gameRenderer.mainCamera().position();
 		float partialTick = minecraft.getDeltaTracker().getGameTimeDeltaPartialTick(false);
 		double decodedY = edenmod$decodeEmoteY(encodedY);
 		long renderStamp = BabyPlayerEmoteTracker.currentRenderStamp();
@@ -309,8 +308,8 @@ class BabyPlayerEmoteMixin {
 		EDENMOD_EMOTE_RENDER_DEPTH.set(EDENMOD_EMOTE_RENDER_DEPTH.get() + 1);
 	}
 
-	@Inject(method = "submit(Lnet/minecraft/client/renderer/PlayerSkinRenderCache$RenderInfo;Lnet/minecraft/world/item/ItemDisplayContext;Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;IIZI)V", at = @At("RETURN"))
-	private void edenmod$restoreWynncraftEmotePart(PlayerSkinRenderCache.RenderInfo renderInfo, ItemDisplayContext displayContext, PoseStack poseStack, SubmitNodeCollector submitNodeCollector, int packedLight, int packedOverlay, boolean hasFoil, int color, CallbackInfo ci, @Share("edenmod$posePushed") LocalBooleanRef posePushed) {
+	@Inject(method = "submit(Lnet/minecraft/client/renderer/PlayerSkinRenderCache$RenderInfo;Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;IIZI)V", at = @At("RETURN"))
+	private void edenmod$restoreWynncraftEmotePart(PlayerSkinRenderCache.RenderInfo renderInfo, PoseStack poseStack, SubmitNodeCollector submitNodeCollector, int packedLight, int packedOverlay, boolean hasFoil, int color, CallbackInfo ci, @Share("edenmod$posePushed") LocalBooleanRef posePushed) {
 		if (posePushed.get()) {
 			EDENMOD_EMOTE_RENDER_DEPTH.set(Math.max(0, EDENMOD_EMOTE_RENDER_DEPTH.get() - 1));
 			poseStack.popPose();

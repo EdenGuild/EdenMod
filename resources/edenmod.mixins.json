@@ -2,7 +2,7 @@
   "required": true,
   "minVersion": "0.8",
   "package": "tel.eden.mod.mixin",
-  "compatibilityLevel": "JAVA_21",
+  "compatibilityLevel": "JAVA_25",
   "client": [
     "AbstractContainerScreenMixin",
     "AvatarRendererMixin",
@@ -31,9 +31,10 @@
     "ItemEntityRenderStateMixin",
     "ItemRenderMixin",
     "LivingEntityRendererMixin",
-    "MinecraftMixin",
+    "GuiScreenSwitchMixin",
     "OptionsMixin",
-    "PlayerTabOverlayAccessor"
+    "PlayerTabOverlayAccessor",
+    "SlotTooltipMixin"
   ],
   "injectors": {
     "defaultRequire": 1

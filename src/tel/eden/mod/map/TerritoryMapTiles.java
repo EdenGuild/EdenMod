@@ -1,5 +1,6 @@
 package tel.eden.mod.map;
 
+import tel.eden.mod.util.DynamicTextures;
 import com.mojang.blaze3d.platform.NativeImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -29,7 +30,6 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.resources.Identifier;
 import tel.eden.mod.EdenLogger;
 import tel.eden.mod.map.TerritoryMapData.MapTileSpec;
@@ -155,9 +155,8 @@ public final class TerritoryMapTiles {
 		}
 		Identifier id = Identifier.parse("edenmod:territory_map_tile_" + spec.md5());
 		try {
-			DynamicTexture tex = TerritoryMapTexture.createClampedTexture("edenmod:territory_map_tile_" + spec.md5(), pending);
 			var tm = mc.getTextureManager();
-			tm.register(id, tex);
+			DynamicTextures.register(id, "edenmod:territory_map_tile_" + spec.md5(), pending, true);
 			UPLOADED_TILES.put(spec.md5(), id);
 			while (UPLOADED_TILES.size() > MAX_GPU_TILES) {
 				Iterator<Map.Entry<String, Identifier>> it = UPLOADED_TILES.entrySet().iterator();

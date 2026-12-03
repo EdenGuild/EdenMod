@@ -30,7 +30,7 @@ import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
-import org.lwjgl.glfw.GLFW;
+import com.mojang.blaze3d.platform.InputConstants;
 import support.Failures;
 import support.Output;
 import support.Worlds;
@@ -130,7 +130,7 @@ public final class ScreensGameTest implements FabricClientGameTest {
 				context.getInput().resizeWindow(setup.width(), setup.height());
 				context.runOnClient(client -> {
 					client.options.guiScale().set(setup.guiScale());
-					client.resizeDisplay();
+					client.resizeGui();
 				});
 				context.waitTicks(5);
 				int[] actual = context.computeOnClient(client -> new int[]{client.getWindow().getWidth(), client.getWindow().getHeight()});
@@ -140,14 +140,14 @@ public final class ScreensGameTest implements FabricClientGameTest {
 				}
 				for (Spec spec : specs) {
 					String label = spec.name() + " at " + setup.label();
-					context.runOnClient(client -> client.setScreen(spec.factory().apply(null, EdenModClient.instance())));
+					context.runOnClient(client -> client.gui.setScreen(spec.factory().apply(null, EdenModClient.instance())));
 					context.waitTicks(5);
 					problems.addAll(context.computeOnClient(client -> inspect(client, spec, label)));
 					Output.keepScreenshot(context.takeScreenshot(spec.name() + "-" + setup.label()));
 					// The progress screens hold themselves up for a run that never happens here.
 					context.runOnClient(client -> {
 						ProgressScreenGuard.releaseAll();
-						client.setScreen(null);
+						client.gui.setScreen(null);
 					});
 				}
 			}
@@ -180,14 +180,14 @@ public final class ScreensGameTest implements FabricClientGameTest {
 			Screen[] opened = new Screen[2];
 			context.runOnClient(client -> {
 				opened[0] = new EdenMenuScreen();
-				client.setScreen(opened[0]);
+				client.gui.setScreen(opened[0]);
 				opened[1] = spec.factory().apply(opened[0], EdenModClient.instance());
-				client.setScreen(opened[1]);
+				client.gui.setScreen(opened[1]);
 			});
 			context.waitTicks(3);
-			context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
+			context.getInput().pressKey(InputConstants.KEY_ESCAPE);
 			context.waitTicks(3);
-			Screen now = context.computeOnClient(client -> client.screen);
+			Screen now = context.computeOnClient(client -> client.gui.screen());
 			if (shouldStay && now != opened[1]) {
 				problems.add(spec.name() + ": Escape closed a screen that must stay open (now showing " + describe(now) + ")");
 			} else if (!shouldStay && now != opened[0]) {
@@ -195,7 +195,7 @@ public final class ScreensGameTest implements FabricClientGameTest {
 			}
 			context.runOnClient(client -> {
 				ProgressScreenGuard.releaseAll();
-				client.setScreen(null);
+				client.gui.setScreen(null);
 			});
 		}
 		for (String missing : wanted) {
@@ -361,7 +361,7 @@ public final class ScreensGameTest implements FabricClientGameTest {
 
 	private static List<String> inspect(Minecraft client, Spec spec, String label) {
 		List<String> problems = new ArrayList<>();
-		Screen screen = client.screen;
+		Screen screen = client.gui.screen();
 		if (screen == null || !screen.getClass().getSimpleName().equals(spec.name())) {
 			problems.add(label + ": expected " + spec.name() + " to be open but found " + describe(screen));
 			return problems;
@@ -377,7 +377,7 @@ public final class ScreensGameTest implements FabricClientGameTest {
 		}
 		List<AbstractWidget> widgets = new ArrayList<>();
 		for (GuiEventListener child : screen.children()) {
-			if (child instanceof AbstractWidget widget && widget.visible) {
+			if (child instanceof AbstractWidget widget && widget.isVisible()) {
 				widgets.add(widget);
 			}
 		}

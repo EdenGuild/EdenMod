@@ -59,7 +59,7 @@ public final class AttackMenuScraper {
 		if (slot != DEFENSE_SLOT) {
 			return;
 		}
-		String territory = mc.screen instanceof AbstractContainerScreen<?> screen ? attackTargetTitle(screen) : null;
+		String territory = mc.gui.screen() instanceof AbstractContainerScreen<?> screen ? attackTargetTitle(screen) : null;
 		if (territory == null && containerId == attackContainerId) {
 			territory = attackContainerTerritory;
 		}
@@ -92,7 +92,7 @@ public final class AttackMenuScraper {
 
 	/** Client-thread tick: if the attack menu is open, scrape + relay slot 13's defence. */
 	public static void onTick(Minecraft mc) {
-		if (!(mc.screen instanceof AbstractContainerScreen<?> screen)) {
+		if (!(mc.gui.screen() instanceof AbstractContainerScreen<?> screen)) {
 			resetLastReading();
 			return;
 		}

@@ -44,7 +44,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.network.chat.Style;
 import net.minecraft.world.inventory.AbstractContainerMenu;
-import net.minecraft.world.inventory.ClickType;
+import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.ItemLore;
 import tel.eden.mod.EdenLogger;
@@ -1183,7 +1183,7 @@ public final class GuildRewards {
 			return false;
 		}
 		onClientRun(() -> {
-			if (!backgroundSession.prepareInPlaceTransition(title -> title.contains("Manage") || title.contains("Members"), MENU_SLOT_COUNT) || !backgroundSession.click(OPEN_MEMBERS_SLOT, 0, ClickType.PICKUP)) {
+			if (!backgroundSession.prepareInPlaceTransition(title -> title.contains("Manage") || title.contains("Members"), MENU_SLOT_COUNT) || !backgroundSession.click(OPEN_MEMBERS_SLOT, 0, ContainerInput.PICKUP)) {
 				backgroundSession.close();
 			}
 		});
@@ -1973,25 +1973,25 @@ public final class GuildRewards {
 
 	private void click(int slot) {
 		if (backgroundSession.isOwnedBy("guild rewards")) {
-			backgroundSession.click(slot, 0, ClickType.PICKUP);
+			backgroundSession.click(slot, 0, ContainerInput.PICKUP);
 			return;
 		}
 		Minecraft mc = Minecraft.getInstance();
 		AbstractContainerMenu menu = menu();
 		if (mc.gameMode != null && mc.player != null && menu != null) {
-			mc.gameMode.handleInventoryMouseClick(menu.containerId, slot, 0, ClickType.PICKUP, mc.player);
+			mc.gameMode.handleContainerInput(menu.containerId, slot, 0, ContainerInput.PICKUP, mc.player);
 		}
 	}
 
 	private void swapHotbar(int slot, int hotbar) {
 		if (backgroundSession.isOwnedBy("guild rewards")) {
-			backgroundSession.click(slot, hotbar, ClickType.SWAP);
+			backgroundSession.click(slot, hotbar, ContainerInput.SWAP);
 			return;
 		}
 		Minecraft mc = Minecraft.getInstance();
 		AbstractContainerMenu menu = menu();
 		if (mc.gameMode != null && mc.player != null && menu != null) {
-			mc.gameMode.handleInventoryMouseClick(menu.containerId, slot, hotbar, ClickType.SWAP, mc.player);
+			mc.gameMode.handleContainerInput(menu.containerId, slot, hotbar, ContainerInput.SWAP, mc.player);
 		}
 	}
 
@@ -2415,7 +2415,7 @@ public final class GuildRewards {
 		Minecraft mc = Minecraft.getInstance();
 		mc.execute(() -> {
 			if (mc.player != null) {
-				mc.player.displayClientMessage(message, false);
+				mc.player.sendSystemMessage(message);
 			}
 		});
 	}

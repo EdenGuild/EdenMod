@@ -6,7 +6,7 @@ import java.util.List;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.LerpingBossEvent;
 import net.minecraft.network.chat.Component;
 import tel.eden.mod.config.BridgeConfig;
@@ -74,7 +74,7 @@ public final class WarDPS {
 		if (mc.level == null) {
 			return;
 		}
-		var events = ((BossHealthOverlayAccessor) mc.gui.getBossOverlay()).edenmod$events();
+		var events = ((BossHealthOverlayAccessor) mc.gui.hud.getBossOverlay()).edenmod$events();
 		for (LerpingBossEvent event : events.values()) {
 			String text = clean(event.getName().getString());
 			if (text.contains("Tower")) {
@@ -103,7 +103,7 @@ public final class WarDPS {
 		}
 	}
 
-	public static void render(BridgeConfig config, GuiGraphics graphics) {
+	public static void render(BridgeConfig config, GuiGraphicsExtractor graphics) {
 		if (!config.warDpsHud || System.currentTimeMillis() - lastTimeInWar > IN_WAR_WINDOW_MS) {
 			return;
 		}
@@ -215,13 +215,13 @@ public final class WarDPS {
 			if (mc.player == null) {
 				return;
 			}
-			mc.player.displayClientMessage(Component.literal("Time in war: " + formatSeconds(timeInWar)).withStyle(ChatFormatting.LIGHT_PURPLE), false);
-			mc.player.displayClientMessage(Component.literal("Average DPS: " + readable(averageDps)).withStyle(ChatFormatting.LIGHT_PURPLE), false);
+			mc.player.sendSystemMessage(Component.literal("Time in war: " + formatSeconds(timeInWar)).withStyle(ChatFormatting.LIGHT_PURPLE));
+			mc.player.sendSystemMessage(Component.literal("Average DPS: " + readable(averageDps)).withStyle(ChatFormatting.LIGHT_PURPLE));
 			if (!initial.isEmpty()) {
-				mc.player.displayClientMessage(Component.literal("Initial tower: " + initial).withStyle(ChatFormatting.LIGHT_PURPLE), false);
+				mc.player.sendSystemMessage(Component.literal("Initial tower: " + initial).withStyle(ChatFormatting.LIGHT_PURPLE));
 			}
 			if (!won && !fin.isEmpty()) {
-				mc.player.displayClientMessage(Component.literal("Final tower: " + fin).withStyle(ChatFormatting.LIGHT_PURPLE), false);
+				mc.player.sendSystemMessage(Component.literal("Final tower: " + fin).withStyle(ChatFormatting.LIGHT_PURPLE));
 			}
 		});
 		// Attendance is reported only on a captured war (see WarTracker).

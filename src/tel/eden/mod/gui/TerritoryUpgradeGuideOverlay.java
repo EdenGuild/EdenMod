@@ -3,7 +3,7 @@ package tel.eden.mod.gui;
 import java.util.HashSet;
 import java.util.Set;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 
 /**
  * Renders visual guide overlays: pixel-art pulsing circles, pixel-art checkmarks, and clicks-remaining badges.
@@ -31,19 +31,19 @@ public final class TerritoryUpgradeGuideOverlay {
 		return CHECKMARK_ROWS[y].charAt(x);
 	}
 
-	public static void renderGreenCheckmark(GuiGraphics graphics, int centerX, int centerY) {
+	public static void renderGreenCheckmark(GuiGraphicsExtractor graphics, int centerX, int centerY) {
 		renderPixelCheckmark(graphics, centerX, centerY, 0xFF5CFF5C, 0xFF32D632, 0xFF1EA31E);
 	}
 
-	public static void renderSoftSlotCheckmark(GuiGraphics graphics, int x, int y) {
+	public static void renderSoftSlotCheckmark(GuiGraphicsExtractor graphics, int x, int y) {
 		renderMask(graphics, MINI_CHECKMARK_ROWS, MINI_CHECKMARK_W, MINI_CHECKMARK_H, x, y, 0x880C180C, 0xD866F266, 0xD834C834, 0xD8249E24);
 	}
 
-	public static void renderPixelCheckmark(GuiGraphics graphics, int centerX, int centerY, int hiColor, int midColor, int loColor) {
+	public static void renderPixelCheckmark(GuiGraphicsExtractor graphics, int centerX, int centerY, int hiColor, int midColor, int loColor) {
 		renderMask(graphics, CHECKMARK_ROWS, CHECKMARK_W, CHECKMARK_H, centerX - CHECKMARK_W / 2, centerY - CHECKMARK_H / 2, PIXEL_OUTLINE, hiColor, midColor, loColor);
 	}
 
-	private static void renderMask(GuiGraphics graphics, String[] rows, int w, int h, int x0, int y0, int outlineColor, int hiColor, int midColor, int loColor) {
+	private static void renderMask(GuiGraphicsExtractor graphics, String[] rows, int w, int h, int x0, int y0, int outlineColor, int hiColor, int midColor, int loColor) {
 		for (int py = 0; py < h; py++) {
 			String row = rows[py];
 			int runStart = -1;
@@ -106,11 +106,11 @@ public final class TerritoryUpgradeGuideOverlay {
 		return 0;
 	}
 
-	public static void renderTargetPulse(GuiGraphics graphics, int slotX, int slotY) {
+	public static void renderTargetPulse(GuiGraphicsExtractor graphics, int slotX, int slotY) {
 		renderTargetPulse(graphics, slotX, slotY, 16, 16);
 	}
 
-	public static void renderTargetPulse(GuiGraphics graphics, int x, int y, int width, int height) {
+	public static void renderTargetPulse(GuiGraphicsExtractor graphics, int x, int y, int width, int height) {
 		if (width <= 0 || height <= 0) {
 			return;
 		}
@@ -140,7 +140,7 @@ public final class TerritoryUpgradeGuideOverlay {
 		}
 	}
 
-	public static void renderClickBadge(GuiGraphics graphics, Font font, int slotX, int slotY, int diff, boolean matches) {
+	public static void renderClickBadge(GuiGraphicsExtractor graphics, Font font, int slotX, int slotY, int diff, boolean matches) {
 		if (matches || diff == 0) {
 			renderSoftSlotCheckmark(graphics, slotX + 10, slotY - 1);
 		} else {
@@ -152,12 +152,12 @@ public final class TerritoryUpgradeGuideOverlay {
 			int by = slotY;
 
 			graphics.fill(bx, by, bx + bw, by + 9, 0xEE111111);
-			graphics.renderOutline(bx, by, bw, 9, color);
-			graphics.drawString(font, prefix + badge, bx + 2, by + 1, color);
+			graphics.outline(bx, by, bw, 9, color);
+			graphics.text(font, prefix + badge, bx + 2, by + 1, color);
 		}
 	}
 
-	public static int[] renderUpgradeGuideBanner(GuiGraphics graphics, Font font, int guiLeft, int guiTop, int xSize, String territory, tel.eden.mod.war.eco.TerritoryPreset preset, tel.eden.mod.war.eco.TerritoryPreset.TerritoryLoadout target, java.util.List<tel.eden.mod.war.eco.TerritoryContainerScanner.UpgradeSlotInfo> upgrades) {
+	public static int[] renderUpgradeGuideBanner(GuiGraphicsExtractor graphics, Font font, int guiLeft, int guiTop, int xSize, String territory, tel.eden.mod.war.eco.TerritoryPreset preset, tel.eden.mod.war.eco.TerritoryPreset.TerritoryLoadout target, java.util.List<tel.eden.mod.war.eco.TerritoryContainerScanner.UpgradeSlotInfo> upgrades) {
 		if (territory == null || preset == null) {
 			return null;
 		}
@@ -239,17 +239,17 @@ public final class TerritoryUpgradeGuideOverlay {
 		int bannerY = guiTop - bannerHeight - 4;
 
 		graphics.fill(bannerX, bannerY, bannerX + bannerWidth, bannerY + bannerHeight, 0xF012161E);
-		graphics.renderOutline(bannerX, bannerY, bannerWidth, bannerHeight, 0xFF3E4A5B);
+		graphics.outline(bannerX, bannerY, bannerWidth, bannerHeight, 0xFF3E4A5B);
 
-		graphics.drawString(font, header, bannerX + 8, bannerY + 4, 0xFFFFFFFF);
-		graphics.drawString(font, status, bannerX + 8, bannerY + 16, 0xFFFFFFFF);
+		graphics.text(font, header, bannerX + 8, bannerY + 4, 0xFFFFFFFF);
+		graphics.text(font, status, bannerX + 8, bannerY + 16, 0xFFFFFFFF);
 
 		int skipX = bannerX + bannerWidth - skipW - 4;
 		int skipY = bannerY + (bannerHeight - skipH) / 2;
 		graphics.fill(skipX, skipY, skipX + skipW, skipY + skipH, 0xFF18202A);
-		graphics.renderOutline(skipX, skipY, skipW, skipH, 0xFFFFAA00);
+		graphics.outline(skipX, skipY, skipW, skipH, 0xFFFFAA00);
 		int stx = skipX + (skipW - font.width("Skip")) / 2;
-		graphics.drawString(font, "§6Skip", stx, skipY + 5, 0xFFFFAA00);
+		graphics.text(font, "§6Skip", stx, skipY + 5, 0xFFFFAA00);
 
 		return new int[]{skipX, skipY, skipW, skipH};
 	}

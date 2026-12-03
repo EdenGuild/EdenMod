@@ -150,18 +150,18 @@ public final class BehaviourGameTest implements FabricClientGameTest {
 		context.runOnClient(client -> {
 			shown[0] = new GiftProgressScreen("Test Gift", () -> {
 			});
-			client.setScreen(shown[0]);
+			client.gui.setScreen(shown[0]);
 		});
 		GiftProgressScreen progress = shown[0];
 		context.waitTicks(3);
-		context.runOnClient(client -> client.setScreen(null));
-		context.runOnClient(client -> client.setScreen(new ChatScreen("", false)));
-		context.runOnClient(client -> client.setScreen(new InventoryScreen(client.player)));
+		context.runOnClient(client -> client.gui.setScreen(null));
+		context.runOnClient(client -> client.gui.setScreen(new ChatScreen("", false)));
+		context.runOnClient(client -> client.gui.setScreen(new InventoryScreen(client.player)));
 		context.waitTicks(3);
-		Screen during = context.computeOnClient(client -> client.screen);
+		Screen during = context.computeOnClient(client -> client.gui.screen());
 		context.runOnClient(client -> progress.onDone());
 		context.waitTicks(3);
-		Screen after = context.computeOnClient(client -> client.screen);
+		Screen after = context.computeOnClient(client -> client.gui.screen());
 		ProgressScreenGuard.releaseAll();
 		if (during != progress) {
 			throw new AssertionError("The progress screen was replaced mid-run by " + (during == null ? "no screen" : during.getClass().getSimpleName()));

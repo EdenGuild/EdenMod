@@ -30,7 +30,7 @@ public final class UnlockedEmoteDetector {
 	private static int tickCounter;
 
 	public static void onTick(Minecraft mc) {
-		if (mc.player == null || !(mc.screen instanceof AbstractContainerScreen<?> screen)) {
+		if (mc.player == null || !(mc.gui.screen() instanceof AbstractContainerScreen<?> screen)) {
 			return;
 		}
 		if (!screen.getTitle().getString().equals(EMOTES_TITLE)) {

@@ -1,18 +1,20 @@
 package tel.eden.mod.gui;
 
+import com.mojang.blaze3d.platform.InputConstants;
+import net.minecraft.client.gui.GuiPipeline;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractSliderButton;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.MouseButtonEvent;
-import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.pipeline.RenderPipelines;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import tel.eden.mod.EdenModClient;
@@ -106,7 +108,7 @@ public final class BridgeConfigScreen extends EdenScreen {
 		int dropW = cw - linkW - hudW - 12;
 
 		linkButton = this.addRenderableWidget(Button.builder(Component.literal("Link account"), button -> startLinkFlow()).bounds(cx, 92, linkW, 20).build());
-		this.addRenderableWidget(Button.builder(Component.literal("Edit HUD"), button -> this.minecraft.setScreen(new HudLayoutScreen(this, config))).bounds(cx + linkW + 6, 92, hudW, 20).build());
+		this.addRenderableWidget(Button.builder(Component.literal("Edit HUD"), button -> this.minecraft.gui.setScreen(new HudLayoutScreen(this, config))).bounds(cx + linkW + 6, 92, hudW, 20).build());
 
 		boolean observer = mod.isObserver();
 		if (observer && selectedCategory == Category.WAR) {
@@ -133,11 +135,11 @@ public final class BridgeConfigScreen extends EdenScreen {
 		int clearW = 20;
 		searchBox = new EditBox(this.font, cx, 117, cw - clearW - 4, 20, Component.literal("Search settings")) {
 			@Override
-			public void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-				super.renderWidget(g, mouseX, mouseY, partialTick);
+			public void extractWidgetRenderState(GuiGraphicsExtractor g) {
+				super.extractWidgetRenderState(g);
 				if (getValue().isEmpty()) {
 					// Match the 6px top offset (5px inside the 1px border) on the left edge.
-					g.drawString(BridgeConfigScreen.this.font, "Search settings...", getX() + 6, getY() + 6, 0xFFAAAAAA);
+					g.text(BridgeConfigScreen.this.font, "Search settings...", getX() + 6, getY() + 6, 0xFFAAAAAA);
 				}
 			}
 		};
@@ -162,7 +164,7 @@ public final class BridgeConfigScreen extends EdenScreen {
 			addToggleRow(Category.GENERAL, "Discord Bridge Messages", () -> config.discordBridgeMessages, v -> config.discordBridgeMessages = v, "On", "Off", true);
 		}
 		if (mod.isFullMember()) {
-			addButtonRow(Category.GENERAL, "Promotion cycle", () -> Component.literal("Open..."), () -> this.minecraft.setScreen(new PromotionCycleScreen(this, mod)), () -> {
+			addButtonRow(Category.GENERAL, "Promotion cycle", () -> Component.literal("Open..."), () -> this.minecraft.gui.setScreen(new PromotionCycleScreen(this, mod)), () -> {
 			});
 		}
 		addToggleRow(Category.GENERAL, "Traveler chat", () -> config.travelerChat, v -> {
@@ -257,7 +259,7 @@ public final class BridgeConfigScreen extends EdenScreen {
 			addToggleRow(Category.WAR, "Hide economy messages", () -> config.hideEconomyMessages, v -> config.hideEconomyMessages = v, "On", "Off", false);
 			addToggleRow(Category.WAR, "Territory loss sound", () -> config.territoryLossSound, v -> config.territoryLossSound = v, "On", "Off", false);
 			addToggleRow(Category.WAR, "Territory loss blacklist", () -> config.territoryLossBlacklistEnabled, v -> config.territoryLossBlacklistEnabled = v, "On", "Off", true);
-			addButtonRow(Category.WAR, "Territory blacklist", () -> Component.literal("Edit (" + config.territoryLossBlacklist.size() + ")"), () -> this.minecraft.setScreen(new TerritoryLossBlacklistScreen(this, config)), () -> config.territoryLossBlacklist = new ArrayList<>(BridgeConfig.DEFAULT_TERRITORY_LOSS_BLACKLIST));
+			addButtonRow(Category.WAR, "Territory blacklist", () -> Component.literal("Edit (" + config.territoryLossBlacklist.size() + ")"), () -> this.minecraft.gui.setScreen(new TerritoryLossBlacklistScreen(this, config)), () -> config.territoryLossBlacklist = new ArrayList<>(BridgeConfig.DEFAULT_TERRITORY_LOSS_BLACKLIST));
 			addToggleRow(Category.WAR, "Territory preset helper", () -> config.territoryMenuSuite, v -> config.territoryMenuSuite = v, "On", "Off", true);
 			if (!traveler) {
 				addToggleRow(Category.WAR, "Radiance tracker", () -> config.radianceTracker, v -> config.radianceTracker = v, "On", "Off", false);
@@ -282,7 +284,7 @@ public final class BridgeConfigScreen extends EdenScreen {
 		addCycleRow(Category.VISUALS, "Chat emote tools", () -> config.chatEmoteToolsMode.label(), () -> config.chatEmoteToolsMode = nextChatEmoteToolsMode(config.chatEmoteToolsMode), () -> config.chatEmoteToolsMode = BridgeConfig.ChatEmoteToolsMode.UI_AND_AUTO);
 		addToggleRow(Category.VISUALS, "Allow emote picker outside chat", () -> config.emotePickerOpenFromGameplay, v -> config.emotePickerOpenFromGameplay = v, "Allowed", "Chat only", true);
 		addToggleRow(Category.VISUALS, "Emote wheel", () -> config.emoteWheelEnabled, v -> config.emoteWheelEnabled = v, "On", "Off", true);
-		addButtonRow(Category.VISUALS, "Emote wheel favorites", () -> Component.literal("Edit..."), () -> this.minecraft.setScreen(new tel.eden.mod.emote.EmoteConfigScreen(this, config)), () -> {
+		addButtonRow(Category.VISUALS, "Emote wheel favorites", () -> Component.literal("Edit..."), () -> this.minecraft.gui.setScreen(new tel.eden.mod.emote.EmoteConfigScreen(this, config)), () -> {
 		});
 		addCycleRow(Category.VISUALS, "Game messages", () -> shortGameModeLabel(config.gameDisplayMode), () -> config.gameDisplayMode = nextGameMode(config.gameDisplayMode), () -> config.gameDisplayMode = BridgeConfig.GameDisplayMode.ALL);
 		PreviewSizeSlider slider = new PreviewSizeSlider(CONTROL_W, 20);
@@ -291,7 +293,7 @@ public final class BridgeConfigScreen extends EdenScreen {
 		addToggleRow(Category.VISUALS, "Custom item textures", () -> config.customItemTextures, v -> config.customItemTextures = v, "On", "Off", true);
 		addToggleRow(Category.VISUALS, "Consumable labels", () -> config.consumableLabels, v -> config.consumableLabels = v, "On", "Off", true);
 		addToggleRow(Category.VISUALS, "Dropped item scaling", () -> config.groundItemVisibility, v -> config.groundItemVisibility = v, "On", "Off", false);
-		addButtonRow(Category.VISUALS, "Dropped item rules", () -> Component.literal("Edit..."), () -> this.minecraft.setScreen(new GroundItemVisibilityScreen(this, config)), () -> config.groundItemVisibilityRules = new ArrayList<>());
+		addButtonRow(Category.VISUALS, "Dropped item rules", () -> Component.literal("Edit..."), () -> this.minecraft.gui.setScreen(new GroundItemVisibilityScreen(this, config)), () -> config.groundItemVisibilityRules = new ArrayList<>());
 		// ------------------------------------------------------------------------
 
 		this.addRenderableWidget(Button.builder(Component.literal("Done"), button -> onClose()).bounds(cx, this.height - 30, cw, 20).build());
@@ -354,8 +356,8 @@ public final class BridgeConfigScreen extends EdenScreen {
 			if (visible) {
 				visibleRows.add(row);
 			} else {
-				row.control.visible = false;
-				row.reset.visible = false;
+				row.control.setVisible(false);
+				row.reset.setVisible(false);
 				clearControlFocus(row);
 			}
 		}
@@ -387,7 +389,7 @@ public final class BridgeConfigScreen extends EdenScreen {
 	private void startLinkFlow() {
 		linkButton.setMessage(Component.literal("Opening browser..."));
 		linkButton.active = false;
-		mod.startLinkFlow(() -> this.minecraft.execute(() -> this.minecraft.setScreen(BridgeConfigScreen.create(parent, mod))));
+		mod.startLinkFlow(() -> this.minecraft.execute(() -> this.minecraft.gui.setScreen(BridgeConfigScreen.create(parent, mod))));
 	}
 
 	private static final String[] MEMBER_GAMES_LABELS = {"Guild only", "All", "Off"};
@@ -512,8 +514,8 @@ public final class BridgeConfigScreen extends EdenScreen {
 			int rowY = rowY(i);
 			boolean inView = rowInView(rowY);
 			SettingRow row = visibleRows.get(i);
-			row.control.visible = inView;
-			row.reset.visible = inView;
+			row.control.setVisible(inView);
+			row.reset.setVisible(inView);
 			if (inView) {
 				positionRow(row, rowY);
 			} else {
@@ -523,17 +525,19 @@ public final class BridgeConfigScreen extends EdenScreen {
 	}
 
 	@Override
-	public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-		super.renderBackground(g, mouseX, mouseY, partialTick);
+	public void extractBackground(GuiGraphicsExtractor g) {
+		super.extractBackground(g);
 		// The settings are rows of small text, so they sit on the same gray panel the other screens use.
 		EdenPanelLayout.drawPanel(g, contentX() - CONTENT_BACKDROP_MARGIN, 0, contentWidth() + CONTENT_BACKDROP_MARGIN * 2, this.height);
 	}
 
 	@Override
-	public void render(GuiGraphics g, int mouseX, int mouseY, float delta) {
+	public void extractRenderState(GuiGraphicsExtractor g) {
+		int mouseX = g.mouseX();
+		int mouseY = g.mouseY();
 		advanceScroll();
 		layoutRows();
-		super.render(g, mouseX, mouseY, delta);
+		super.extractRenderState(g);
 
 		int cx = contentX();
 		int cw = contentWidth();
@@ -543,17 +547,17 @@ public final class BridgeConfigScreen extends EdenScreen {
 
 		int logoWidth = 40;
 		int logoHeight = logoWidth * LOGO_H / LOGO_W;
-		g.blit(RenderPipelines.GUI_TEXTURED, LOGO_TEXTURE, centerX - (logoWidth / 2), 10, 0.0f, 0.0f, logoWidth, logoHeight, LOGO_W, LOGO_H, LOGO_W, LOGO_H);
-		g.drawCenteredString(this.font, this.title, centerX, 54, 0xFFFFFFFF);
-		g.drawCenteredString(this.font, linkStatusText(), centerX, 66, 0xFFFFFFFF);
-		g.drawCenteredString(this.font, rankStatusText(), centerX, 78, 0xFFFFFFFF);
+		g.blit(GuiPipeline.TEXTURED, LOGO_TEXTURE, centerX - (logoWidth / 2), 10, 0.0f, 0.0f, logoWidth, logoHeight, LOGO_W, LOGO_H, LOGO_W, LOGO_H);
+		g.centeredText(this.font, this.title, centerX, 54, 0xFFFFFFFF);
+		g.centeredText(this.font, linkStatusText(), centerX, 66, 0xFFFFFFFF);
+		g.centeredText(this.font, rankStatusText(), centerX, 78, 0xFFFFFFFF);
 
 		g.fill(cx, top, cx + cw, top + height, 0x22000000);
 
 		int labelX = cx + 10;
 		g.enableScissor(cx, top, cx + cw, top + height);
 		if (visibleRows.isEmpty() && !searchQuery.isBlank()) {
-			g.drawCenteredString(this.font, Component.literal("No settings match \"" + searchQuery.trim() + "\""), centerX, top + 16, 0xFF888888);
+			g.centeredText(this.font, Component.literal("No settings match \"" + searchQuery.trim() + "\""), centerX, top + 16, 0xFF888888);
 		}
 		for (int i = 0; i < visibleRows.size(); i++) {
 			int rowY = rowY(i);
@@ -561,9 +565,9 @@ public final class BridgeConfigScreen extends EdenScreen {
 				continue;
 			}
 			SettingRow row = visibleRows.get(i);
-			row.control.render(g, mouseX, mouseY, delta);
-			row.reset.render(g, mouseX, mouseY, delta);
-			g.drawString(this.font, row.label, labelX, rowY + 6, 0xFFA0A0A0);
+			row.control.extractRenderState(g);
+			row.reset.extractRenderState(g);
+			g.text(this.font, row.label, labelX, rowY + 6, 0xFFA0A0A0);
 		}
 		g.disableScissor();
 
@@ -574,7 +578,7 @@ public final class BridgeConfigScreen extends EdenScreen {
 		}
 	}
 
-	private void drawScrollbar(GuiGraphics g, int x, int y, int width, int height) {
+	private void drawScrollbar(GuiGraphicsExtractor g, int x, int y, int width, int height) {
 		if (maxScroll() <= 0) {
 			return;
 		}
@@ -625,7 +629,7 @@ public final class BridgeConfigScreen extends EdenScreen {
 				categoryDropdown.close();
 			}
 		}
-		if (event.button() == 0 && isOverScrollbar(event.x(), event.y())) {
+		if (event.button() == InputConstants.MOUSE_BUTTON_LEFT && isOverScrollbar(event.x(), event.y())) {
 			draggingScrollbar = true;
 			scrollToMouse(event.y());
 			return true;
@@ -665,7 +669,7 @@ public final class BridgeConfigScreen extends EdenScreen {
 		config.save();
 		RadianceLink.syncRadianceTier(config);
 		EdenModClient.syncTravelerPrefs(config);
-		this.minecraft.setScreen(parent);
+		this.minecraft.gui.setScreen(parent);
 	}
 
 	private static final class SettingRow {

@@ -1,6 +1,6 @@
 package tel.eden.mod.gui;
 
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
@@ -11,17 +11,17 @@ public abstract class EdenScreen extends Screen implements EdenBackdrop {
 	}
 
 	@Override
-	public void renderBackground(GuiGraphics guiGraphics, int mouseX, int mouseY, float partialTick) {
-		super.renderBackground(guiGraphics, mouseX, mouseY, partialTick);
+	public void extractBackground(GuiGraphicsExtractor guiGraphics) {
+		super.extractBackground(guiGraphics);
 		guiGraphics.fill(0, 0, this.width, this.height, DIM);
 	}
 
 	// Vanilla's own darkening is left out; the dim above replaces it, and the blur is capped by OptionsMixin.
 	@Override
-	protected void renderMenuBackground(GuiGraphics guiGraphics) {
+	protected void extractMenuBackground(GuiGraphicsExtractor guiGraphics) {
 	}
 
 	@Override
-	protected void renderMenuBackground(GuiGraphics guiGraphics, int x, int y, int width, int height) {
+	protected void extractMenuBackground(GuiGraphicsExtractor guiGraphics, int x, int y, int width, int height) {
 	}
 }

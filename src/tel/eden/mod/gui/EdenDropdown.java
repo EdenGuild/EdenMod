@@ -6,7 +6,7 @@ import java.util.Objects;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractButton;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.input.InputWithModifiers;
@@ -88,9 +88,9 @@ final class EdenDropdown<T> extends AbstractButton {
 	}
 
 	@Override
-	protected void renderContents(GuiGraphics graphics, int mouseX, int mouseY, float delta) {
-		renderDefaultSprite(graphics);
-		renderDefaultLabel(graphics.textRendererForWidget(this, GuiGraphics.HoveredTextEffects.NONE));
+	protected void extractContents(GuiGraphicsExtractor graphics) {
+		extractDefaultSprite(graphics);
+		extractDefaultLabel(graphics.textRendererForWidget(this, GuiGraphicsExtractor.HoveredTextEffects.NONE));
 
 		int arrowX = getRight() - 9;
 		int arrowY = getY() + (getHeight() / 2) - 1;
@@ -100,7 +100,7 @@ final class EdenDropdown<T> extends AbstractButton {
 		graphics.fill(arrowX, arrowY + 2, arrowX + 1, arrowY + 3, color);
 	}
 
-	void renderPopup(GuiGraphics graphics, int mouseX, int mouseY) {
+	void renderPopup(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
 		if (!open) {
 			return;
 		}
@@ -124,7 +124,7 @@ final class EdenDropdown<T> extends AbstractButton {
 			if (hovered || option.equals(value)) {
 				graphics.fill(getX() + 1, optionY + 1, getRight() - 1, optionY + popupSettings.optionHeight() - 1, hovered ? OPTION_HOVERED : OPTION_SELECTED);
 			}
-			graphics.drawString(font, trimLabel(label.apply(option)), getX() + 6, optionY + Math.max(1, (popupSettings.optionHeight() - font.lineHeight) / 2), option.equals(value) ? 0xFF55FF55 : 0xFFFFFFFF);
+			graphics.text(font, trimLabel(label.apply(option)), getX() + 6, optionY + Math.max(1, (popupSettings.optionHeight() - font.lineHeight) / 2), option.equals(value) ? 0xFF55FF55 : 0xFFFFFFFF);
 		}
 
 		drawScrollbar(graphics, popupY, popupHeight);
@@ -185,7 +185,7 @@ final class EdenDropdown<T> extends AbstractButton {
 		return font.plainSubstrByWidth(text, Math.max(0, availableWidth - font.width("..."))) + "...";
 	}
 
-	private void drawScrollbar(GuiGraphics graphics, int popupY, int popupHeight) {
+	private void drawScrollbar(GuiGraphicsExtractor graphics, int popupY, int popupHeight) {
 		if (values.size() <= visibleOptionCount()) {
 			return;
 		}

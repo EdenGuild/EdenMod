@@ -41,18 +41,18 @@ class WikiReplyTest {
 		AtomicBoolean statsHoverHasCard = new AtomicBoolean();
 		AtomicBoolean touchEffIsGreen = new AtomicBoolean();
 		AtomicBoolean durationIsRed = new AtomicBoolean();
-		rendered.visit((style, content) -> {
+		rendered.visitUnbounded((style, content) -> {
 			Integer rgb = style.getColor() != null ? style.getColor().getValue() : null;
-			if (content.contains("Honoured Commander's Medal") && style.isBold() && Integer.valueOf(ChatFormatting.AQUA.getColor()).equals(rgb)) {
+			if (content.contains("Honoured Commander's Medal") && style.isBold() && tel.eden.mod.util.ChatCompat.colorRgb(ChatFormatting.AQUA).equals(rgb)) {
 				titleIsAquaBold.set(true);
 			}
-			if ("(585, 35, -4974)".equals(content) && Integer.valueOf(ChatFormatting.GREEN.getColor()).equals(rgb)) {
+			if ("(585, 35, -4974)".equals(content) && tel.eden.mod.util.ChatCompat.colorRgb(ChatFormatting.GREEN).equals(rgb)) {
 				coordsAreGreen.set(true);
 			}
-			if ("+50%".equals(content) && Integer.valueOf(ChatFormatting.GREEN.getColor()).equals(rgb)) {
+			if ("+50%".equals(content) && tel.eden.mod.util.ChatCompat.colorRgb(ChatFormatting.GREEN).equals(rgb)) {
 				touchEffIsGreen.set(true);
 			}
-			if ("-315s".equals(content) && Integer.valueOf(ChatFormatting.RED.getColor()).equals(rgb)) {
+			if ("-315s".equals(content) && tel.eden.mod.util.ChatCompat.colorRgb(ChatFormatting.RED).equals(rgb)) {
 				durationIsRed.set(true);
 			}
 			if ("[Stats]".equals(content) && style.getHoverEvent() instanceof net.minecraft.network.chat.HoverEvent.ShowText show) {
@@ -82,7 +82,7 @@ class WikiReplyTest {
 		assertFalse(text.contains("Store rank"));
 
 		AtomicBoolean foundHeroClick = new AtomicBoolean();
-		rendered.visit((style, content) -> {
+		rendered.visitUnbounded((style, content) -> {
 			if ("[Hero]".equals(content) && style.getClickEvent() instanceof ClickEvent.RunCommand cmd) {
 				assertEquals("/eden wiki Hero", cmd.command());
 				foundHeroClick.set(true);

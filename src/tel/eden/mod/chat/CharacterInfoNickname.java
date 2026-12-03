@@ -52,7 +52,7 @@ public final class CharacterInfoNickname {
 
 	/** Client-thread tick: if the Character Info menu has just been opened, read our nickname from it. */
 	public static void onTick(Minecraft mc) {
-		if (!(mc.screen instanceof AbstractContainerScreen<?> screen) || mc.player == null || !screen.getTitle().getString().contains(TITLE_GLYPHS)) {
+		if (!(mc.gui.screen() instanceof AbstractContainerScreen<?> screen) || mc.player == null || !screen.getTitle().getString().contains(TITLE_GLYPHS)) {
 			lastSeenContainerId = -1;
 			return;
 		}
@@ -87,7 +87,7 @@ public final class CharacterInfoNickname {
 	/** The italic text of {@code line}, trimmed, if there is any and it is a plausible nickname. */
 	static Optional<String> italicText(Component line) {
 		StringBuilder italic = new StringBuilder();
-		line.visit((style, text) -> {
+		line.visitUnbounded((style, text) -> {
 			if (style.isItalic()) {
 				italic.append(text);
 			}

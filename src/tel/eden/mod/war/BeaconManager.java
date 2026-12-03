@@ -9,7 +9,7 @@ import tel.eden.mod.config.BridgeConfig;
 /**
  * Draws a tall in-world marker beam at the soonest upcoming territory attack, using
  * the debug-gizmo primitives the engine flushes each frame. Called during
- * {@code WorldRenderEvents.AFTER_ENTITIES}, so the gizmos land inside the per-frame
+ * {@code LevelRenderEvents.BEFORE_GIZMOS}, so the gizmos land inside the per-frame
  * collector and are re-added every frame (no persistence, no stacking).
  */
 public final class BeaconManager {

@@ -166,7 +166,7 @@ public final class GuildChatParser {
 
 	private static List<Segment> collect(Component message) {
 		List<Segment> segments = new ArrayList<>();
-		message.visit((style, text) -> {
+		message.visitUnbounded((style, text) -> {
 			if (!text.isEmpty()) {
 				segments.add(new Segment(text, style, hoverText(style)));
 			}
@@ -196,7 +196,7 @@ public final class GuildChatParser {
 		if (rootColor != null) {
 			return rootColor.getValue() == GUILD_CHAT_COLOR;
 		}
-		Optional<Boolean> leading = message.visit((style, text) -> {
+		Optional<Boolean> leading = message.visitUnbounded((style, text) -> {
 			if (text == null || text.isBlank()) {
 				return Optional.empty();
 			}

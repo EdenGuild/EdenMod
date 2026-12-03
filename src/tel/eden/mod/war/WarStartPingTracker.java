@@ -1,12 +1,12 @@
 package tel.eden.mod.war;
 
+import tel.eden.mod.util.UiSounds;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.sounds.SoundEvents;
 import tel.eden.mod.EdenModClient;
 import tel.eden.mod.config.BridgeConfig;
@@ -112,8 +112,8 @@ public final class WarStartPingTracker {
 		}
 		try {
 			if (client.getSoundManager() != null) {
-				client.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.BELL_BLOCK, 1.0f, 2.0f));
-				client.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_BELL.value(), 1.0f, 2.0f));
+				client.getSoundManager().play(UiSounds.forUI(SoundEvents.BELL_BLOCK, 1.0f, 2.0f));
+				client.getSoundManager().play(UiSounds.forUI(SoundEvents.NOTE_BLOCK_BELL, 1.0f, 2.0f));
 			}
 		} catch (Throwable ignored) {
 		}

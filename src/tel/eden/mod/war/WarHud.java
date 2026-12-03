@@ -1,7 +1,7 @@
 package tel.eden.mod.war;
 
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import tel.eden.mod.config.BridgeConfig;
 
 /**
@@ -13,9 +13,9 @@ public final class WarHud {
 	private WarHud() {
 	}
 
-	public static void render(BridgeConfig config, GuiGraphics graphics) {
+	public static void render(BridgeConfig config, GuiGraphicsExtractor graphics) {
 		Minecraft mc = Minecraft.getInstance();
-		if (mc.player == null || mc.level == null || mc.options.hideGui) {
+		if (mc.player == null || mc.level == null || mc.gui.hud.isHidden()) {
 			return;
 		}
 		AttackTimerMenu.render(config, graphics);

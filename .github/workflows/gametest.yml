@@ -1,6 +1,6 @@
 name: gametest
 
-# Runs the client gametests in a real (software-rendered) client: render-thread performance budgets,
+# Runs the client gametests in a real (software-rendered, Mesa lavapipe Vulkan) client: render-thread performance budgets,
 # baby-mode behaviour and screen layout. See gametest/README.md.
 #
 # build.yml calls this on master, after the build passes and before a release. It is separate from the
@@ -23,7 +23,7 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: '25'
 
       - name: Make gradlew executable
         run: chmod +x ./gradlew
@@ -51,13 +51,14 @@ jobs:
           path: ~/apt-archives
           key: apt-${{ runner.os }}-${{ env.ImageVersion }}-${{ hashFiles('.github/workflows/gametest.yml') }}
 
-      # A virtual display plus Mesa's software OpenGL, so no GPU is needed. Sandbox as root so apt can
+      # A virtual display plus Mesa's software Vulkan driver (lavapipe), so no GPU is needed. Minecraft 26.x draws with Vulkan;
+      # the libxcb ones are what the Vulkan loader and SDL load to present to the display. The OpenGL packages stay as the game's fallback. Sandbox as root so apt can
       # write to the cache directory in the runner's home.
-      - name: Install display and software GL
+      - name: Install display and software Vulkan
         run: |
           mkdir -p ~/apt-archives/partial
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends -o Dir::Cache::archives="$HOME/apt-archives" -o APT::Sandbox::User=root xvfb libgl1-mesa-dri libglx-mesa0 libegl1 libxrandr2 libxcursor1 libxi6 libxxf86vm1 libopenal1
+          sudo apt-get install -y --no-install-recommends -o Dir::Cache::archives="$HOME/apt-archives" -o APT::Sandbox::User=root xvfb mesa-vulkan-drivers libvulkan1 libxcb1 libx11-xcb1 libxcb-shm0 libxkbcommon0 libgl1-mesa-dri libglx-mesa0 libegl1 libxrandr2 libxcursor1 libxi6 libxxf86vm1 libopenal1
           # apt ran as root, so what it left in the cache folder is root-owned: a 0640 lock file and a 0700 partial/
           # directory. The cache action's tar, running as the normal user, cannot read them ("Cannot open:
           # Permission denied"), so the cache was never saved. Drop the lock and hand the folder over.
@@ -69,7 +70,7 @@ jobs:
       - name: Run client gametests
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
-        run: xvfb-run -a -s "-screen 0 1920x1080x24" ./gradlew runClientGameTest --no-daemon -x spotlessApply -x spotlessJava -x spotlessJavaApply
+        run: xvfb-run -a -s "-screen 0 1920x1080x24" ./gradlew runClientGameTest --no-daemon -x spotlessApply -x spotlessJava -x spotlessJavaApply -Pgametest.softwareVulkan=true
 
       - name: Upload measurements
         if: always()
