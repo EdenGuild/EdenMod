@@ -237,6 +237,44 @@ class TerritoryManagementSessionTest {
 		assertEquals(0, select.currentPage());
 	}
 
+	/** Picking a territory on page 1 after scanning both pages must click it, not page back and forth. */
+	@Test
+	void testSelectingOnAnEarlierPageDoesNotRestartThePageScan() {
+		TerritoryManagementSession select = new TerritoryManagementSession("Select Territories");
+		List<Integer> clicks = new ArrayList<>();
+		int[] serverPage = {0};
+		sendSelectPage(select, 0);
+		for (long t = 0; t < 200; t++) {
+			if (t == 50) {
+				assertTrue(select.isInitialLoadFinished());
+				clicks.clear();
+				select.requestTerritoryClick("Ragni", clicks::add);
+			}
+			int before = clicks.size();
+			select.tick(t, clicks::add);
+			for (int slot : List.copyOf(clicks.subList(t == 50 ? 0 : before, clicks.size()))) {
+				if (slot == TerritoryManagementSession.SLOT_NEXT_PAGE) {
+					serverPage[0]++;
+				} else if (slot == TerritoryManagementSession.SLOT_PREV_PAGE) {
+					serverPage[0]--;
+				}
+				sendSelectPage(select, serverPage[0]);
+			}
+		}
+		assertEquals(List.of(TerritoryManagementSession.SLOT_PREV_PAGE, 2), clicks);
+		assertTrue(select.isInitialLoadFinished());
+	}
+
+	private static void sendSelectPage(TerritoryManagementSession session, int page) {
+		session.setNavigationForTesting(page > 0, page == 0, ApplyState.UNCONFIRMED);
+		for (int slot = 0; slot < TerritoryManagementSession.CONTAINER_SLOTS; slot++) {
+			if (TerritoryManagementSession.isTerritoryGridSlot(slot)) {
+				String name = page == 0 ? (slot == 2 ? "Ragni" : "Terr-" + slot) : (slot == 2 ? "Detlas" : null);
+				session.ingestSlotForTesting(slot, name, SELECT_LORE, false);
+			}
+		}
+	}
+
 	@Test
 	void testRewindFromPage2AndLateNextPage() {
 		// Rewind-to-Page-0 when Wynncraft opens directly on Page 2 (hasPrevPage == true)

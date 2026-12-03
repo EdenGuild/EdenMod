@@ -476,7 +476,10 @@ public final class TerritoryManagementSession {
 			lastItemLoadedTick = Long.MAX_VALUE;
 			if (!rewindingToPageZero && hasReceivedServerData) {
 				maxPageLoaded = Math.max(maxPageLoaded, currentPage);
-				initialLoadFinished = hasReachedPageZero && !hasNextPage;
+				// Only ever finish here: paging back to an earlier page is not a new scan.
+				if (hasReachedPageZero && !hasNextPage) {
+					initialLoadFinished = true;
+				}
 			}
 		}
 	}

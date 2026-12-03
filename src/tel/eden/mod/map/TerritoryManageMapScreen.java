@@ -506,7 +506,6 @@ public final class TerritoryManageMapScreen extends Screen implements EdenBackdr
 			return;
 		}
 		session.onContainerContent(items);
-		ensureRenderCache();
 		tryInitialCamera();
 	}
 
@@ -515,7 +514,7 @@ public final class TerritoryManageMapScreen extends Screen implements EdenBackdr
 			return;
 		}
 		session.onContainerSlot(slot, stack);
-		ensureRenderCache();
+		// No cache rebuild here: a page arrives as dozens of slot packets, and render() rebuilds once.
 		tryInitialCamera();
 	}
 
