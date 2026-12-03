@@ -4,7 +4,7 @@ import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
-import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
+import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
@@ -89,7 +89,7 @@ public final class CycleLeaderboards {
 	}
 
 	LiteralArgumentBuilder<FabricClientCommandSource> buildCycleCommand() {
-		return ClientCommandManager.literal("cycle").requires(source -> mod.isFullMember()).executes(ctx -> openCycleGui(null)).then(ClientCommandManager.literal("view").executes(ctx -> openCycleGui(null)).then(ClientCommandManager.argument("cycle", StringArgumentType.word()).executes(ctx -> openCycleGui(StringArgumentType.getString(ctx, "cycle"))))).then(ClientCommandManager.literal("print").executes(ctx -> printCycleSummary(ctx.getSource(), null)).then(ClientCommandManager.argument("cycle", StringArgumentType.word()).executes(ctx -> printCycleSummary(ctx.getSource(), StringArgumentType.getString(ctx, "cycle")))));
+		return ClientCommands.literal("cycle").requires(source -> mod.isFullMember()).executes(ctx -> openCycleGui(null)).then(ClientCommands.literal("view").executes(ctx -> openCycleGui(null)).then(ClientCommands.argument("cycle", StringArgumentType.word()).executes(ctx -> openCycleGui(StringArgumentType.getString(ctx, "cycle"))))).then(ClientCommands.literal("print").executes(ctx -> printCycleSummary(ctx.getSource(), null)).then(ClientCommands.argument("cycle", StringArgumentType.word()).executes(ctx -> printCycleSummary(ctx.getSource(), StringArgumentType.getString(ctx, "cycle")))));
 	}
 
 	private int openCycleGui(String cycleCode) {
@@ -97,7 +97,7 @@ public final class CycleLeaderboards {
 			return 0;
 		}
 		Minecraft mc = Minecraft.getInstance();
-		mc.execute(() -> mc.setScreen(new tel.eden.mod.gui.PromotionCycleScreen(mc.screen, mod, cycleCode)));
+		mc.execute(() -> mc.gui.setScreen(new tel.eden.mod.gui.PromotionCycleScreen(mc.gui.screen(), mod, cycleCode)));
 		return 1;
 	}
 

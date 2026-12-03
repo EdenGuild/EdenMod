@@ -1,7 +1,7 @@
 package tel.eden.mod;
 
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
-import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
+import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
@@ -51,10 +51,10 @@ public final class Updates {
 	}
 
 	LiteralArgumentBuilder<FabricClientCommandSource> buildUpdateCommand() {
-		return ClientCommandManager.literal("update").executes(ctx -> {
+		return ClientCommands.literal("update").executes(ctx -> {
 			updatePrompt(ctx.getSource());
 			return 1;
-		}).then(ClientCommandManager.literal("download").executes(ctx -> {
+		}).then(ClientCommands.literal("download").executes(ctx -> {
 			updateDownload(ctx.getSource());
 			return 1;
 		}));

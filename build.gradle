@@ -1,5 +1,5 @@
 plugins {
-	id 'fabric-loom' version "${loom_version}"
+	id 'net.fabricmc.fabric-loom' version "${loom_version}"
 	id 'java'
 	id 'com.diffplug.spotless' version '6.25.0'
 }
@@ -19,13 +19,6 @@ sourceSets {
 	test {
 		java { srcDirs = ['test'] }
 		resources { srcDirs = ['test-resources'] }
-	}
-}
-
-loom {
-	mixin {
-		useLegacyMixinAp = true
-		defaultRefmapName = "edenmod.refmap.json"
 	}
 }
 
@@ -58,15 +51,13 @@ repositories {
 
 dependencies {
 	minecraft "com.mojang:minecraft:${minecraft_version}"
-	// Official Mojang mappings: the in-game class/method names match the
-	// build spec (ClientPacketListener#handleSystemChat, etc.).
-	mappings loom.officialMojangMappings()
-	modImplementation "net.fabricmc:fabric-loader:${loader_version}"
-	modImplementation "net.fabricmc.fabric-api:fabric-api:${fabric_version}"
+	// 26.x is unobfuscated: no mappings, and mods are ordinary dependencies.
+	implementation "net.fabricmc:fabric-loader:${loader_version}"
+	implementation "net.fabricmc.fabric-api:fabric-api:${fabric_version}"
 	// Mod Menu API (compile-only): adds a config-screen button in Mod Menu when
 	// it's installed; not bundled, and the entrypoint is inert without Mod Menu.
 	// From Modrinth's maven (project "modmenu") for reliable CI downloads.
-	modCompileOnly "maven.modrinth:modmenu:${modmenu_version}"
+	compileOnly "maven.modrinth:modmenu:${modmenu_version}"
 
 	// ImageIO plugins for in-game image previews. STB (NativeImage) only decodes
 	// PNG/JPEG/BMP/GIF, so WebP (Discord/Tenor/Giphy) and awkward JPEGs fail. These
@@ -88,13 +79,13 @@ dependencies {
 }
 
 java {
-	sourceCompatibility = JavaVersion.VERSION_21
-	targetCompatibility = JavaVersion.VERSION_21
+	sourceCompatibility = JavaVersion.VERSION_25
+	targetCompatibility = JavaVersion.VERSION_25
 	withSourcesJar()
 }
 
 tasks.withType(JavaCompile).configureEach {
-	it.options.release = 21
+	it.options.release = 25
 	it.options.encoding = 'UTF-8'
 }
 
@@ -319,6 +310,15 @@ tasks.matching { it.name == 'runClientGameTest' }.configureEach { task ->
 	// provides a virtual display, so use the normal path, the same one every local run takes.
 	task.useXvfb.set(false)
 	systemProperty 'edenmod.gametest.out', outDir.absolutePath
+	// 26.x draws with Vulkan (OpenGL only as a fallback) and refuses software (CPU) Vulkan devices unless told otherwise. On a machine
+	// without a GPU (CI) -Pgametest.softwareVulkan=true allows Mesa's lavapipe. -Pgametest.graphicsBackend=opengl|vulkan forces a backend.
+	if (findProperty('gametest.softwareVulkan') == 'true') {
+		systemProperty 'renderpearl.vulkan.allowcpudevice', 'true'
+	}
+	def graphicsBackend = findProperty('gametest.graphicsBackend')
+	if (graphicsBackend) {
+		args '--graphicsBackend', graphicsBackend.toString()
+	}
 	// No audio output at all: OpenAL's "null" backend plays nothing, from process start. Muting in the game only
 	// happens once the test begins, so the title-screen and toast sounds before it would still be heard.
 	environment 'ALSOFT_DRIVERS', 'null'
@@ -369,10 +369,10 @@ tasks.matching { it.name == 'runClientGameTest' }.configureEach { task ->
 				first = lines.findIndexOf { !isNoise(it) && it =~ /(Exception|Error): / }
 			}
 			println first >= 0 ? lines.subList(first, Math.min(lines.size(), first + 40)).join('\n') : lines.takeRight(30).join('\n')
-			if (lines.any { it.contains('GLFW error') || it.contains('GLX') }) {
-				println 'Hint: the client could not open a window. It needs a display and OpenGL libraries.'
-				println '  NixOS:           put the GL/X11 libraries on the task\'s LD_LIBRARY_PATH (gametest/README.md, "NixOS")'
-				println '  Other, headless: xvfb-run -a ./gradlew runClientGameTest'
+			if (lines.any { it.contains('Failed to create backend') || it.contains('GLX') || it.contains('libvulkan') || it.contains('No Vulkan capable devices') }) {
+				println 'Hint: the client could not open a window or a graphics device. It needs a display and Vulkan (or OpenGL) libraries.'
+				println '  NixOS:           put the Vulkan/GL/X11 libraries on the task\'s LD_LIBRARY_PATH (gametest/README.md, "NixOS")'
+				println '  Other, headless: xvfb-run -a ./gradlew runClientGameTest -Pgametest.softwareVulkan=true (needs Mesa\'s lavapipe, package mesa-vulkan-drivers)'
 			}
 			def why = exitValue != 0 ? "the client exited with ${exitValue}" : "no output was produced (${missing.join(', ')} missing), so the scenes did not run"
 			throw new GradleException("Client gametest failed: ${why}. Full log: ${clientLog}")

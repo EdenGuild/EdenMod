@@ -3,12 +3,11 @@ package tel.eden.mod.raid;
 import com.mojang.blaze3d.platform.InputConstants;
 import java.util.List;
 import java.util.function.LongSupplier;
-import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
-import org.lwjgl.glfw.GLFW;
 import tel.eden.mod.config.BridgeConfig;
 import tel.eden.mod.net.BridgeWebSocketClient;
 import tel.eden.mod.raid.tcc.TccLabyrinthTracker;
@@ -37,7 +36,7 @@ public final class LightTowerGuide {
 	private static LongSupplier timeSupplier = System::currentTimeMillis;
 
 	public static void registerKeybind(KeyMapping.Category category) {
-		key = KeyBindingHelper.registerKeyBinding(new KeyMapping("key.edenmod.light_tower_guide", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_UNKNOWN, category));
+		key = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.edenmod.light_tower_guide", InputConstants.Type.KEYBOARD, InputConstants.UNKNOWN.getValue(), category));
 	}
 
 	public static boolean isGuiding() {
@@ -129,7 +128,7 @@ public final class LightTowerGuide {
 
 	private static void tell(Minecraft mc, String text, ChatFormatting color) {
 		if (mc.player != null) {
-			mc.player.displayClientMessage(Component.literal(text).withStyle(color), false);
+			mc.player.sendSystemMessage(Component.literal(text).withStyle(color));
 		}
 	}
 

@@ -8,7 +8,7 @@ import java.util.Set;
 import java.util.function.LongSupplier;
 import java.util.regex.Pattern;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
 import tel.eden.mod.EdenModClient;
 import tel.eden.mod.chat.ChatText;
@@ -185,7 +185,7 @@ public final class WitnessCooldownTracker {
 		return 0xFF000000 | (255 << 16) | (green << 8) | 85;
 	}
 
-	public static void render(BridgeConfig config, GuiGraphics graphics) {
+	public static void render(BridgeConfig config, GuiGraphicsExtractor graphics) {
 		if (config == null || !config.witnessCooldownTracker) {
 			return;
 		}
@@ -193,7 +193,7 @@ public final class WitnessCooldownTracker {
 			return;
 		}
 		Minecraft mc = Minecraft.getInstance();
-		if (mc == null || mc.player == null || mc.level == null || mc.options.hideGui) {
+		if (mc == null || mc.player == null || mc.level == null || mc.gui.hud.isHidden()) {
 			return;
 		}
 		long now = timeSupplier.getAsLong();

@@ -1,7 +1,7 @@
 package tel.eden.mod.gui;
 
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 
 /** Shared centered dialog layout rendered inside a fixed reference GUI space. */
 final class EdenPanelLayout {
@@ -105,12 +105,12 @@ final class EdenPanelLayout {
 		return panelX + (panelWidth / 2);
 	}
 
-	void drawPanel(GuiGraphics g) {
+	void drawPanel(GuiGraphicsExtractor g) {
 		drawPanel(g, panelX, panelY, panelWidth, panelHeight);
 	}
 
 	/** The gray beveled panel every EdenMod screen sits on, at any rectangle. */
-	static void drawPanel(GuiGraphics g, int x, int y, int width, int height) {
+	static void drawPanel(GuiGraphicsExtractor g, int x, int y, int width, int height) {
 		g.fill(x, y, x + width, y + height, 0xE0282828);
 		g.fill(x, y, x + width, y + 1, 0xFF8E8E8E);
 		g.fill(x, y + height - 1, x + width, y + height, 0xFF5C5C5C);
@@ -122,7 +122,7 @@ final class EdenPanelLayout {
 		g.fill(x + width - 2, y + 1, x + width - 1, y + height - 1, 0xFF3E3E3E);
 	}
 
-	void drawScrollbar(GuiGraphics g, int x, int y, int width, int height, int visibleItems, int totalItems, int offset) {
+	void drawScrollbar(GuiGraphicsExtractor g, int x, int y, int width, int height, int visibleItems, int totalItems, int offset) {
 		g.fill(x, y, x + width, y + height, 0x2A000000);
 		g.fill(x, y, x + width, y + 1, 0xFF4A4A4A);
 		g.fill(x, y, x + 1, y + height, 0xFF4A4A4A);

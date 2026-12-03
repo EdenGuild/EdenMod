@@ -1,5 +1,6 @@
 package tel.eden.mod.gui;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
@@ -9,7 +10,7 @@ import java.util.Map;
 import java.util.Set;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.ConfirmScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
@@ -46,7 +47,7 @@ public final class TerritoryMenuPanel {
 	}
 
 	/** Floating top HUD bar for vanilla territory chest menus. */
-	public static void renderHudBar(Screen screen, GuiGraphics graphics, int mouseX, int mouseY, TerritoryGuideController.GuideStep step) {
+	public static void renderHudBar(Screen screen, GuiGraphicsExtractor graphics, int mouseX, int mouseY, TerritoryGuideController.GuideStep step) {
 		if (screen == null) {
 			return;
 		}
@@ -55,14 +56,14 @@ public final class TerritoryMenuPanel {
 	}
 
 	/** Docked Eden-styled preset bar rendered directly below the Territory Management toolbar. */
-	public static void renderDockedBar(Screen screen, GuiGraphics graphics, int barX, int barY, int barWidth, int mouseX, int mouseY, TerritoryGuideController.GuideStep step, boolean canFocusTarget) {
+	public static void renderDockedBar(Screen screen, GuiGraphicsExtractor graphics, int barX, int barY, int barWidth, int mouseX, int mouseY, TerritoryGuideController.GuideStep step, boolean canFocusTarget) {
 		if (screen == null) {
 			return;
 		}
 		renderBarAt(screen, graphics, barX, barY, barWidth, mouseX, mouseY, step, true, canFocusTarget);
 	}
 
-	private static void renderBarAt(Screen screen, GuiGraphics graphics, int barX, int barY, int barWidth, int mouseX, int mouseY, TerritoryGuideController.GuideStep step, boolean edenStyle, boolean canFocusTarget) {
+	private static void renderBarAt(Screen screen, GuiGraphicsExtractor graphics, int barX, int barY, int barWidth, int mouseX, int mouseY, TerritoryGuideController.GuideStep step, boolean edenStyle, boolean canFocusTarget) {
 		Minecraft mc = Minecraft.getInstance();
 		Font font = mc.font;
 		if (font == null) {
@@ -72,7 +73,7 @@ public final class TerritoryMenuPanel {
 		int panelBg = edenStyle ? 0xE60B100D : 0xF012161E;
 		int panelBorder = edenStyle ? 0x26FFFFFF : 0xFF3E4A5B;
 		graphics.fill(barX, barY, barX + barWidth, barY + BAR_HEIGHT, panelBg);
-		graphics.renderOutline(barX, barY, barWidth, BAR_HEIGHT, panelBorder);
+		graphics.outline(barX, barY, barWidth, BAR_HEIGHT, panelBorder);
 
 		int btnY = barY + 3;
 		int btnH = 18;
@@ -126,7 +127,7 @@ public final class TerritoryMenuPanel {
 				int pillBg = focusHovered ? 0x2646C67E : 0x1046C67E;
 				int pillBorder = focusHovered ? 0x8046C67E : 0x3346C67E;
 				graphics.fill(textX - 3, btnY, textRight, btnY + btnH, pillBg);
-				graphics.renderOutline(textX - 3, btnY, textRight - (textX - 3), btnH, pillBorder);
+				graphics.outline(textX - 3, btnY, textRight - (textX - 3), btnH, pillBorder);
 			}
 			String focusTag = canFocusTarget ? " [Locate]" : "";
 			int tagW = canFocusTarget ? font.width(focusTag) : 0;
@@ -135,9 +136,9 @@ public final class TerritoryMenuPanel {
 			if (font.width(instruction) > availTextW) {
 				instruction = font.plainSubstrByWidth(instruction, Math.max(4, availTextW - 10)) + "...";
 			}
-			graphics.drawString(font, instruction, textX, barY + 8, 0xFFFFFFFF);
+			graphics.text(font, instruction, textX, barY + 8, 0xFFFFFFFF);
 			if (canFocusTarget && textMaxW > tagW + 12) {
-				graphics.drawString(font, focusTag, textRight - tagW - 3, barY + 8, focusHovered ? 0xFF55FF55 : 0xFF46C67E);
+				graphics.text(font, focusTag, textRight - tagW - 3, barY + 8, focusHovered ? 0xFF55FF55 : 0xFF46C67E);
 			}
 		}
 
@@ -146,7 +147,7 @@ public final class TerritoryMenuPanel {
 		}
 	}
 
-	private static void renderPresetDropdown(Screen screen, GuiGraphics graphics, Font font, int x, int y, int mouseX, int mouseY, boolean edenStyle) {
+	private static void renderPresetDropdown(Screen screen, GuiGraphicsExtractor graphics, Font font, int x, int y, int mouseX, int mouseY, boolean edenStyle) {
 		Map<String, String> presets = TerritoryGuideController.savedPresets();
 		int count = presets.size();
 		int headerH = 18;
@@ -154,9 +155,9 @@ public final class TerritoryMenuPanel {
 		int dropH = headerH + (1 + Math.max(1, count)) * rowH + 4;
 
 		graphics.fill(x, y, x + DROP_W, y + dropH, edenStyle ? 0xF50B100D : 0xF510141D);
-		graphics.renderOutline(x, y, DROP_W, dropH, edenStyle ? 0x38FFFFFF : 0xFF3E4A5B);
+		graphics.outline(x, y, DROP_W, dropH, edenStyle ? 0x38FFFFFF : 0xFF3E4A5B);
 
-		graphics.drawString(font, "§6Saved Presets (" + count + "):", x + 6, y + 5, 0xFFE9C15E);
+		graphics.text(font, "§6Saved Presets (" + count + "):", x + 6, y + 5, 0xFFE9C15E);
 
 		int curY = y + headerH;
 		String active = TerritoryGuideController.hasActivePreset() ? TerritoryGuideController.activePreset().name() : "";
@@ -168,12 +169,12 @@ public final class TerritoryMenuPanel {
 			graphics.fill(x + 2, curY, x + DROP_W - 4, curY + rowH, hoverFill);
 		}
 		String noneBullet = isNoneActive ? "§a● " : "§7○ ";
-		graphics.drawString(font, noneBullet + "§7None §8(Unselect)", x + 6, curY + 4, isNoneActive ? 0xFF55FF55 : 0xFFCCCCCC);
+		graphics.text(font, noneBullet + "§7None §8(Unselect)", x + 6, curY + 4, isNoneActive ? 0xFF55FF55 : 0xFFCCCCCC);
 		curY += rowH;
 
 		String hoveredTip = null;
 		if (presets.isEmpty()) {
-			graphics.drawString(font, "§7No presets saved yet.", x + 8, curY + 4, 0xFFAAAAAA);
+			graphics.text(font, "§7No presets saved yet.", x + 8, curY + 4, 0xFFAAAAAA);
 		} else {
 			for (String pName : presets.keySet()) {
 				boolean isActive = pName.equalsIgnoreCase(active);
@@ -191,11 +192,11 @@ public final class TerritoryMenuPanel {
 
 				String bullet = isActive ? "§a● " : "§7○ ";
 				String label = bullet + font.plainSubstrByWidth(pName, DROP_W - 72);
-				graphics.drawString(font, label, x + 6, curY + 4, isActive ? 0xFF55FF55 : 0xFFDDDDDD);
+				graphics.text(font, label, x + 6, curY + 4, isActive ? 0xFF55FF55 : 0xFFDDDDDD);
 
-				graphics.drawString(font, copyHover ? "§b[C]" : "§8[c]", copyX, curY + 4, copyHover ? 0xFF55FFFF : 0xFF888888);
-				graphics.drawString(font, renHover ? "§e[R]" : "§8[r]", renX, curY + 4, renHover ? 0xFFFFAA00 : 0xFF888888);
-				graphics.drawString(font, delHover ? "§c[X]" : "§8[x]", delX, curY + 4, delHover ? 0xFFFF5555 : 0xFF888888);
+				graphics.text(font, copyHover ? "§b[C]" : "§8[c]", copyX, curY + 4, copyHover ? 0xFF55FFFF : 0xFF888888);
+				graphics.text(font, renHover ? "§e[R]" : "§8[r]", renX, curY + 4, renHover ? 0xFFFFAA00 : 0xFF888888);
+				graphics.text(font, delHover ? "§c[X]" : "§8[x]", delX, curY + 4, delHover ? 0xFFFF5555 : 0xFF888888);
 
 				if (copyHover) {
 					hoveredTip = "Copy";
@@ -215,12 +216,12 @@ public final class TerritoryMenuPanel {
 			int tx = Math.max(2, Math.min(screen.width - tw - 2, mouseX + 8));
 			int ty = Math.max(2, Math.min(screen.height - th - 2, mouseY - 14));
 			graphics.fill(tx, ty, tx + tw, ty + th, 0xF50B100D);
-			graphics.renderOutline(tx, ty, tw, th, 0xFF46C67E);
-			graphics.drawString(font, hoveredTip, tx + 4, ty + 3, 0xFFFFFFFF);
+			graphics.outline(tx, ty, tw, th, 0xFF46C67E);
+			graphics.text(font, hoveredTip, tx + 4, ty + 3, 0xFFFFFFFF);
 		}
 	}
 
-	private static void renderButton(GuiGraphics graphics, Font font, int x, int y, int w, int h, String text, int mouseX, int mouseY, boolean edenStyle, boolean active) {
+	private static void renderButton(GuiGraphicsExtractor graphics, Font font, int x, int y, int w, int h, String text, int mouseX, int mouseY, boolean edenStyle, boolean active) {
 		boolean hovered = mouseX >= x && mouseX < x + w && mouseY >= y && mouseY < y + h;
 		int bg;
 		int border;
@@ -235,10 +236,10 @@ public final class TerritoryMenuPanel {
 			textCol = hovered ? 0xFF55FFFF : 0xFFDDDDDD;
 		}
 		graphics.fill(x, y, x + w, y + h, bg);
-		graphics.renderOutline(x, y, w, h, border);
+		graphics.outline(x, y, w, h, border);
 		int textX = x + (w - font.width(text)) / 2;
 		int textY = y + (h - 8) / 2;
-		graphics.drawString(font, text, textX, textY, textCol);
+		graphics.text(font, text, textX, textY, textCol);
 	}
 
 	/** Click handler for vanilla territory chest menus (returns {@code false} if click was consumed). */
@@ -261,7 +262,7 @@ public final class TerritoryMenuPanel {
 	private static boolean handleMouseClickAt(Screen screen, int barX, int barY, int barWidth, double mouseX, double mouseY, int button, Map<String, TerritoryPreset.TerritoryLoadout> fallbackLoadouts, Runnable onFocusTarget) {
 		EdenModClient mod = EdenModClient.instance();
 		BridgeConfig config = mod != null ? mod.config() : null;
-		if (mod == null || mod.isObserver() || config == null || !config.presetsEnabled() || (button != 0 && button != 1)) {
+		if (mod == null || mod.isObserver() || config == null || !config.presetsEnabled() || (button != InputConstants.MOUSE_BUTTON_LEFT && button != InputConstants.MOUSE_BUTTON_RIGHT)) {
 			return true;
 		}
 
@@ -287,10 +288,10 @@ public final class TerritoryMenuPanel {
 		Minecraft mc = Minecraft.getInstance();
 
 		// Right click on preset selector -> Rename active preset
-		if (button == 1 && mouseX >= btnSelX && mouseX < btnSelX + btnSelW && mouseY >= btnY && mouseY < btnY + btnH) {
+		if (button == InputConstants.MOUSE_BUTTON_RIGHT && mouseX >= btnSelX && mouseX < btnSelX + btnSelW && mouseY >= btnY && mouseY < btnY + btnH) {
 			if (TerritoryGuideController.hasActivePreset()) {
 				dropdownOpen = false;
-				mc.setScreen(new RenamePresetScreen(screen, TerritoryGuideController.activePreset().name()));
+				mc.gui.setScreen(new RenamePresetScreen(screen, TerritoryGuideController.activePreset().name()));
 				return false;
 			}
 		}
@@ -311,7 +312,7 @@ public final class TerritoryMenuPanel {
 					TerritoryGuideController.unselectPreset();
 					dropdownOpen = false;
 					if (mc.gui != null) {
-						mc.gui.getChat().addMessage(Component.literal("§e[Eden] Unselected territory preset."));
+						mc.gui.hud.getChat().addClientSystemMessage(Component.literal("§e[Eden] Unselected territory preset."));
 					}
 					return false;
 				}
@@ -327,28 +328,28 @@ public final class TerritoryMenuPanel {
 						if (code != null && !code.isEmpty()) {
 							mc.keyboardHandler.setClipboard(code);
 							if (mc.gui != null) {
-								mc.gui.getChat().addMessage(Component.literal("§a[Eden] Copied preset '" + pName + "' to clipboard!"));
+								mc.gui.hud.getChat().addClientSystemMessage(Component.literal("§a[Eden] Copied preset '" + pName + "' to clipboard!"));
 							}
 						} else if (mc.gui != null) {
-							mc.gui.getChat().addMessage(Component.literal("§c[Eden] Preset '" + pName + "' has no saved code."));
+							mc.gui.hud.getChat().addClientSystemMessage(Component.literal("§c[Eden] Preset '" + pName + "' has no saved code."));
 						}
 						return false;
 					}
 					if (mouseX >= renX && mouseX < renX + ACTION_W && mouseY >= curY && mouseY < curY + rowH) {
 						dropdownOpen = false;
-						mc.setScreen(new RenamePresetScreen(screen, pName));
+						mc.gui.setScreen(new RenamePresetScreen(screen, pName));
 						return false;
 					}
 					if (mouseX >= delX && mouseX < delX + ACTION_W && mouseY >= curY && mouseY < curY + rowH) {
 						dropdownOpen = false;
-						mc.setScreen(new ConfirmScreen(confirmed -> {
+						mc.gui.setScreen(new ConfirmScreen(confirmed -> {
 							if (confirmed) {
 								TerritoryGuideController.deleteSavedPreset(pName);
 								if (mc.gui != null) {
-									mc.gui.getChat().addMessage(Component.literal("§e[Eden] Deleted preset: " + pName));
+									mc.gui.hud.getChat().addClientSystemMessage(Component.literal("§e[Eden] Deleted preset: " + pName));
 								}
 							}
-							mc.setScreen(screen);
+							mc.gui.setScreen(screen);
 						}, Component.literal("Delete Territory Preset"), Component.literal("Are you sure you want to delete preset '§e" + pName + "§r'?")));
 						return false;
 					}
@@ -356,7 +357,7 @@ public final class TerritoryMenuPanel {
 						TerritoryGuideController.selectSavedPreset(pName);
 						dropdownOpen = false;
 						if (mc.gui != null) {
-							mc.gui.getChat().addMessage(Component.literal("§a[Eden] Selected preset: " + pName));
+							mc.gui.hud.getChat().addClientSystemMessage(Component.literal("§a[Eden] Selected preset: " + pName));
 						}
 						return false;
 					}
@@ -375,7 +376,7 @@ public final class TerritoryMenuPanel {
 		if (mouseX >= btnPrevX && mouseX < btnPrevX + btnPrevW && mouseY >= btnY && mouseY < btnY + btnH) {
 			String next = TerritoryGuideController.cycleSavedPreset(-1);
 			if (next != null && mc.gui != null) {
-				mc.gui.getChat().addMessage(Component.literal("§a[Eden] Preset: " + next));
+				mc.gui.hud.getChat().addClientSystemMessage(Component.literal("§a[Eden] Preset: " + next));
 			}
 			return false;
 		}
@@ -388,7 +389,7 @@ public final class TerritoryMenuPanel {
 		if (mouseX >= btnNextX && mouseX < btnNextX + btnNextW && mouseY >= btnY && mouseY < btnY + btnH) {
 			String next = TerritoryGuideController.cycleSavedPreset(1);
 			if (next != null && mc.gui != null) {
-				mc.gui.getChat().addMessage(Component.literal("§a[Eden] Preset: " + next));
+				mc.gui.hud.getChat().addClientSystemMessage(Component.literal("§a[Eden] Preset: " + next));
 			}
 			return false;
 		}
@@ -401,7 +402,7 @@ public final class TerritoryMenuPanel {
 			}
 			if (currentLoadouts.isEmpty()) {
 				if (mc.gui != null) {
-					mc.gui.getChat().addMessage(Component.literal("§c[Eden] No territories loaded yet. Wait for menu to load."));
+					mc.gui.hud.getChat().addClientSystemMessage(Component.literal("§c[Eden] No territories loaded yet. Wait for menu to load."));
 				}
 			} else {
 				Map<String, TerritoryPreset.TerritoryLoadout> cleanMap = new LinkedHashMap<>();
@@ -418,7 +419,7 @@ public final class TerritoryMenuPanel {
 				mc.keyboardHandler.setClipboard(code);
 				TerritoryGuideController.savePresetToStorage(pName, code);
 				if (mc.gui != null) {
-					mc.gui.getChat().addMessage(Component.literal("§a[Eden] Copied preset to clipboard & saved as '" + pName + "' (" + cleanMap.size() + " territories)!"));
+					mc.gui.hud.getChat().addClientSystemMessage(Component.literal("§a[Eden] Copied preset to clipboard & saved as '" + pName + "' (" + cleanMap.size() + " territories)!"));
 				}
 			}
 			return false;
@@ -428,7 +429,7 @@ public final class TerritoryMenuPanel {
 			String clipboard = mc.keyboardHandler.getClipboard();
 			if (clipboard != null && clipboard.length() > TerritoryPresetCodec.MAX_INPUT_CHARS) {
 				if (mc.gui != null) {
-					mc.gui.getChat().addMessage(Component.literal("§c[Eden] Preset code in clipboard is too large (max 64 KB)."));
+					mc.gui.hud.getChat().addClientSystemMessage(Component.literal("§c[Eden] Preset code in clipboard is too large (max 64 KB)."));
 				}
 				return false;
 			}
@@ -437,16 +438,16 @@ public final class TerritoryMenuPanel {
 				if (preset != null && !preset.territories().isEmpty()) {
 					TerritoryGuideController.savePresetToStorage(preset.name(), clipboard);
 					if (mc.gui != null) {
-						mc.gui.getChat().addMessage(Component.literal("§a[Eden] Imported preset: " + preset.name() + " (" + preset.territories().size() + " territories)!"));
+						mc.gui.hud.getChat().addClientSystemMessage(Component.literal("§a[Eden] Imported preset: " + preset.name() + " (" + preset.territories().size() + " territories)!"));
 					}
 				} else {
 					if (mc.gui != null) {
-						mc.gui.getChat().addMessage(Component.literal("§c[Eden] Preset code contains no territories."));
+						mc.gui.hud.getChat().addClientSystemMessage(Component.literal("§c[Eden] Preset code contains no territories."));
 					}
 				}
 			} catch (Exception e) {
 				if (mc.gui != null) {
-					mc.gui.getChat().addMessage(Component.literal("§c[Eden] Invalid preset in clipboard: " + e.getMessage()));
+					mc.gui.hud.getChat().addClientSystemMessage(Component.literal("§c[Eden] Invalid preset in clipboard: " + e.getMessage()));
 				}
 			}
 			return false;
@@ -455,9 +456,9 @@ public final class TerritoryMenuPanel {
 		if (mouseX >= btnRenameX && mouseX < btnRenameX + btnRenameW && mouseY >= btnY && mouseY < btnY + btnH) {
 			if (TerritoryGuideController.hasActivePreset()) {
 				dropdownOpen = false;
-				mc.setScreen(new RenamePresetScreen(screen, TerritoryGuideController.activePreset().name()));
+				mc.gui.setScreen(new RenamePresetScreen(screen, TerritoryGuideController.activePreset().name()));
 			} else if (mc.gui != null) {
-				mc.gui.getChat().addMessage(Component.literal("§c[Eden] No active preset to rename."));
+				mc.gui.hud.getChat().addClientSystemMessage(Component.literal("§c[Eden] No active preset to rename."));
 			}
 			return false;
 		}
@@ -465,22 +466,22 @@ public final class TerritoryMenuPanel {
 		if (mouseX >= btnUnselX && mouseX < btnUnselX + btnUnselW && mouseY >= btnY && mouseY < btnY + btnH) {
 			TerritoryGuideController.unselectPreset();
 			if (mc.gui != null) {
-				mc.gui.getChat().addMessage(Component.literal("§e[Eden] Unselected territory preset."));
+				mc.gui.hud.getChat().addClientSystemMessage(Component.literal("§e[Eden] Unselected territory preset."));
 			}
 			return false;
 		}
 
 		boolean showSkip = lastRenderedShowSkip && TerritoryGuideController.hasActivePreset();
 		if (showSkip && mouseX >= btnSkipX && mouseX < btnSkipX + btnSkipW && mouseY >= btnY && mouseY < btnY + btnH) {
-			if (button == 0) {
+			if (button == InputConstants.MOUSE_BUTTON_LEFT) {
 				TerritoryGuideController.skipForward();
 				if (mc.gui != null) {
-					mc.gui.getChat().addMessage(Component.literal("§e[Eden] Skipped current instruction."));
+					mc.gui.hud.getChat().addClientSystemMessage(Component.literal("§e[Eden] Skipped current instruction."));
 				}
-			} else if (button == 1) {
+			} else if (button == InputConstants.MOUSE_BUTTON_RIGHT) {
 				TerritoryGuideController.skipBackwards();
 				if (mc.gui != null) {
-					mc.gui.getChat().addMessage(Component.literal("§e[Eden] Returned to previous instruction."));
+					mc.gui.hud.getChat().addClientSystemMessage(Component.literal("§e[Eden] Returned to previous instruction."));
 				}
 			}
 			return false;

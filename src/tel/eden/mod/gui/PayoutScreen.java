@@ -1,12 +1,13 @@
 package tel.eden.mod.gui;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import net.minecraft.ChatFormatting;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.CycleButton;
 import net.minecraft.client.gui.screens.Screen;
@@ -128,9 +129,9 @@ public final class PayoutScreen extends EdenReferenceScreen implements Backgroun
 		this.addRenderableWidget(Button.builder(Component.literal("Select Non-Chief"), b -> selectNonChief()).bounds(layout.x(148), layout.y(quickY), layout.w(124), layout.h(20)).build());
 		this.addRenderableWidget(Button.builder(Component.literal("Deselect All"), b -> selected.clear()).bounds(layout.x(281), layout.y(quickY), layout.w(124), layout.h(20)).build());
 		payOutButton = this.addRenderableWidget(Button.builder(Component.literal("Pay Out"), b -> payOut()).bounds(layout.x(15), layout.y(422), layout.w(190), layout.h(20)).build());
-		this.addRenderableWidget(Button.builder(Component.literal("Back"), b -> this.minecraft.setScreen(parent)).bounds(layout.x(215), layout.y(422), layout.w(190), layout.h(20)).build());
+		this.addRenderableWidget(Button.builder(Component.literal("Back"), b -> this.minecraft.gui.setScreen(parent)).bounds(layout.x(215), layout.y(422), layout.w(190), layout.h(20)).build());
 		if (mode == GuildRewards.RewardType.ASPECT) {
-			this.addRenderableWidget(Button.builder(Component.literal("Giveaways →"), b -> this.minecraft.setScreen(new AspectGiveawayScreen(parent, mod))).bounds(layout.x(315), layout.y(8), layout.w(90), layout.h(16)).build());
+			this.addRenderableWidget(Button.builder(Component.literal("Giveaways →"), b -> this.minecraft.gui.setScreen(new AspectGiveawayScreen(parent, mod))).bounds(layout.x(315), layout.y(8), layout.w(90), layout.h(16)).build());
 		}
 
 		requestPending();
@@ -325,7 +326,7 @@ public final class PayoutScreen extends EdenReferenceScreen implements Backgroun
 		String title = mode == GuildRewards.RewardType.ASPECT ? "Aspect Payout" : "Emerald Payout";
 		GiftProgressScreen progress = new GiftProgressScreen(title, mod.guildRewards());
 		mod.guildRewards().setProgressListener(progress);
-		this.minecraft.setScreen(progress);
+		this.minecraft.gui.setScreen(progress);
 		if (mode == GuildRewards.RewardType.ASPECT) {
 			mod.guildRewards().payoutAspects(targets);
 		} else {
@@ -335,23 +336,25 @@ public final class PayoutScreen extends EdenReferenceScreen implements Backgroun
 
 	private void sendChat(String message) {
 		if (this.minecraft.player != null) {
-			this.minecraft.player.displayClientMessage(Component.literal(message).withStyle(ChatFormatting.RED), false);
+			this.minecraft.player.sendSystemMessage(Component.literal(message).withStyle(ChatFormatting.RED));
 		}
 	}
 
 	// -- rendering --------------------------------------------------------------
 
 	@Override
-	public void render(GuiGraphics g, int mouseX, int mouseY, float delta) {
+	public void extractRenderState(GuiGraphicsExtractor g) {
+		int mouseX = g.mouseX();
+		int mouseY = g.mouseY();
 		int scaledMouseX = scaledMouseX(mouseX);
 		int scaledMouseY = scaledMouseY(mouseY);
 
 		pushReferencePose(g);
 		layout.drawPanel(g);
-		super.render(g, scaledMouseX, scaledMouseY, delta);
+		super.extractRenderState(g);
 
 		String rewardWord = mode == GuildRewards.RewardType.ASPECT ? "Aspects" : "Emeralds";
-		g.drawCenteredString(this.font, "Pending " + rewardWord, layout.centerX(), layout.y(12), 0xFFFFFFFF);
+		g.centeredText(this.font, "Pending " + rewardWord, layout.centerX(), layout.y(12), 0xFFFFFFFF);
 
 		int listLeft = layout.x(15);
 		int listTop = layout.y(LIST_TOP);
@@ -363,18 +366,18 @@ public final class PayoutScreen extends EdenReferenceScreen implements Backgroun
 		if (visible.isEmpty()) {
 			String message = rows.isEmpty() ? emptyMessage() : "No members in this rank range.";
 			int color = rows.isEmpty() ? emptyColor() : 0xFFAAAAAA;
-			g.drawCenteredString(this.font, message, layout.centerX(), layout.y(212), color);
+			g.centeredText(this.font, message, layout.centerX(), layout.y(212), color);
 		} else {
 			renderRows(g, scaledMouseX, scaledMouseY, visible);
 		}
 
 		layout.drawScrollbar(g, layout.x(393), listTop, layout.w(8), listHeight, VISIBLE_ROWS, visible.size(), scrollOffset);
-		g.drawString(this.font, footerText(), layout.x(15), layout.y(LIST_BOTTOM - 4), 0xFFCCCCCC);
-		g.drawString(this.font, "Pending totals update from confirmed gifts", layout.x(15), layout.y(OPTION_ROW_Y + 2), 0xFFAAAAAA);
+		g.text(this.font, footerText(), layout.x(15), layout.y(LIST_BOTTOM - 4), 0xFFCCCCCC);
+		g.text(this.font, "Pending totals update from confirmed gifts", layout.x(15), layout.y(OPTION_ROW_Y + 2), 0xFFAAAAAA);
 		popReferencePose(g);
 	}
 
-	private void renderRows(GuiGraphics g, double mouseX, double mouseY, List<PendingEntry> visible) {
+	private void renderRows(GuiGraphicsExtractor g, double mouseX, double mouseY, List<PendingEntry> visible) {
 		for (int row = 0; row < VISIBLE_ROWS; row++) {
 			int index = scrollOffset + row;
 			if (index >= visible.size()) {
@@ -398,17 +401,17 @@ public final class PayoutScreen extends EdenReferenceScreen implements Backgroun
 			int textY = rowTop + layout.h(8);
 			int nameColor = eligible ? 0xFFFFFFFF : 0xFF777777;
 			int rankColor = eligible ? 0xFFAAAAAA : 0xFF666666;
-			g.drawString(this.font, trimToWidth(entry.name(), layout.w(140)), layout.x(45), textY, nameColor);
+			g.text(this.font, trimToWidth(entry.name(), layout.w(140)), layout.x(45), textY, nameColor);
 
 			String rankLabel = tooNew ? rank + " (<1 week)" : rank;
-			g.drawString(this.font, trimToWidth(rankLabel, layout.w(120)), layout.x(196), textY, rankColor);
+			g.text(this.font, trimToWidth(rankLabel, layout.w(120)), layout.x(196), textY, rankColor);
 
 			String owed = formatAmount(entry.amount());
-			g.drawString(this.font, owed, layout.x(385) - this.font.width(owed), textY, eligible ? 0xFFFFD24A : 0xFF7A6A32);
+			g.text(this.font, owed, layout.x(385) - this.font.width(owed), textY, eligible ? 0xFFFFD24A : 0xFF7A6A32);
 		}
 	}
 
-	private void drawCheckbox(GuiGraphics g, int x, int y, int size, boolean checked, boolean enabled) {
+	private void drawCheckbox(GuiGraphicsExtractor g, int x, int y, int size, boolean checked, boolean enabled) {
 		int border = enabled ? 0xFFD8D8D8 : 0xFF666666;
 		g.fill(x, y, x + size, y + size, 0xFF1E1E1E);
 		g.fill(x, y, x + size, y + 1, border);
@@ -453,7 +456,7 @@ public final class PayoutScreen extends EdenReferenceScreen implements Backgroun
 		double mouseX = scaled.x();
 		double mouseY = scaled.y();
 
-		if (scaled.button() == 0) {
+		if (scaled.button() == InputConstants.MOUSE_BUTTON_LEFT) {
 			if (isOverScrollbar(mouseX, mouseY)) {
 				draggingScrollbar = true;
 				updateScrollFromMouse(mouseY);
@@ -473,7 +476,7 @@ public final class PayoutScreen extends EdenReferenceScreen implements Backgroun
 
 		// Right-click steps a rank picker backwards, mirroring AspectGiveawayScreen —
 		// otherwise reaching an earlier rank means cycling almost all the way around.
-		if (scaled.button() == 1) {
+		if (scaled.button() == InputConstants.MOUSE_BUTTON_RIGHT) {
 			if (isOverWidget(fromRankButton, mouseX, mouseY)) {
 				cycleRankBackward(fromRankButton, value -> fromRank = value);
 				return true;

@@ -1,17 +1,17 @@
 package tel.eden.mod.gui;
 
+import tel.eden.mod.util.UiSounds;
+import com.mojang.blaze3d.platform.InputConstants;
 import java.util.ArrayList;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
-import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.network.chat.Component;
 import net.minecraft.sounds.SoundEvents;
-import org.lwjgl.glfw.GLFW;
 import tel.eden.mod.config.BridgeConfig;
 
 /**
@@ -114,7 +114,7 @@ public final class TerritoryLossBlacklistScreen extends EdenReferenceScreen {
 		return Math.max(0, config.territoryLossBlacklist.size() - VISIBLE_ROWS);
 	}
 
-	private void drawRemoveButton(GuiGraphics g, int x, int y, int width, int height, boolean hovered) {
+	private void drawRemoveButton(GuiGraphicsExtractor g, int x, int y, int width, int height, boolean hovered) {
 		int fill = hovered ? 0xFF777777 : 0xFF5A5A5A;
 		g.fill(x, y, x + width, y + height, fill);
 		g.fill(x, y, x + width, y + 1, 0xFFD8D8D8);
@@ -124,7 +124,9 @@ public final class TerritoryLossBlacklistScreen extends EdenReferenceScreen {
 	}
 
 	@Override
-	public void render(GuiGraphics graphics, int mouseX, int mouseY, float delta) {
+	public void extractRenderState(GuiGraphicsExtractor graphics) {
+		int mouseX = graphics.mouseX();
+		int mouseY = graphics.mouseY();
 		int scaledMouseX = scaledMouseX(mouseX);
 		int scaledMouseY = scaledMouseY(mouseY);
 
@@ -153,17 +155,17 @@ public final class TerritoryLossBlacklistScreen extends EdenReferenceScreen {
 			int removeHeight = layout.h(ROW_BUTTON_HEIGHT);
 			boolean hovered = isRemoveHovered(scaledMouseX, scaledMouseY, index);
 			drawRemoveButton(graphics, removeLeft, removeTop, removeWidth, removeHeight, hovered);
-			graphics.drawCenteredString(this.font, "Remove", removeLeft + (removeWidth / 2), removeTop + ((removeHeight - 9) / 2) + 1, 0xFFFFFFFF);
+			graphics.centeredText(this.font, "Remove", removeLeft + (removeWidth / 2), removeTop + ((removeHeight - 9) / 2) + 1, 0xFFFFFFFF);
 
 			int textWidth = removeLeft - layout.x(NAME_X) - layout.w(8);
-			graphics.drawString(this.font, trimToWidth(territory, textWidth), layout.x(NAME_X), rowTop + layout.h(7), 0xFFFFFFFF);
+			graphics.text(this.font, trimToWidth(territory, textWidth), layout.x(NAME_X), rowTop + layout.h(7), 0xFFFFFFFF);
 		}
 
 		layout.drawScrollbar(graphics, layout.x(SCROLLBAR_X), listTop, layout.w(8), listHeight, VISIBLE_ROWS, config.territoryLossBlacklist.size(), scrollOffset);
-		super.render(graphics, scaledMouseX, scaledMouseY, delta);
-		graphics.drawCenteredString(this.font, this.title, layout.centerX(), layout.y(12), 0xFFFFFFFF);
+		super.extractRenderState(graphics);
+		graphics.centeredText(this.font, this.title, layout.centerX(), layout.y(12), 0xFFFFFFFF);
 		if (config.territoryLossBlacklist.isEmpty()) {
-			graphics.drawCenteredString(this.font, "Blacklist is empty (all territories will play sound)", layout.centerX(), layout.y(110), 0xFFAAAAAA);
+			graphics.centeredText(this.font, "Blacklist is empty (all territories will play sound)", layout.centerX(), layout.y(110), 0xFFAAAAAA);
 		}
 		popReferencePose(graphics);
 	}
@@ -178,7 +180,7 @@ public final class TerritoryLossBlacklistScreen extends EdenReferenceScreen {
 	@Override
 	public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
 		MouseButtonEvent scaled = rescale(event);
-		if (scaled.button() == 0) {
+		if (scaled.button() == InputConstants.MOUSE_BUTTON_LEFT) {
 			if (isOverScrollbar(scaled.x(), scaled.y())) {
 				draggingScrollbar = true;
 				updateScrollFromMouse(scaled.y());
@@ -189,13 +191,13 @@ public final class TerritoryLossBlacklistScreen extends EdenReferenceScreen {
 			int end = Math.min(config.territoryLossBlacklist.size(), scrollOffset + VISIBLE_ROWS);
 			for (int index = scrollOffset; index < end; index++) {
 				if (isRemoveHovered(scaled.x(), scaled.y(), index)) {
-					this.minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0F));
+					this.minecraft.getSoundManager().play(UiSounds.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0F));
 					onDelete(config.territoryLossBlacklist.get(index));
 					return true;
 				}
 			}
 		}
-		if (scaled.button() == 0 && addBox != null) {
+		if (scaled.button() == InputConstants.MOUSE_BUTTON_LEFT && addBox != null) {
 			if (addBox.isMouseOver(scaled.x(), scaled.y())) {
 				this.setFocused(addBox);
 				addBox.setFocused(true);
@@ -220,11 +222,11 @@ public final class TerritoryLossBlacklistScreen extends EdenReferenceScreen {
 	@Override
 	public boolean keyPressed(KeyEvent event) {
 		if (addBox != null && addBox.isFocused()) {
-			if (event.key() == GLFW.GLFW_KEY_ENTER || event.key() == GLFW.GLFW_KEY_KP_ENTER) {
+			if (event.key() == InputConstants.KEY_RETURN || event.key() == InputConstants.KEY_NUMPADENTER) {
 				onAdd();
 				return true;
 			}
-			if (event.key() == GLFW.GLFW_KEY_ESCAPE) {
+			if (event.key() == InputConstants.KEY_ESCAPE) {
 				addBox.setFocused(false);
 				this.setFocused(null);
 				return true;
@@ -233,7 +235,7 @@ public final class TerritoryLossBlacklistScreen extends EdenReferenceScreen {
 				return true;
 			}
 		}
-		if (event.key() == GLFW.GLFW_KEY_ESCAPE) {
+		if (event.key() == InputConstants.KEY_ESCAPE) {
 			this.onClose();
 			return true;
 		}

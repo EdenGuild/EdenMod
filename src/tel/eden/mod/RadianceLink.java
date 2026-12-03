@@ -3,7 +3,7 @@ package tel.eden.mod;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import java.util.Locale;
-import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
+import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
@@ -29,22 +29,22 @@ public final class RadianceLink {
 
 	/** Build {@code /eden radiance (add <ign> | accept <ign> | deny <ign> | disconnect | view)}. */
 	LiteralArgumentBuilder<FabricClientCommandSource> buildRadianceCommand() {
-		return ClientCommandManager.literal("radiance").requires(mod.guildOnly).executes(ctx -> {
+		return ClientCommands.literal("radiance").requires(mod.guildOnly).executes(ctx -> {
 			viewRadiance(ctx.getSource());
 			return 1;
-		}).then(ClientCommandManager.literal("view").executes(ctx -> {
+		}).then(ClientCommands.literal("view").executes(ctx -> {
 			viewRadiance(ctx.getSource());
 			return 1;
-		})).then(ClientCommandManager.literal("add").then(ClientCommandManager.argument("ign", StringArgumentType.word()).suggests(mod::suggestMembers).executes(ctx -> {
+		})).then(ClientCommands.literal("add").then(ClientCommands.argument("ign", StringArgumentType.word()).suggests(mod::suggestMembers).executes(ctx -> {
 			addRadiance(ctx.getSource(), StringArgumentType.getString(ctx, "ign"));
 			return 1;
-		}))).then(ClientCommandManager.literal("accept").then(ClientCommandManager.argument("ign", StringArgumentType.word()).suggests(mod::suggestMembers).executes(ctx -> {
+		}))).then(ClientCommands.literal("accept").then(ClientCommands.argument("ign", StringArgumentType.word()).suggests(mod::suggestMembers).executes(ctx -> {
 			respondRadiance(ctx.getSource(), StringArgumentType.getString(ctx, "ign"), true);
 			return 1;
-		}))).then(ClientCommandManager.literal("deny").then(ClientCommandManager.argument("ign", StringArgumentType.word()).suggests(mod::suggestMembers).executes(ctx -> {
+		}))).then(ClientCommands.literal("deny").then(ClientCommands.argument("ign", StringArgumentType.word()).suggests(mod::suggestMembers).executes(ctx -> {
 			respondRadiance(ctx.getSource(), StringArgumentType.getString(ctx, "ign"), false);
 			return 1;
-		}))).then(ClientCommandManager.literal("disconnect").executes(ctx -> {
+		}))).then(ClientCommands.literal("disconnect").executes(ctx -> {
 			disconnectRadiance(ctx.getSource());
 			return 1;
 		}));

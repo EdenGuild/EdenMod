@@ -8,14 +8,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
 import java.util.List;
-import net.minecraft.SharedConstants;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
-import net.minecraft.server.Bootstrap;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
-import net.minecraft.world.inventory.ClickType;
+import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -30,8 +28,7 @@ class RaidGambitSafetyTest {
 
 	@BeforeAll
 	static void setupMinecraft() {
-		SharedConstants.tryDetectVersion();
-		Bootstrap.bootStrap();
+		tel.eden.mod.MinecraftBootstrap.init();
 	}
 
 	@BeforeEach
@@ -73,7 +70,7 @@ class RaidGambitSafetyTest {
 		for (int i = 0; i < Math.max(RaidGambitSafety.TOTAL_SLOTS, items.length); i++) {
 			ItemStack stack = i < items.length && items[i] != null ? items[i] : ItemStack.EMPTY;
 			container.setItem(i, stack);
-			Slot slot = new Slot(container, i, 0, 0);
+			Slot slot = new Slot(container, i, 0, 0, Slot.Section.CONTAINER);
 			slot.index = i;
 			menu.slots.add(slot);
 		}
@@ -107,7 +104,7 @@ class RaidGambitSafetyTest {
 	@Test
 	void blocksUnreadyClickOnReadySlotsWhenBelowMinimum() {
 		for (int slot = RaidGambitSafety.READY_SLOT_MIN; slot <= RaidGambitSafety.READY_SLOT_MAX; slot++) {
-			boolean blocked = RaidGambitSafety.evaluateSafetyBlock(slot, true, false, 0, ClickType.PICKUP, false, config);
+			boolean blocked = RaidGambitSafety.evaluateSafetyBlock(slot, true, false, 0, ContainerInput.PICKUP, false, config);
 			assertTrue(blocked, "Normal click on slot " + slot + " should be blocked when 0 gambits enabled and min is 1");
 		}
 	}
@@ -115,10 +112,10 @@ class RaidGambitSafetyTest {
 	@Test
 	void allowsShiftClickOnReadySlotsWhenBelowMinimum() {
 		for (int slot = RaidGambitSafety.READY_SLOT_MIN; slot <= RaidGambitSafety.READY_SLOT_MAX; slot++) {
-			boolean quickMoveBlocked = RaidGambitSafety.evaluateSafetyBlock(slot, true, false, 0, ClickType.QUICK_MOVE, false, config);
+			boolean quickMoveBlocked = RaidGambitSafety.evaluateSafetyBlock(slot, true, false, 0, ContainerInput.QUICK_MOVE, false, config);
 			assertFalse(quickMoveBlocked, "Shift click (QUICK_MOVE) on slot " + slot + " should pass through");
 
-			boolean shiftKeyDownBlocked = RaidGambitSafety.evaluateSafetyBlock(slot, true, false, 0, ClickType.PICKUP, true, config);
+			boolean shiftKeyDownBlocked = RaidGambitSafety.evaluateSafetyBlock(slot, true, false, 0, ContainerInput.PICKUP, true, config);
 			assertFalse(shiftKeyDownBlocked, "Click with shift held on slot " + slot + " should pass through");
 		}
 	}
@@ -126,39 +123,39 @@ class RaidGambitSafetyTest {
 	@Test
 	void allowsNormalClickWhenGambitThresholdMet() {
 		for (int slot = RaidGambitSafety.READY_SLOT_MIN; slot <= RaidGambitSafety.READY_SLOT_MAX; slot++) {
-			boolean blocked = RaidGambitSafety.evaluateSafetyBlock(slot, true, false, 1, ClickType.PICKUP, false, config);
+			boolean blocked = RaidGambitSafety.evaluateSafetyBlock(slot, true, false, 1, ContainerInput.PICKUP, false, config);
 			assertFalse(blocked, "Normal click should be allowed when threshold met on slot " + slot);
 		}
 
 		config.raidGambitMinimum = 2;
-		boolean blockedAbove = RaidGambitSafety.evaluateSafetyBlock(33, true, false, 3, ClickType.PICKUP, false, config);
+		boolean blockedAbove = RaidGambitSafety.evaluateSafetyBlock(33, true, false, 3, ContainerInput.PICKUP, false, config);
 		assertFalse(blockedAbove, "Normal click should be allowed when exceeding threshold");
 	}
 
 	@Test
 	void blocksWhenMinimumIsHigherThanEnabledCount() {
 		config.raidGambitMinimum = 2;
-		boolean blocked = RaidGambitSafety.evaluateSafetyBlock(34, true, false, 1, ClickType.PICKUP, false, config);
+		boolean blocked = RaidGambitSafety.evaluateSafetyBlock(34, true, false, 1, ContainerInput.PICKUP, false, config);
 		assertTrue(blocked, "Normal click should be blocked when 1 enabled and min is 2");
 
-		boolean shiftAllowed = RaidGambitSafety.evaluateSafetyBlock(34, true, false, 1, ClickType.QUICK_MOVE, false, config);
+		boolean shiftAllowed = RaidGambitSafety.evaluateSafetyBlock(34, true, false, 1, ContainerInput.QUICK_MOVE, false, config);
 		assertFalse(shiftAllowed, "Shift click should be allowed even if below min=2");
 	}
 
 	@Test
 	void neverBlocksUnreadying() {
 		for (int slot = RaidGambitSafety.READY_SLOT_MIN; slot <= RaidGambitSafety.READY_SLOT_MAX; slot++) {
-			boolean blocked = RaidGambitSafety.evaluateSafetyBlock(slot, true, true, 0, ClickType.PICKUP, false, config);
+			boolean blocked = RaidGambitSafety.evaluateSafetyBlock(slot, true, true, 0, ContainerInput.PICKUP, false, config);
 			assertFalse(blocked, "Clicking to unready on slot " + slot + " must never be blocked");
 		}
 	}
 
 	@Test
 	void neverBlocksIndicatorOrOtherSlots() {
-		boolean slot27Blocked = RaidGambitSafety.evaluateSafetyBlock(RaidGambitSafety.STATUS_INDICATOR_SLOT, true, false, 0, ClickType.PICKUP, false, config);
+		boolean slot27Blocked = RaidGambitSafety.evaluateSafetyBlock(RaidGambitSafety.STATUS_INDICATOR_SLOT, true, false, 0, ContainerInput.PICKUP, false, config);
 		assertFalse(slot27Blocked, "Slot 27 is an indicator and must not be intercepted");
 
-		boolean slot1Blocked = RaidGambitSafety.evaluateSafetyBlock(1, true, false, 0, ClickType.PICKUP, false, config);
+		boolean slot1Blocked = RaidGambitSafety.evaluateSafetyBlock(1, true, false, 0, ContainerInput.PICKUP, false, config);
 		assertFalse(slot1Blocked, "Clicking a gambit slot must not be blocked");
 	}
 
@@ -176,7 +173,7 @@ class RaidGambitSafetyTest {
 
 		assertTrue(RaidGambitSafety.isRaidReadyMenu(menu));
 		assertEquals(3, RaidGambitSafety.countEnabledGambits(menu));
-		assertTrue(RaidGambitSafety.getActiveBlockReasons(menu, menu.getSlot(33), ClickType.PICKUP, config).isEmpty());
+		assertTrue(RaidGambitSafety.getActiveBlockReasons(menu, menu.getSlot(33), ContainerInput.PICKUP, config).isEmpty());
 	}
 
 	@Test
@@ -200,7 +197,7 @@ class RaidGambitSafetyTest {
 		assertTrue(RaidGambitSafety.isRaidReadyMenu(menu), "Menu with gambits and player status indicators must be recognized as raid ready menu");
 		assertTrue(RaidGambitSafety.isPlayerAlreadyReadied(menu), "Player with 'Waiting for Others..' and 'Un-ready to change' gambits must be recognized as already ready");
 		assertEquals(3, RaidGambitSafety.countEnabledGambits(menu), "Must count 3 enabled gambits having rewards even when locked in readied state");
-		assertTrue(RaidGambitSafety.getActiveBlockReasons(menu, menu.getSlot(33), ClickType.PICKUP, config).isEmpty(), "Clicking to unmark as ready must never be blocked");
+		assertTrue(RaidGambitSafety.getActiveBlockReasons(menu, menu.getSlot(33), ContainerInput.PICKUP, config).isEmpty(), "Clicking to unmark as ready must never be blocked");
 	}
 
 	@Test
@@ -240,7 +237,7 @@ class RaidGambitSafetyTest {
 		config.raidGambitMinimum = 1;
 		assertTrue(RaidGambitSafety.isRaidReadyMenu(menu));
 		assertFalse(RaidGambitSafety.isPlayerAlreadyReadied(menu), "Player 1 being ready in slot 27 must NOT make local player considered already readied");
-		assertFalse(RaidGambitSafety.getActiveBlockReasons(menu, menu.getSlot(33), ClickType.PICKUP, config).isEmpty(), "Ready click must be blocked when 0 gambits enabled even if Player 1 is ready");
+		assertFalse(RaidGambitSafety.getActiveBlockReasons(menu, menu.getSlot(33), ContainerInput.PICKUP, config).isEmpty(), "Ready click must be blocked when 0 gambits enabled even if Player 1 is ready");
 	}
 
 	@Test
@@ -259,19 +256,19 @@ class RaidGambitSafetyTest {
 
 	@Test
 	void neverBlocksInUnrelatedMenus() {
-		boolean blocked = RaidGambitSafety.evaluateSafetyBlock(33, false, false, 0, ClickType.PICKUP, false, config);
+		boolean blocked = RaidGambitSafety.evaluateSafetyBlock(33, false, false, 0, ContainerInput.PICKUP, false, config);
 		assertFalse(blocked, "Must not block outside raid menus");
 	}
 
 	@Test
 	void disabledWhenMasterToggleOffOrMinimumZero() {
 		config.raidGambitSafety = false;
-		boolean blockedToggleOff = RaidGambitSafety.evaluateSafetyBlock(33, true, false, 0, ClickType.PICKUP, false, config);
+		boolean blockedToggleOff = RaidGambitSafety.evaluateSafetyBlock(33, true, false, 0, ContainerInput.PICKUP, false, config);
 		assertFalse(blockedToggleOff, "Must not block when master toggle is off");
 
 		config.raidGambitSafety = true;
 		config.raidGambitMinimum = 0;
-		boolean blockedMinZero = RaidGambitSafety.evaluateSafetyBlock(33, true, false, 0, ClickType.PICKUP, false, config);
+		boolean blockedMinZero = RaidGambitSafety.evaluateSafetyBlock(33, true, false, 0, ContainerInput.PICKUP, false, config);
 		assertFalse(blockedMinZero, "Must not block when minimum is 0");
 	}
 
@@ -291,16 +288,16 @@ class RaidGambitSafetyTest {
 		config.requireGuildRaid = true;
 		config.raidGambitSafety = false;
 
-		boolean blocked = RaidGambitSafety.evaluateSafetyBlock(33, true, false, 0, false, ClickType.PICKUP, false, config);
+		boolean blocked = RaidGambitSafety.evaluateSafetyBlock(33, true, false, 0, false, ContainerInput.PICKUP, false, config);
 		assertTrue(blocked, "Normal click must be blocked when requireGuildRaid is true and raid is not a guild raid");
 
-		boolean quickMoveBlocked = RaidGambitSafety.evaluateSafetyBlock(33, true, false, 0, false, ClickType.QUICK_MOVE, false, config);
+		boolean quickMoveBlocked = RaidGambitSafety.evaluateSafetyBlock(33, true, false, 0, false, ContainerInput.QUICK_MOVE, false, config);
 		assertTrue(quickMoveBlocked, "QUICK_MOVE must be blocked when requireGuildRaid is true and raid is not a guild raid");
 
-		boolean shiftHeldBlocked = RaidGambitSafety.evaluateSafetyBlock(33, true, false, 0, false, ClickType.PICKUP, true, config);
+		boolean shiftHeldBlocked = RaidGambitSafety.evaluateSafetyBlock(33, true, false, 0, false, ContainerInput.PICKUP, true, config);
 		assertTrue(shiftHeldBlocked, "Click with shift held must be blocked when requireGuildRaid is true and raid is not a guild raid");
 
-		boolean graidAllowed = RaidGambitSafety.evaluateSafetyBlock(33, true, false, 0, true, ClickType.PICKUP, false, config);
+		boolean graidAllowed = RaidGambitSafety.evaluateSafetyBlock(33, true, false, 0, true, ContainerInput.PICKUP, false, config);
 		assertFalse(graidAllowed, "Normal click must be allowed when raid is a guild raid");
 	}
 
@@ -309,7 +306,7 @@ class RaidGambitSafetyTest {
 		assertFalse(config.requireGuildRaid, "requireGuildRaid must be false by default");
 
 		config.raidGambitSafety = false;
-		boolean blocked = RaidGambitSafety.evaluateSafetyBlock(33, true, false, 0, false, ClickType.PICKUP, false, config);
+		boolean blocked = RaidGambitSafety.evaluateSafetyBlock(33, true, false, 0, false, ContainerInput.PICKUP, false, config);
 		assertFalse(blocked, "Must not block when requireGuildRaid is disabled");
 	}
 
@@ -381,30 +378,30 @@ class RaidGambitSafetyTest {
 		config.requireGuildRaid = true;
 
 		// Normal click when both fail: gambit warning must be strictly above guild raid warning
-		List<String> bothFail = RaidGambitSafety.getActiveBlockReasons(33, true, false, 0, false, ClickType.PICKUP, false, config);
+		List<String> bothFail = RaidGambitSafety.getActiveBlockReasons(33, true, false, 0, false, ContainerInput.PICKUP, false, config);
 		assertEquals(2, bothFail.size());
 		assertEquals(RaidGambitSafety.getWarningMessage(2), bothFail.get(0), "Gambit error must be above guild raid error");
 		assertEquals(RaidGambitSafety.getGuildRaidWarningMessage(), bothFail.get(1));
 
 		// Shift click when both fail: gambit check is bypassed, but guild raid safety still blocks
-		List<String> shiftBothFail = RaidGambitSafety.getActiveBlockReasons(33, true, false, 0, false, ClickType.QUICK_MOVE, false, config);
+		List<String> shiftBothFail = RaidGambitSafety.getActiveBlockReasons(33, true, false, 0, false, ContainerInput.QUICK_MOVE, false, config);
 		assertEquals(1, shiftBothFail.size());
 		assertEquals(RaidGambitSafety.getGuildRaidWarningMessage(), shiftBothFail.get(0), "Shift click must still report guild raid error");
 
 		// Only gambit fails, normal click: returns gambit error
-		List<String> gambitOnly = RaidGambitSafety.getActiveBlockReasons(33, true, false, 1, true, ClickType.PICKUP, false, config);
+		List<String> gambitOnly = RaidGambitSafety.getActiveBlockReasons(33, true, false, 1, true, ContainerInput.PICKUP, false, config);
 		assertEquals(List.of(RaidGambitSafety.getWarningMessage(2)), gambitOnly);
 
 		// Only gambit fails, shift click: returns empty (bypassed, no popup)
-		List<String> shiftGambitOnly = RaidGambitSafety.getActiveBlockReasons(33, true, false, 1, true, ClickType.QUICK_MOVE, false, config);
+		List<String> shiftGambitOnly = RaidGambitSafety.getActiveBlockReasons(33, true, false, 1, true, ContainerInput.QUICK_MOVE, false, config);
 		assertTrue(shiftGambitOnly.isEmpty(), "Shift click must bypass when only gambit safety is failing");
 
 		// Only guild raid fails, shift click: returns guild raid error (cannot bypass, popup triggers)
-		List<String> shiftGraidOnly = RaidGambitSafety.getActiveBlockReasons(33, true, false, 2, false, ClickType.QUICK_MOVE, false, config);
+		List<String> shiftGraidOnly = RaidGambitSafety.getActiveBlockReasons(33, true, false, 2, false, ContainerInput.QUICK_MOVE, false, config);
 		assertEquals(List.of(RaidGambitSafety.getGuildRaidWarningMessage()), shiftGraidOnly);
 
 		// Everything satisfied: returns empty
-		List<String> allGood = RaidGambitSafety.getActiveBlockReasons(33, true, false, 2, true, ClickType.PICKUP, false, config);
+		List<String> allGood = RaidGambitSafety.getActiveBlockReasons(33, true, false, 2, true, ContainerInput.PICKUP, false, config);
 		assertTrue(allGood.isEmpty());
 	}
 

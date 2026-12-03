@@ -1,6 +1,6 @@
 package tel.eden.mod.hud;
 
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 
 /**
  * One drawable piece of a war-suite HUD overlay (a background rectangle or a line
@@ -9,5 +9,5 @@ import net.minecraft.client.gui.GuiGraphics;
  */
 @FunctionalInterface
 public interface HudElement {
-	void draw(GuiGraphics graphics);
+	void draw(GuiGraphicsExtractor graphics);
 }

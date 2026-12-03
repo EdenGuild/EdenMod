@@ -1,7 +1,7 @@
 package tel.eden.mod.hud;
 
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
 
 /**
@@ -12,7 +12,7 @@ import net.minecraft.network.chat.Component;
 public record TextElement(String text, int x, int y, int argb) implements HudElement {
 
 	@Override
-	public void draw(GuiGraphics graphics) {
-		graphics.drawString(Minecraft.getInstance().font, Component.literal(text), x, y, argb);
+	public void draw(GuiGraphicsExtractor graphics) {
+		graphics.text(Minecraft.getInstance().font, Component.literal(text), x, y, argb);
 	}
 }

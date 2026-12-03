@@ -1,5 +1,7 @@
 package tel.eden.mod.chat;
 
+import tel.eden.mod.util.ChatCompat;
+import tel.eden.mod.util.UiSounds;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -10,7 +12,6 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.Style;
 import net.minecraft.network.chat.TextColor;
@@ -304,7 +305,7 @@ public final class RaidReadyTracker {
 		List<String> details = new ArrayList<>();
 		String rawLine = component.getString();
 
-		component.visit((style, text) -> {
+		component.visitUnbounded((style, text) -> {
 			if (text == null || text.isEmpty()) {
 				return Optional.empty();
 			}
@@ -322,8 +323,8 @@ public final class RaidReadyTracker {
 					if (format != null) {
 						if (format == ChatFormatting.RESET) {
 							currentColor = styleColor;
-						} else if (format.getColor() != null) {
-							currentColor = TextColor.fromRgb(format.getColor());
+						} else if (ChatCompat.colorRgb(format) != null) {
+							currentColor = TextColor.fromRgb(ChatCompat.colorRgb(format));
 						}
 					}
 					i++;
@@ -408,7 +409,7 @@ public final class RaidReadyTracker {
 			if (mc != null && mc.player != null) {
 				String durationStr = formatWaitDuration(waitSeconds);
 				Component alert = Component.empty().append(Component.literal("[EdenMod] ").withStyle(ChatFormatting.DARK_GREEN)).append(Component.literal("Ready up! ").withStyle(Style.EMPTY.withColor(ChatFormatting.RED).withBold(true))).append(Component.literal("The other 3 party members have been ready for " + durationStr + ".").withStyle(ChatFormatting.YELLOW));
-				mc.player.displayClientMessage(alert, false);
+				mc.player.sendSystemMessage(alert);
 			}
 		} catch (Throwable ignored) {
 		}
@@ -436,7 +437,7 @@ public final class RaidReadyTracker {
 		try {
 			Minecraft mc = Minecraft.getInstance();
 			if (mc != null && mc.getSoundManager() != null) {
-				mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.ANVIL_LAND, 1.0f));
+				mc.getSoundManager().play(UiSounds.forUI(SoundEvents.ANVIL_LAND, 1.0f));
 			}
 		} catch (Throwable ignored) {
 		}
@@ -446,7 +447,7 @@ public final class RaidReadyTracker {
 		try {
 			Minecraft mc = Minecraft.getInstance();
 			if (mc != null && mc.getSoundManager() != null) {
-				mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.EXPERIENCE_ORB_PICKUP, pitch));
+				mc.getSoundManager().play(UiSounds.forUI(SoundEvents.EXPERIENCE_ORB_PICKUP, pitch));
 			}
 		} catch (Throwable ignored) {
 		}

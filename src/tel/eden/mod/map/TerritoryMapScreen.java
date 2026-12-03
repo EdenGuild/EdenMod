@@ -1,5 +1,7 @@
 package tel.eden.mod.map;
 
+import tel.eden.mod.util.UiSounds;
+import net.minecraft.client.gui.GuiPipeline;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.platform.Window;
 import java.util.ArrayList;
@@ -8,25 +10,23 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Options;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.EditBox;
-import net.minecraft.client.gui.components.PlayerFaceRenderer;
+import net.minecraft.client.gui.components.PlayerFaceExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
-import net.minecraft.client.renderer.RenderPipelines;
-import net.minecraft.client.resources.sounds.SimpleSoundInstance;
+import net.minecraft.client.renderer.pipeline.RenderPipelines;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.entity.player.PlayerSkin;
-import org.lwjgl.glfw.GLFW;
 import tel.eden.mod.EdenModClient;
 import tel.eden.mod.gui.EdenBackdrop;
 import tel.eden.mod.map.TerritoryMapData.ColorMode;
@@ -279,7 +279,7 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 	}
 
 	@Override
-	public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+	public void extractBackground(GuiGraphicsExtractor g) {
 		// Leave gameplay visible around the framed map border.
 	}
 
@@ -505,7 +505,9 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 	}
 
 	@Override
-	public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+	public void extractRenderState(GuiGraphicsExtractor g) {
+		int mouseX = g.mouseX();
+		int mouseY = g.mouseY();
 		stepFlight();
 		int ml = mapLeft();
 		int mt = mapTop();
@@ -687,7 +689,7 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 			float totalH = (showHq ? 12f : 0f) + (showQueuer ? (WAR_HEAD_SIZE + 3f) : 0f) + tagLineH + (showGoers ? (WAR_HEAD_SIZE + 3f) : 0f) + ((showName ? 1 : 0) + (showTimer ? 1 : 0)) * lineH + (showIconRow ? iconSize + 2f : 0f);
 			float y = cy - totalH / 2f;
 			if (showHq) {
-				g.blit(RenderPipelines.GUI_TEXTURED, HQ_ICON, Math.round(cx - 5), Math.round(y), 0f, 0f, 10, 10, 10, 10);
+				g.blit(GuiPipeline.TEXTURED, HQ_ICON, Math.round(cx - 5), Math.round(y), 0f, 0f, 10, 10, 10, 10);
 				y += 12f;
 			}
 			if (showQueuer) {
@@ -696,7 +698,7 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 				int qy = Math.round(y);
 				PlayerSkin qSkin = PlayerSkinResolver.skinForId(mc, queuer.uuid(), queuer.name());
 				g.fill(qx - 1, qy - 1, qx + WAR_HEAD_SIZE + 1, qy + WAR_HEAD_SIZE + 1, 0xCC0B100D);
-				PlayerFaceRenderer.draw(g, qSkin, qx, qy, WAR_HEAD_SIZE);
+				PlayerFaceExtractor.extractRenderState(g, qSkin, qx, qy, WAR_HEAD_SIZE);
 				drawRectOutline(g, qx - 1, qy - 1, qx + WAR_HEAD_SIZE + 1, qy + WAR_HEAD_SIZE + 1, 1, queuer.inside() ? WAR_BORDER_GREEN : WAR_BORDER_RED);
 				String qName = AttackTimerMenu.displayName(mc, queuer.uuid(), queuer.name());
 				List<String> qTip = queuer.inside() ? List.of(qName + " (Queuer)", "Inside territory") : List.of(qName + " (Queuer)");
@@ -721,7 +723,7 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 					int gx = rowX + i * (WAR_HEAD_SIZE + WAR_HEAD_GAP);
 					PlayerSkin gSkin = PlayerSkinResolver.skinForId(mc, goer.uuid(), goer.name());
 					g.fill(gx - 1, gy - 1, gx + WAR_HEAD_SIZE + 1, gy + WAR_HEAD_SIZE + 1, 0xCC0B100D);
-					PlayerFaceRenderer.draw(g, gSkin, gx, gy, WAR_HEAD_SIZE);
+					PlayerFaceExtractor.extractRenderState(g, gSkin, gx, gy, WAR_HEAD_SIZE);
 					drawRectOutline(g, gx - 1, gy - 1, gx + WAR_HEAD_SIZE + 1, gy + WAR_HEAD_SIZE + 1, 1, goer.inside() ? WAR_BORDER_GREEN : WAR_BORDER_RED);
 					String gName = AttackTimerMenu.displayName(mc, goer.uuid(), goer.name());
 					List<String> gTip = goer.inside() ? List.of(gName, "Inside territory") : List.of(gName);
@@ -731,7 +733,7 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 					int ox = rowX + shown * WAR_HEAD_SIZE + Math.max(0, shown - 1) * WAR_HEAD_GAP + 3;
 					int ow = this.font.width(overflow);
 					g.fill(ox - 2, gy, ox + ow + 2, gy + WAR_HEAD_SIZE, 0xCC0B100D);
-					g.drawString(this.font, overflow, ox, gy + 1, 0xFFFFFFFF, false);
+					g.text(this.font, overflow, ox, gy + 1, 0xFFFFFFFF, false);
 					List<String> extra = new ArrayList<>();
 					for (int i = WAR_MAX_GOING; i < goers.size(); i++) {
 						WarGoer gExtra = goers.get(i);
@@ -753,7 +755,7 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 				float ix = cx - iconRowW / 2f;
 				int iy = Math.round(y + 1);
 				for (ResourceType rt : icons) {
-					g.blit(RenderPipelines.GUI_TEXTURED, rt.icon(), Math.round(ix), iy, 0f, 0f, iconSize, iconSize, iconSize, iconSize);
+					g.blit(GuiPipeline.TEXTURED, rt.icon(), Math.round(ix), iy, 0f, 0f, iconSize, iconSize, iconSize, iconSize);
 					ix += iconSize + 2;
 				}
 			}
@@ -781,7 +783,7 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 			placed.add(box);
 			int labelColor = TerritoryMapData.argb(item.t().guild().legibleRgb(), 255);
 			if (item.t().hq()) {
-				g.blit(RenderPipelines.GUI_TEXTURED, HQ_ICON, cx - 6, Math.round(item.cy() - 12), 0f, 0f, 12, 12, 12, 12);
+				g.blit(GuiPipeline.TEXTURED, HQ_ICON, cx - 6, Math.round(item.cy() - 12), 0f, 0f, 12, 12, 12, 12);
 			}
 			drawCenteredShadow(g, tag, cx, y, labelColor);
 			if (item.leftMs() > 0L) {
@@ -854,17 +856,17 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 		updateHoverAt(mouseX, mouseY, selected != null);
 	}
 
-	private void renderMapBorder(GuiGraphics g) {
+	private void renderMapBorder(GuiGraphicsExtractor g) {
 		drawFramedBorder(g, frameLeft(), frameTop(), frameRight(), frameBottom());
 	}
 
-	static void drawFramedBorder(GuiGraphics g, int fl, int ft, int fr, int fb) {
+	static void drawFramedBorder(GuiGraphicsExtractor g, int fl, int ft, int fr, int fb) {
 		drawRectOutline(g, fl, ft, fr, fb, 1, 0xFF060907);
 		drawRectOutline(g, fl + 1, ft + 1, fr - 1, fb - 1, 2, 0xEE18211C);
 		drawRectOutline(g, fl + 3, ft + 3, fr - 3, fb - 3, 1, 0x6646C67E);
 	}
 
-	static void drawTerrainLayers(GuiGraphics g, float camX, float camZ, float camScale, float fitScale, double viewLeft, double viewTop, double viewRight, double viewBottom) {
+	static void drawTerrainLayers(GuiGraphicsExtractor g, float camX, float camZ, float camScale, float fitScale, double viewLeft, double viewTop, double viewRight, double viewBottom) {
 		Identifier baseTex = TerritoryMapTexture.getOrRequest();
 		if (baseTex != null) {
 			float sx = (TerritoryMapData.MAP_X - camX) * camScale;
@@ -876,7 +878,7 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 			g.pose().pushMatrix();
 			g.pose().translate(sx, sy);
 			g.pose().scale(sw / texW, sh / texH);
-			g.blit(RenderPipelines.GUI_TEXTURED, baseTex, 0, 0, 0.0f, 0.0f, texW, texH, texW, texH);
+			g.blit(GuiPipeline.TEXTURED, baseTex, 0, 0, 0.0f, 0.0f, texW, texH, texW, texH);
 			g.pose().popMatrix();
 		}
 		if (camScale > Math.max(MIN_SCALE, fitScale) * 1.05f) {
@@ -887,13 +889,13 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 				g.pose().pushMatrix();
 				g.pose().translate(tx, ty);
 				g.pose().scale(camScale, camScale);
-				g.blit(RenderPipelines.GUI_TEXTURED, tile.textureId(), 0, 0, 0.0f, 0.0f, spec.width(), spec.height(), spec.width(), spec.height());
+				g.blit(GuiPipeline.TEXTURED, tile.textureId(), 0, 0, 0.0f, 0.0f, spec.width(), spec.height(), spec.width(), spec.height());
 				g.pose().popMatrix();
 			}
 		}
 	}
 
-	private void renderPlayerCursor(GuiGraphics g) {
+	private void renderPlayerCursor(GuiGraphicsExtractor g) {
 		drawPlayerCursor(g, camX, camZ, camScale, mapLeft(), mapTop(), mapRight(), mapBottom());
 	}
 
@@ -901,7 +903,7 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 		return (float) Math.toRadians(yawDeg + 90.0);
 	}
 
-	static void drawPlayerCursor(GuiGraphics g, float camX, float camZ, float camScale, int ml, int mt, int mr, int mb) {
+	static void drawPlayerCursor(GuiGraphicsExtractor g, float camX, float camZ, float camScale, int ml, int mt, int mr, int mb) {
 		Minecraft mc = Minecraft.getInstance();
 		if (mc.player == null) {
 			return;
@@ -923,7 +925,7 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 
 		PlayerSkin skin = PlayerSkinResolver.skinFor(mc, mc.player.getUUID(), mc.player.getName().getString());
 		g.fill(hx - 2, hy - 2, hx + headSize + 2, hy + headSize + 2, 0xE60B100D);
-		PlayerFaceRenderer.draw(g, skin, hx, hy, headSize);
+		PlayerFaceExtractor.extractRenderState(g, skin, hx, hy, headSize);
 		drawRectOutline(g, hx - 1, hy - 1, hx + headSize + 1, hy + headSize + 1, 1, 0xFFFFFFFF);
 
 		// Directional facing arrowhead ahead of the skin icon
@@ -946,7 +948,7 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 		return defenseFilter.matches(t.defence()) && treasuryFilter.matches(t.treasury());
 	}
 
-	private void renderToolbar(GuiGraphics g, int mouseX, int mouseY, List<MapTerritory> territories) {
+	private void renderToolbar(GuiGraphicsExtractor g, int mouseX, int mouseY, List<MapTerritory> territories) {
 		toolbarTooltip = null;
 		int x = mapLeft() + TOOLBAR_PAD;
 		int y = mapTop() + TOOLBAR_PAD;
@@ -993,7 +995,7 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 		searchBox.setX(sbX + 5);
 		searchBox.setY(sbY + 5);
 		searchBox.setWidth(searchW - 10);
-		searchBox.render(g, mouseX, mouseY, 0f);
+		searchBox.extractRenderState(g);
 
 		int bx = sbX + searchW + 6;
 		colorBtnX = bx;
@@ -1007,14 +1009,14 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 			int curColor = defenseFilter.enabled() ? defAccent : 0xFFB0B8B3;
 			toolbarTooltip = new TooltipSpec(bx, toolbarBottomY + 4, "Cycle Territory Defense Filter", 0xFF60AAD6, defenseFilter.statusText(), curColor);
 		}
-		bx = addFilterToolbarButton(g, bx, y + 3, defBtnW, 18, defText, defenseFilter.enabled(), defAccent, mouseX, mouseY, (btn, shift, ctrl) -> defenseFilter = defenseFilter.cycle(btn == GLFW.GLFW_MOUSE_BUTTON_LEFT, btn == GLFW.GLFW_MOUSE_BUTTON_MIDDLE, shift, ctrl));
+		bx = addFilterToolbarButton(g, bx, y + 3, defBtnW, 18, defText, defenseFilter.enabled(), defAccent, mouseX, mouseY, (btn, shift, ctrl) -> defenseFilter = defenseFilter.cycle(btn == InputConstants.MOUSE_BUTTON_LEFT, btn == InputConstants.MOUSE_BUTTON_MIDDLE, shift, ctrl));
 
 		int trsAccent = treasuryFilter.enabled() ? TerritoryMapData.treasuryColorRgb(treasuryFilter.level().name()) : GOLD_COLOR;
 		if (mouseX >= bx && mouseX <= bx + trsBtnW && mouseY >= y + 3 && mouseY <= y + 21) {
 			int curColor = treasuryFilter.enabled() ? trsAccent : 0xFFB0B8B3;
 			toolbarTooltip = new TooltipSpec(bx, toolbarBottomY + 4, "Cycle Territory Treasury Filter", GOLD_COLOR, treasuryFilter.statusText(), curColor);
 		}
-		bx = addFilterToolbarButton(g, bx, y + 3, trsBtnW, 18, trsText, treasuryFilter.enabled(), trsAccent, mouseX, mouseY, (btn, shift, ctrl) -> treasuryFilter = treasuryFilter.cycle(btn == GLFW.GLFW_MOUSE_BUTTON_LEFT, btn == GLFW.GLFW_MOUSE_BUTTON_MIDDLE, shift, ctrl));
+		bx = addFilterToolbarButton(g, bx, y + 3, trsBtnW, 18, trsText, treasuryFilter.enabled(), trsAccent, mouseX, mouseY, (btn, shift, ctrl) -> treasuryFilter = treasuryFilter.cycle(btn == InputConstants.MOUSE_BUTTON_LEFT, btn == InputConstants.MOUSE_BUTTON_MIDDLE, shift, ctrl));
 
 		bx = addToolbarButton(g, bx, y + 3, routesBtnW, 18, "Routes", showRoutes, mouseX, mouseY, () -> showRoutes = !showRoutes);
 		bx = addToolbarButton(g, bx, y + 3, iconsBtnW, 18, "Icons", showIcons, mouseX, mouseY, () -> showIcons = !showIcons);
@@ -1027,38 +1029,38 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 			drawRectOutline(g, bx, cy, bx + chipW, cy + 18, 1, 0x40FFFFFF);
 			g.fill(bx + 4, cy + 5, bx + 11, cy + 12, TerritoryMapData.argb(focusedGuild.rgb(), 255));
 			String text = this.font.plainSubstrByWidth(focusedGuild.name() + " " + focusedCount, chipW - 28);
-			g.drawString(this.font, text, bx + 14, cy + 5, TerritoryMapData.argb(focusedGuild.legibleRgb(), 255), false);
+			g.text(this.font, text, bx + 14, cy + 5, TerritoryMapData.argb(focusedGuild.legibleRgb(), 255), false);
 			int closeX = bx + chipW - 12;
-			g.drawString(this.font, "x", closeX + 2, cy + 5, 0xFFB0B8B3, false);
+			g.text(this.font, "x", closeX + 2, cy + 5, 0xFFB0B8B3, false);
 			uiClickTargets.add(new ClickRect(bx, cy, bx + chipW, cy + 18, () -> focusGuildUuid = null));
 		}
 	}
 
-	private int addToolbarButton(GuiGraphics g, int x, int y, int w, int h, String label, boolean active, int mouseX, int mouseY, Runnable onClick) {
+	private int addToolbarButton(GuiGraphicsExtractor g, int x, int y, int w, int h, String label, boolean active, int mouseX, int mouseY, Runnable onClick) {
 		boolean hover = mouseX >= x && mouseX <= x + w && mouseY >= y && mouseY <= y + h;
 		int fillColor = hover ? 0x2EFFFFFF : (active ? 0x2B46C67E : 0x16FFFFFF);
 		int borderColor = hover ? 0x66FFFFFF : (active ? 0x8C46C67E : 0x33FFFFFF);
 		int textColor = active ? BRAND_GREEN : (hover ? 0xFFFFFFFF : 0xFFD0D8D3);
 		g.fill(x, y, x + w, y + h, fillColor);
 		drawRectOutline(g, x, y, x + w, y + h, 1, borderColor);
-		g.drawString(this.font, label, x + 7, y + 5, textColor, false);
+		g.text(this.font, label, x + 7, y + 5, textColor, false);
 		uiClickTargets.add(new ClickRect(x, y, x + w, y + h, onClick));
 		return x + w + 5;
 	}
 
-	private int addFilterToolbarButton(GuiGraphics g, int x, int y, int w, int h, String label, boolean active, int accentArgb, int mouseX, int mouseY, ClickHandler onClick) {
+	private int addFilterToolbarButton(GuiGraphicsExtractor g, int x, int y, int w, int h, String label, boolean active, int accentArgb, int mouseX, int mouseY, ClickHandler onClick) {
 		boolean hover = mouseX >= x && mouseX <= x + w && mouseY >= y && mouseY <= y + h;
 		int fillColor = hover ? (active ? TerritoryMapData.argb(accentArgb, 0x3D) : 0x2EFFFFFF) : (active ? TerritoryMapData.argb(accentArgb, 0x2B) : 0x16FFFFFF);
 		int borderColor = active ? TerritoryMapData.argb(accentArgb, 0x8C) : (hover ? 0x66FFFFFF : 0x33FFFFFF);
 		int textColor = active ? accentArgb : (hover ? 0xFFFFFFFF : 0xFFD0D8D3);
 		g.fill(x, y, x + w, y + h, fillColor);
 		drawRectOutline(g, x, y, x + w, y + h, 1, borderColor);
-		g.drawString(this.font, label, x + 6, y + 5, textColor, false);
+		g.text(this.font, label, x + 6, y + 5, textColor, false);
 		uiClickTargets.add(new ClickRect(x, y, x + w, y + h, true, onClick));
 		return x + w + 5;
 	}
 
-	private void renderFilterTooltip(GuiGraphics g, TooltipSpec tip) {
+	private void renderFilterTooltip(GuiGraphicsExtractor g, TooltipSpec tip) {
 		String l1 = tip.title();
 		String l2 = "Left/Right click to cycle tier.";
 		String l3 = "Hold SHIFT for higher, CTRL for lower.";
@@ -1071,15 +1073,15 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 		int ty = tip.y();
 		g.fill(tx, ty, tx + tipW, ty + tipH, 0xF20B100D);
 		drawRectOutline(g, tx, ty, tx + tipW, ty + tipH, 1, PANEL_BORDER);
-		g.drawString(this.font, l1, tx + 7, ty + 6, tip.titleColor(), false);
-		g.drawString(this.font, l2, tx + 7, ty + 18, 0xFFADB5B0, false);
-		g.drawString(this.font, l3, tx + 7, ty + 29, 0xFFADB5B0, false);
-		g.drawString(this.font, l4, tx + 7, ty + 40, 0xFFADB5B0, false);
-		g.drawString(this.font, l5Prefix, tx + 7, ty + 51, 0xFFADB5B0, false);
-		g.drawString(this.font, tip.currentLabel(), tx + 7 + this.font.width(l5Prefix), ty + 51, tip.currentColor(), false);
+		g.text(this.font, l1, tx + 7, ty + 6, tip.titleColor(), false);
+		g.text(this.font, l2, tx + 7, ty + 18, 0xFFADB5B0, false);
+		g.text(this.font, l3, tx + 7, ty + 29, 0xFFADB5B0, false);
+		g.text(this.font, l4, tx + 7, ty + 40, 0xFFADB5B0, false);
+		g.text(this.font, l5Prefix, tx + 7, ty + 51, 0xFFADB5B0, false);
+		g.text(this.font, tip.currentLabel(), tx + 7 + this.font.width(l5Prefix), ty + 51, tip.currentColor(), false);
 	}
 
-	private void renderColorDropdown(GuiGraphics g, int mouseX, int mouseY, List<MapTerritory> territories) {
+	private void renderColorDropdown(GuiGraphicsExtractor g, int mouseX, int mouseY, List<MapTerritory> territories) {
 		int x = colorBtnX;
 		int y = toolbarBottomY + 4;
 		int w = 168;
@@ -1109,11 +1111,11 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 			if (mode == ColorMode.OWNERS) {
 				g.fill(x + 8, ry + 5, x + 16, ry + 13, BRAND_GREEN);
 			} else {
-				g.blit(RenderPipelines.GUI_TEXTURED, mode.resource().icon(), x + 7, ry + 4, 0f, 0f, 10, 10, 10, 10);
+				g.blit(GuiPipeline.TEXTURED, mode.resource().icon(), x + 7, ry + 4, 0f, 0f, 10, 10, 10, 10);
 			}
-			g.drawString(this.font, name, x + 22, ry + 5, colorMode == mode ? 0xFFFFFFFF : 0xFFB8C0BB, false);
+			g.text(this.font, name, x + 22, ry + 5, colorMode == mode ? 0xFFFFFFFF : 0xFFB8C0BB, false);
 			int dw = this.font.width(detail);
-			g.drawString(this.font, detail, x + w - 14 - dw, ry + 5, 0xFF707A74, false);
+			g.text(this.font, detail, x + w - 14 - dw, ry + 5, 0xFF707A74, false);
 			if (colorMode == mode) {
 				g.fill(x + w - 9, ry + 7, x + w - 6, ry + 10, dotColor);
 			}
@@ -1125,7 +1127,7 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 		}
 	}
 
-	private void renderSearchDropdown(GuiGraphics g, int mouseX, int mouseY) {
+	private void renderSearchDropdown(GuiGraphicsExtractor g, int mouseX, int mouseY) {
 		int x = mapLeft() + TOOLBAR_PAD + 4;
 		int y = toolbarBottomY + 4;
 		int w = 220;
@@ -1143,14 +1145,14 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 			}
 			int dw = this.font.width(opt.detail());
 			String clipped = this.font.plainSubstrByWidth(opt.label(), w - dw - 18);
-			g.drawString(this.font, clipped, x + 8, ry + 5, active ? 0xFFFFFFFF : 0xFFD0D6D2, false);
-			g.drawString(this.font, opt.detail(), x + w - 7 - dw, ry + 5, 0xFF758079, false);
+			g.text(this.font, clipped, x + 8, ry + 5, active ? 0xFFFFFFFF : 0xFFD0D6D2, false);
+			g.text(this.font, opt.detail(), x + w - 7 - dw, ry + 5, 0xFF758079, false);
 			uiClickTargets.add(new ClickRect(x + 3, ry, x + w - 3, ry + rowH, () -> chooseSearchOption(opt)));
 			ry += rowH;
 		}
 	}
 
-	private void renderZoomButtons(GuiGraphics g, int mouseX, int mouseY) {
+	private void renderZoomButtons(GuiGraphicsExtractor g, int mouseX, int mouseY) {
 		int x = mapRight() - 26;
 		int y = mapBottom() - 48;
 		int s = 20;
@@ -1171,7 +1173,7 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 		uiClickTargets.add(new ClickRect(x, y + s + 1, x + s, y + s * 2 + 1, () -> zoomBy(1.0f / 1.6f)));
 	}
 
-	private void renderStatusFooter(GuiGraphics g, int mouseX, int mouseY, long now) {
+	private void renderStatusFooter(GuiGraphicsExtractor g, int mouseX, int mouseY, long now) {
 		String err = TerritoryMapService.error();
 		boolean hasErr = err != null && !err.isEmpty();
 		boolean stale = snapshot != null && (snapshot.stale() || now - snapshot.updatedAtMs() > TerritoryMapService.STALE_AFTER_MS);
@@ -1198,7 +1200,7 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 			msg = this.font.plainSubstrByWidth(msg, Math.max(12, maxMsgW - 8)) + "…";
 		}
 		g.fill(x, y + 2, x + 5, y + 7, dot);
-		g.drawString(this.font, msg, x + 10, y, 0xFFC0C8C3, true);
+		g.text(this.font, msg, x + 10, y, 0xFFC0C8C3, true);
 
 		int bx = x + 10 + this.font.width(msg) + 6;
 		int by = y - 3;
@@ -1213,11 +1215,11 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 		int textCol = refreshing ? BRAND_GREEN : (hover ? 0xFFFFFFFF : 0xFFD0D8D3);
 		g.fill(refreshLeft, refreshTop, refreshRight, refreshBottom, fill);
 		drawRectOutline(g, refreshLeft, refreshTop, refreshRight, refreshBottom, 1, border);
-		g.drawString(this.font, btnText, bx + 5, by + 3, textCol, false);
+		g.text(this.font, btnText, bx + 5, by + 3, textCol, false);
 		uiClickTargets.add(new ClickRect(refreshLeft, refreshTop, refreshRight, refreshBottom, () -> TerritoryMapService.requestRefresh(true)));
 	}
 
-	private void renderLeaderboard(GuiGraphics g, int mouseX, int mouseY, List<MapTerritory> territories, long now) {
+	private void renderLeaderboard(GuiGraphicsExtractor g, int mouseX, int mouseY, List<MapTerritory> territories, long now) {
 		Map<String, MapGuild> heldGuilds = new HashMap<>();
 		Map<String, Integer> heldCounts = new HashMap<>();
 		for (MapTerritory t : territories) {
@@ -1334,7 +1336,7 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 		g.enableScissor(x + 1, listTop, x + w - 1, listBottom);
 		if (rows.isEmpty()) {
 			String emptyMsg = leaderboardTab == LeaderboardTab.SEASON_SR ? "Season standings unavailable" : "No territory data yet";
-			g.drawString(this.font, emptyMsg, x + 8, listTop + 6, 0xFF758079, false);
+			g.text(this.font, emptyMsg, x + 8, listTop + 6, 0xFF758079, false);
 		} else {
 			int ry = listTop + 2 - leaderboardScroll;
 			int leadColRight = x + w - 6;
@@ -1353,18 +1355,18 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 
 					String rankStr = String.valueOf(i + 1);
 					int rw = this.font.width(rankStr);
-					g.drawString(this.font, rankStr, x + 18 - rw, ry + 3, 0xFF707A74, false);
+					g.text(this.font, rankStr, x + 18 - rw, ry + 3, 0xFF707A74, false);
 					g.fill(x + 22, ry + 3, x + 29, ry + 10, TerritoryMapData.argb(row.rgb(), 255));
 
 					String valStr = leaderboardTab == LeaderboardTab.SEASON_SR ? TerritoryMapData.formatCompact(row.value()) : String.valueOf(row.value());
 					int vw = this.font.width(valStr);
-					g.drawString(this.font, valStr, valColRight - vw, ry + 3, 0xFFFFFFFF, false);
+					g.text(this.font, valStr, valColRight - vw, ry + 3, 0xFFFFFFFF, false);
 
 					if (i + 1 < rows.size()) {
 						long diff = row.value() - rows.get(i + 1).value();
 						String leadStr = diff == 0L ? "tied" : "+" + TerritoryMapData.formatCompact(diff);
 						int lw = this.font.width(leadStr);
-						g.drawString(this.font, leadStr, leadColRight - lw, ry + 3, BRAND_GREEN, false);
+						g.text(this.font, leadStr, leadColRight - lw, ry + 3, BRAND_GREEN, false);
 					}
 
 					int textX = x + 33;
@@ -1372,10 +1374,10 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 					String prefixText = row.prefix().isEmpty() ? "" : row.prefix() + " ";
 					int pw = this.font.width(prefixText);
 					if (!prefixText.isEmpty() && pw < maxNameW) {
-						g.drawString(this.font, prefixText, textX, ry + 3, 0xFF7E8782, false);
+						g.text(this.font, prefixText, textX, ry + 3, 0xFF7E8782, false);
 					}
 					String nameText = this.font.plainSubstrByWidth(row.name(), Math.max(0, maxNameW - pw));
-					g.drawString(this.font, nameText, textX + pw, ry + 3, 0xFFDCDCDC, false);
+					g.text(this.font, nameText, textX + pw, ry + 3, 0xFFDCDCDC, false);
 
 					if (row.clickable()) {
 						String guildId = row.uuid();
@@ -1396,11 +1398,11 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 		if (showSeasonFooter) {
 			g.fill(x + 1, listBottom, x + w - 1, listBottom + 1, PANEL_BORDER);
 			String ends = "Ends in " + TerritoryMapData.formatAgo(season.endsAtMs() - now);
-			g.drawString(this.font, ends, x + 7, listBottom + 4, 0xFF707A74, false);
+			g.text(this.font, ends, x + 7, listBottom + 4, 0xFF707A74, false);
 		}
 	}
 
-	private int drawLeaderboardTabBtn(GuiGraphics g, int x, int y, int w, int h, String label, boolean active, int mouseX, int mouseY, Runnable onClick) {
+	private int drawLeaderboardTabBtn(GuiGraphicsExtractor g, int x, int y, int w, int h, String label, boolean active, int mouseX, int mouseY, Runnable onClick) {
 		boolean hover = mouseX >= x && mouseX <= x + w && mouseY >= y && mouseY <= y + h;
 		if (active) {
 			g.fill(x, y, x + w, y + h, 0x1EFFFFFF);
@@ -1408,12 +1410,12 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 		} else if (hover) {
 			g.fill(x, y, x + w, y + h, 0x14FFFFFF);
 		}
-		g.drawString(this.font, label, x + 6, y + 4, active ? 0xFFFFFFFF : (hover ? 0xFFD8E0DB : 0xFF909A94), false);
+		g.text(this.font, label, x + 6, y + 4, active ? 0xFFFFFFFF : (hover ? 0xFFD8E0DB : 0xFF909A94), false);
 		uiClickTargets.add(new ClickRect(x, y, x + w, y + h, onClick));
 		return x + w + 4;
 	}
 
-	private void renderHeadTooltip(GuiGraphics g, int mouseX, int mouseY, MapHeadBox box) {
+	private void renderHeadTooltip(GuiGraphicsExtractor g, int mouseX, int mouseY, MapHeadBox box) {
 		int maxW = 0;
 		for (String line : box.lines()) {
 			maxW = Math.max(maxW, this.font.width(line));
@@ -1435,12 +1437,12 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 		for (int i = 0; i < box.lines().size(); i++) {
 			String line = box.lines().get(i);
 			int color = i == 0 ? 0xFFFFFFFF : ("Inside territory".equals(line) || line.endsWith("(there)") ? WAR_BORDER_GREEN : 0xFFB0B8B3);
-			g.drawString(this.font, line, left + 7, ry, color, false);
+			g.text(this.font, line, left + 7, ry, color, false);
 			ry += 11;
 		}
 	}
 
-	private void renderHoverCard(GuiGraphics g, int mouseX, int mouseY, MapTerritory t, long now, ActiveAttack atk) {
+	private void renderHoverCard(GuiGraphicsExtractor g, int mouseX, int mouseY, MapTerritory t, long now, ActiveAttack atk) {
 		List<ResourceType> storageTypes = new ArrayList<>();
 		for (ResourceType rt : ResourceType.values()) {
 			if (t.resources().get(rt) != null) {
@@ -1464,31 +1466,31 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 		drawRectOutline(g, left, top, left + cardW, top + cardH, 1, PANEL_BORDER);
 
 		String title = this.font.plainSubstrByWidth(t.name(), cardW - (t.hq() ? 26 : 14));
-		g.drawString(this.font, title, left + 7, top + 6, 0xFFFFFFFF, false);
+		g.text(this.font, title, left + 7, top + 6, 0xFFFFFFFF, false);
 		if (t.hq()) {
-			g.blit(RenderPipelines.GUI_TEXTURED, HQ_ICON, left + cardW - 18, top + 5, 0f, 0f, 10, 10, 10, 10);
+			g.blit(GuiPipeline.TEXTURED, HQ_ICON, left + cardW - 18, top + 5, 0f, 0f, 10, 10, 10, 10);
 		}
 		if (t.guild() != null) {
 			String sub = this.font.plainSubstrByWidth(t.guild().name() + " [" + t.guild().prefix() + "]", cardW - 14);
-			g.drawString(this.font, sub, left + 7, top + 17, TerritoryMapData.argb(t.guild().legibleRgb(), 255), false);
+			g.text(this.font, sub, left + 7, top + 17, TerritoryMapData.argb(t.guild().legibleRgb(), 255), false);
 		} else {
-			g.drawString(this.font, "Unclaimed", left + 7, top + 17, 0xFF8C948E, false);
+			g.text(this.font, "Unclaimed", left + 7, top + 17, 0xFF8C948E, false);
 		}
 
 		int ry = top + 31;
 		for (String[] row : rows) {
-			g.drawString(this.font, row[0], left + 7, ry, 0xFF8C948E, false);
+			g.text(this.font, row[0], left + 7, ry, 0xFF8C948E, false);
 			int vw = this.font.width(row[1]);
 			int color = Integer.parseInt(row[2]);
-			g.drawString(this.font, row[1], left + cardW - 7 - vw, ry, color, false);
+			g.text(this.font, row[1], left + cardW - 7 - vw, ry, color, false);
 			ry += 12;
 		}
 
 		if (storageRows > 0) {
 			g.fill(left + 7, ry + 1, left + cardW - 7, ry + 2, PANEL_BORDER);
 			ry += 5;
-			g.drawString(this.font, "STORAGE", left + 7, ry, 0xFF707A74, false);
-			g.drawString(this.font, "PER HOUR", left + cardW - 7 - this.font.width("PER HOUR"), ry, 0xFF707A74, false);
+			g.text(this.font, "STORAGE", left + 7, ry, 0xFF707A74, false);
+			g.text(this.font, "PER HOUR", left + cardW - 7 - this.font.width("PER HOUR"), ry, 0xFF707A74, false);
 			ry += 11;
 			for (ResourceType rt : storageTypes) {
 				drawResourceBarRow(g, rt, t.resources().get(rt), left + 7, ry, cardW - 14);
@@ -1497,9 +1499,9 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 		}
 	}
 
-	private void drawResourceBarRow(GuiGraphics g, ResourceType rt, MapResource mr, int x, int y, int innerW) {
+	private void drawResourceBarRow(GuiGraphicsExtractor g, ResourceType rt, MapResource mr, int x, int y, int innerW) {
 		int resColor = TerritoryMapData.argb(rt.rgb(), 255);
-		g.blit(RenderPipelines.GUI_TEXTURED, rt.icon(), x, y - 1, 0f, 0f, 10, 10, 10, 10);
+		g.blit(GuiPipeline.TEXTURED, rt.icon(), x, y - 1, 0f, 0f, 10, 10, 10, 10);
 
 		int rightEdge = x + innerW;
 		int storageRight = rightEdge - 42;
@@ -1517,15 +1519,15 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 		String limitStr = "/" + TerritoryMapData.formatCompact(mr.limit());
 		int limitW = this.font.width(limitStr);
 		int storedW = this.font.width(storedStr);
-		g.drawString(this.font, storedStr, storageRight - limitW - storedW, y, 0xFFE8ECE9, false);
-		g.drawString(this.font, limitStr, storageRight - limitW, y, 0xFF707A74, false);
+		g.text(this.font, storedStr, storageRight - limitW - storedW, y, 0xFFE8ECE9, false);
+		g.text(this.font, limitStr, storageRight - limitW, y, 0xFF707A74, false);
 
 		String genStr = mr.generation() > 0 ? "+" + TerritoryMapData.formatCompact(mr.generation()) : "\u2014";
 		int genColor = mr.generation() > 0 ? resColor : 0xFF555E59;
-		g.drawString(this.font, genStr, rightEdge - this.font.width(genStr), y, genColor, false);
+		g.text(this.font, genStr, rightEdge - this.font.width(genStr), y, genColor, false);
 	}
 
-	private void renderInspectPanel(GuiGraphics g, int mouseX, int mouseY, MapTerritory t, long now, ActiveAttack atk) {
+	private void renderInspectPanel(GuiGraphicsExtractor g, int mouseX, int mouseY, MapTerritory t, long now, ActiveAttack atk) {
 		int x = mapRight() - INSPECT_W - 6;
 		int y = toolbarBottomY + 6;
 		int maxH = Math.max(110, mapBottom() - y - 54);
@@ -1551,9 +1553,9 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 			int ry = cy[0];
 			drawOps.add(() -> {
 				int dy = y + 36 + ry - inspectScroll;
-				g.drawString(this.font, row[0], x + 8, dy, 0xFF8C948E, false);
+				g.text(this.font, row[0], x + 8, dy, 0xFF8C948E, false);
 				int vw = this.font.width(row[1]);
-				g.drawString(this.font, row[1], x + 8 + innerW - vw, dy, Integer.parseInt(row[2]), false);
+				g.text(this.font, row[1], x + 8 + innerW - vw, dy, Integer.parseInt(row[2]), false);
 			});
 			cy[0] += 12;
 		}
@@ -1563,7 +1565,7 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 			Minecraft mc = Minecraft.getInstance();
 			cy[0] += 6;
 			int squadHdrY = cy[0];
-			drawOps.add(() -> g.drawString(this.font, "WAR SQUAD", x + 8, y + 36 + squadHdrY - inspectScroll, 0xFF707A74, false));
+			drawOps.add(() -> g.text(this.font, "WAR SQUAD", x + 8, y + 36 + squadHdrY - inspectScroll, 0xFF707A74, false));
 			cy[0] += 12;
 			if (atk.queuer() != null) {
 				WarQueuer q = atk.queuer();
@@ -1572,12 +1574,12 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 				drawOps.add(() -> {
 					int dy = y + 36 + ry - inspectScroll;
 					PlayerSkin qSkin = PlayerSkinResolver.skinForId(mc, q.uuid(), q.name());
-					PlayerFaceRenderer.draw(g, qSkin, x + 8, dy - 1, 10);
+					PlayerFaceExtractor.extractRenderState(g, qSkin, x + 8, dy - 1, 10);
 					drawRectOutline(g, x + 7, dy - 2, x + 19, dy + 10, 1, q.inside() ? WAR_BORDER_GREEN : WAR_BORDER_RED);
-					g.drawString(this.font, this.font.plainSubstrByWidth(qName, innerW - 56), x + 22, dy, 0xFFFFFFFF, false);
+					g.text(this.font, this.font.plainSubstrByWidth(qName, innerW - 56), x + 22, dy, 0xFFFFFFFF, false);
 					String badge = "Queuer";
 					int bw = this.font.width(badge);
-					g.drawString(this.font, badge, x + 8 + innerW - bw, dy, GOLD_COLOR, false);
+					g.text(this.font, badge, x + 8 + innerW - bw, dy, GOLD_COLOR, false);
 				});
 				cy[0] += 13;
 			}
@@ -1587,19 +1589,19 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 				drawOps.add(() -> {
 					int dy = y + 36 + ry - inspectScroll;
 					PlayerSkin gSkin = PlayerSkinResolver.skinForId(mc, goer.uuid(), goer.name());
-					PlayerFaceRenderer.draw(g, gSkin, x + 8, dy - 1, 10);
+					PlayerFaceExtractor.extractRenderState(g, gSkin, x + 8, dy - 1, 10);
 					drawRectOutline(g, x + 7, dy - 2, x + 19, dy + 10, 1, goer.inside() ? WAR_BORDER_GREEN : WAR_BORDER_RED);
-					g.drawString(this.font, this.font.plainSubstrByWidth(gName, innerW - 62), x + 22, dy, 0xFFD0D6D2, false);
+					g.text(this.font, this.font.plainSubstrByWidth(gName, innerW - 62), x + 22, dy, 0xFFD0D6D2, false);
 					if (goer.inside()) {
 						String stateLabel = "Inside";
 						int sw = this.font.width(stateLabel);
-						g.drawString(this.font, stateLabel, x + 8 + innerW - sw, dy, WAR_BORDER_GREEN, false);
+						g.text(this.font, stateLabel, x + 8 + innerW - sw, dy, WAR_BORDER_GREEN, false);
 					}
 				});
 				cy[0] += 13;
 			}
 			int hintY = cy[0];
-			drawOps.add(() -> g.drawString(this.font, "Right-click territory to toggle Going", x + 8, y + 36 + hintY - inspectScroll, 0xFF707A74, false));
+			drawOps.add(() -> g.text(this.font, "Right-click territory to toggle Going", x + 8, y + 36 + hintY - inspectScroll, 0xFF707A74, false));
 			cy[0] += 11;
 		}
 
@@ -1608,8 +1610,8 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 		int resHdrY = cy[0];
 		drawOps.add(() -> {
 			int dy = y + 36 + resHdrY - inspectScroll;
-			g.drawString(this.font, "STORAGE", x + 8, dy, 0xFF707A74, false);
-			g.drawString(this.font, "PER HOUR", x + 8 + innerW - this.font.width("PER HOUR"), dy, 0xFF707A74, false);
+			g.text(this.font, "STORAGE", x + 8, dy, 0xFF707A74, false);
+			g.text(this.font, "PER HOUR", x + 8 + innerW - this.font.width("PER HOUR"), dy, 0xFF707A74, false);
 		});
 		cy[0] += 12;
 		for (ResourceType rt : ResourceType.values()) {
@@ -1641,7 +1643,7 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 			int tHdrY = cy[0];
 			drawOps.add(() -> {
 				int dy = y + 36 + tHdrY - inspectScroll;
-				g.drawString(this.font, "TOWER STATS (" + activeRouteCount + ")", x + 8, dy, 0xFF707A74, false);
+				g.text(this.font, "TOWER STATS (" + activeRouteCount + ")", x + 8, dy, 0xFF707A74, false);
 				if (tower.estimated()) {
 					String fitLabel = switch (tower.fit()) {
 						case "assumed" -> "Assumed max";
@@ -1651,7 +1653,7 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 					};
 					int fitColor = "good".equals(tower.fit()) ? BRAND_GREEN : ("poor".equals(tower.fit()) ? ATTACK_RED : GOLD_COLOR);
 					int fw = this.font.width(fitLabel);
-					g.drawString(this.font, fitLabel, x + 8 + innerW - fw, dy, fitColor, false);
+					g.text(this.font, fitLabel, x + 8 + innerW - fw, dy, fitColor, false);
 				}
 			});
 			cy[0] += 12;
@@ -1662,7 +1664,7 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 				}
 				for (net.minecraft.util.FormattedCharSequence seq : this.font.split(Component.literal(reason), innerW)) {
 					int ry = cy[0];
-					drawOps.add(() -> g.drawString(this.font, seq, x + 8, y + 36 + ry - inspectScroll, 0xFF909A94, false));
+					drawOps.add(() -> g.text(this.font, seq, x + 8, y + 36 + ry - inspectScroll, 0xFF909A94, false));
 					cy[0] += 10;
 				}
 			} else {
@@ -1671,26 +1673,26 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 					int ry = cy[0];
 					drawOps.add(() -> {
 						int dy = y + 36 + ry - inspectScroll;
-						g.drawString(this.font, tr[0], x + 8, dy, 0xFF8C948E, false);
+						g.text(this.font, tr[0], x + 8, dy, 0xFF8C948E, false);
 						String combined = tr[2].isEmpty() ? tr[1] : tr[1] + " " + tr[2];
 						int cw = this.font.width(combined);
-						g.drawString(this.font, combined, x + 8 + innerW - cw, dy, "Off".equals(tr[1]) ? 0xFF606863 : 0xFFE8ECE9, false);
+						g.text(this.font, combined, x + 8 + innerW - cw, dy, "Off".equals(tr[1]) ? 0xFF606863 : 0xFFE8ECE9, false);
 					});
 					cy[0] += 11;
 				}
 				if (!tower.economyBonuses().isEmpty()) {
 					cy[0] += 4;
 					int eHdrY = cy[0];
-					drawOps.add(() -> g.drawString(this.font, "ECONOMY BONUSES", x + 8, y + 36 + eHdrY - inspectScroll, 0xFF707A74, false));
+					drawOps.add(() -> g.text(this.font, "ECONOMY BONUSES", x + 8, y + 36 + eHdrY - inspectScroll, 0xFF707A74, false));
 					cy[0] += 11;
 					for (Map.Entry<String, Integer> e : tower.economyBonuses().entrySet()) {
 						int ry = cy[0];
 						String lv = "Lv " + e.getValue();
 						drawOps.add(() -> {
 							int dy = y + 36 + ry - inspectScroll;
-							g.drawString(this.font, e.getKey(), x + 8, dy, 0xFF8C948E, false);
+							g.text(this.font, e.getKey(), x + 8, dy, 0xFF8C948E, false);
 							int lw = this.font.width(lv);
-							g.drawString(this.font, lv, x + 8 + innerW - lw, dy, 0xFFB8C0BB, false);
+							g.text(this.font, lv, x + 8 + innerW - lw, dy, 0xFFB8C0BB, false);
 						});
 						cy[0] += 11;
 					}
@@ -1708,12 +1710,12 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 
 		// Header
 		String title = this.font.plainSubstrByWidth(t.name(), innerW - (t.hq() ? 28 : 16));
-		g.drawString(this.font, title, x + 8, y + 7, 0xFFFFFFFF, false);
+		g.text(this.font, title, x + 8, y + 7, 0xFFFFFFFF, false);
 		if (t.hq()) {
-			g.blit(RenderPipelines.GUI_TEXTURED, HQ_ICON, x + INSPECT_W - 30, y + 6, 0f, 0f, 10, 10, 10, 10);
+			g.blit(GuiPipeline.TEXTURED, HQ_ICON, x + INSPECT_W - 30, y + 6, 0f, 0f, 10, 10, 10, 10);
 		}
 		int closeX = x + INSPECT_W - 16;
-		g.drawString(this.font, "x", closeX + 3, y + 7, 0xFFB0B8B3, false);
+		g.text(this.font, "x", closeX + 3, y + 7, 0xFFB0B8B3, false);
 		inspectClickTargets.add(new ClickRect(closeX, y + 4, closeX + 12, y + 18, () -> {
 			selectedName = null;
 			inspectScroll = 0;
@@ -1721,9 +1723,9 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 
 		if (t.guild() != null) {
 			String sub = this.font.plainSubstrByWidth(t.guild().name() + " [" + t.guild().prefix() + "]", innerW);
-			g.drawString(this.font, sub, x + 8, y + 19, TerritoryMapData.argb(t.guild().legibleRgb(), 255), false);
+			g.text(this.font, sub, x + 8, y + 19, TerritoryMapData.argb(t.guild().legibleRgb(), 255), false);
 		} else {
-			g.drawString(this.font, "Unclaimed", x + 8, y + 19, 0xFF8C948E, false);
+			g.text(this.font, "Unclaimed", x + 8, y + 19, 0xFF8C948E, false);
 		}
 		g.fill(x + 8, y + 31, x + INSPECT_W - 8, y + 32, PANEL_BORDER);
 
@@ -1734,7 +1736,7 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 		g.disableScissor();
 	}
 
-	private void drawPanelActionBtn(GuiGraphics g, int x, int y, int w, int h, int clipTop, int clipBottom, String label, int mouseX, int mouseY, Runnable action) {
+	private void drawPanelActionBtn(GuiGraphicsExtractor g, int x, int y, int w, int h, int clipTop, int clipBottom, String label, int mouseX, int mouseY, Runnable action) {
 		boolean visibleBtn = y + h >= clipTop && y <= clipBottom;
 		boolean hover = visibleBtn && mouseX >= x && mouseX <= x + w && mouseY >= Math.max(clipTop, y) && mouseY <= Math.min(clipBottom, y + h);
 		g.fill(x, y, x + w, y + h, hover ? 0x26FFFFFF : 0x14FFFFFF);
@@ -1765,7 +1767,7 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 		return rows;
 	}
 
-	static void drawCooldown(GuiGraphics g, float sx, float sy, float sw, float sh, long leftMs) {
+	static void drawCooldown(GuiGraphicsExtractor g, float sx, float sy, float sw, float sh, long leftMs) {
 		int x = Math.round(sx);
 		int y = Math.round(sy);
 		int w = Math.max(1, Math.round(sw));
@@ -1793,12 +1795,12 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 		}
 	}
 
-	private void drawBadge(GuiGraphics g, String text, int right, int top) {
+	private void drawBadge(GuiGraphicsExtractor g, String text, int right, int top) {
 		int w = this.font.width(text) + 6;
 		int x1 = right - w - 2;
 		int y1 = top + 2;
 		g.fill(x1, y1, x1 + w, y1 + 11, 0xFFFFFFFF);
-		g.drawString(this.font, text, x1 + 3, y1 + 2, 0xFF0B100D, false);
+		g.text(this.font, text, x1 + 3, y1 + 2, 0xFF0B100D, false);
 	}
 
 	private float chooseTagScale(int tagW, float sw, float sh) {
@@ -1813,7 +1815,7 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 		return 0f;
 	}
 
-	private void drawCenteredShadowScaled(GuiGraphics g, String text, float cx, float y, float scale, int color) {
+	private void drawCenteredShadowScaled(GuiGraphicsExtractor g, String text, float cx, float y, float scale, int color) {
 		if (scale >= 0.99f) {
 			drawCenteredShadow(g, text, Math.round(cx), Math.round(y), color);
 			return;
@@ -1822,16 +1824,16 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 		g.pose().pushMatrix();
 		g.pose().translate(cx, y);
 		g.pose().scale(scale, scale);
-		g.drawString(this.font, text, -w / 2, 0, color, true);
+		g.text(this.font, text, -w / 2, 0, color, true);
 		g.pose().popMatrix();
 	}
 
-	private void drawCenteredShadow(GuiGraphics g, String text, int cx, int y, int color) {
+	private void drawCenteredShadow(GuiGraphicsExtractor g, String text, int cx, int y, int color) {
 		int w = this.font.width(text);
-		g.drawString(this.font, text, cx - w / 2, y, color, true);
+		g.text(this.font, text, cx - w / 2, y, color, true);
 	}
 
-	static void drawRectOutline(GuiGraphics g, int x1, int y1, int x2, int y2, int t, int color) {
+	static void drawRectOutline(GuiGraphicsExtractor g, int x1, int y1, int x2, int y2, int t, int color) {
 		if (x2 <= x1 || y2 <= y1) {
 			return;
 		}
@@ -1841,7 +1843,7 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 		g.fill(x2 - t, y1 + t, x2, y2 - t, color);
 	}
 
-	static void drawLine(GuiGraphics g, float x1, float y1, float x2, float y2, float thickness, int color) {
+	static void drawLine(GuiGraphicsExtractor g, float x1, float y1, float x2, float y2, float thickness, int color) {
 		float dx = x2 - x1;
 		float dy = y2 - y1;
 		float len = (float) Math.hypot(dx, dy);
@@ -2075,9 +2077,9 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 		var conn = mc.getConnection();
 		if (conn != null) {
 			conn.sendCommand("compass " + worldX + " " + worldZ);
-			mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.EXPERIENCE_ORB_PICKUP, 1.25f));
+			mc.getSoundManager().play(UiSounds.forUI(SoundEvents.EXPERIENCE_ORB_PICKUP, 1.25f));
 			if (mc.player != null) {
-				mc.player.displayClientMessage(Component.literal("Compass set to (" + worldX + ", " + worldZ + ")").withStyle(ChatFormatting.GREEN), false);
+				mc.player.sendSystemMessage(Component.literal("Compass set to (" + worldX + ", " + worldZ + ")").withStyle(ChatFormatting.GREEN));
 			}
 		}
 	}
@@ -2093,7 +2095,7 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 		for (int i = uiClickTargets.size() - 1; i >= 0; i--) {
 			ClickRect target = uiClickTargets.get(i);
 			if (target.contains(mx, my)) {
-				boolean handledButton = target.anyButton() ? (event.button() == GLFW.GLFW_MOUSE_BUTTON_LEFT || event.button() == GLFW.GLFW_MOUSE_BUTTON_RIGHT || event.button() == GLFW.GLFW_MOUSE_BUTTON_MIDDLE) : event.button() == GLFW.GLFW_MOUSE_BUTTON_LEFT;
+				boolean handledButton = target.anyButton() ? (event.button() == InputConstants.MOUSE_BUTTON_LEFT || event.button() == InputConstants.MOUSE_BUTTON_RIGHT || event.button() == InputConstants.MOUSE_BUTTON_MIDDLE) : event.button() == InputConstants.MOUSE_BUTTON_LEFT;
 				if (handledButton) {
 					playClickSound();
 					target.handler().onClick(event.button(), event.hasShiftDown(), event.hasControlDown());
@@ -2104,7 +2106,7 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 		for (int i = inspectClickTargets.size() - 1; i >= 0; i--) {
 			ClickRect target = inspectClickTargets.get(i);
 			if (target.contains(mx, my)) {
-				if (event.button() == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+				if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
 					playClickSound();
 					target.handler().onClick(event.button(), event.hasShiftDown(), event.hasControlDown());
 				}
@@ -2131,7 +2133,7 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 		}
 
 		// Middle-click anywhere inside the map sets Wynncraft compass
-		if (event.button() == GLFW.GLFW_MOUSE_BUTTON_MIDDLE && isInsideMapViewport(mx, my)) {
+		if (event.button() == InputConstants.MOUSE_BUTTON_MIDDLE && isInsideMapViewport(mx, my)) {
 			int wx = (int) Math.round(camX + mx / camScale);
 			int wz = (int) Math.round(camZ + my / camScale);
 			runCompassCommand(wx, wz);
@@ -2139,7 +2141,7 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 		}
 
 		// Shift + Right-click on a territory opens /gu territory <name>
-		if (event.button() == GLFW.GLFW_MOUSE_BUTTON_RIGHT && event.hasShiftDown() && isInsideMapViewport(mx, my)) {
+		if (event.button() == InputConstants.MOUSE_BUTTON_RIGHT && event.hasShiftDown() && isInsideMapViewport(mx, my)) {
 			MapTerritory t = grid.at(camX + mx / camScale, camZ + my / camScale);
 			if (t != null) {
 				runManageCommand(t);
@@ -2148,7 +2150,7 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 		}
 
 		// Plain Right-click on an attacked territory toggles Going To (members only, synced with AttackTimerMenu)
-		if (event.button() == GLFW.GLFW_MOUSE_BUTTON_RIGHT && !event.hasShiftDown() && !isMouseOverChrome(mx, my, selectedName != null) && mod != null && mod.isFullMember()) {
+		if (event.button() == InputConstants.MOUSE_BUTTON_RIGHT && !event.hasShiftDown() && !isMouseOverChrome(mx, my, selectedName != null) && mod != null && mod.isFullMember()) {
 			MapTerritory t = grid.at(camX + mx / camScale, camZ + my / camScale);
 			ActiveAttack atk = attackFor(t);
 			if (atk == null) {
@@ -2165,7 +2167,7 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 			}
 		}
 
-		if (event.button() == GLFW.GLFW_MOUSE_BUTTON_LEFT && !isMouseOverChrome(mx, my, selectedName != null)) {
+		if (event.button() == InputConstants.MOUSE_BUTTON_LEFT && !isMouseOverChrome(mx, my, selectedName != null)) {
 			flying = false;
 			draggingMap = true;
 			dragMoved = false;
@@ -2180,7 +2182,7 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 
 	@Override
 	public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
-		if (draggingMap && event.button() == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+		if (draggingMap && event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
 			double mx = event.x();
 			double my = event.y();
 			if (!dragMoved && Math.hypot(mx - pressX, my - pressY) > TAP_SLOP_PX) {
@@ -2201,7 +2203,7 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 
 	@Override
 	public boolean mouseReleased(MouseButtonEvent event) {
-		if (draggingMap && event.button() == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+		if (draggingMap && event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
 			draggingMap = false;
 			if (!dragMoved) {
 				double mx = event.x();
@@ -2249,20 +2251,20 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 	public boolean keyPressed(KeyEvent event) {
 		if (searchBox != null && searchBox.isFocused()) {
 			if (searchOpen && !searchOptions.isEmpty()) {
-				if (event.key() == GLFW.GLFW_KEY_DOWN) {
+				if (event.key() == InputConstants.KEY_DOWN) {
 					searchActiveIndex = (searchActiveIndex + 1) % searchOptions.size();
 					return true;
 				}
-				if (event.key() == GLFW.GLFW_KEY_UP) {
+				if (event.key() == InputConstants.KEY_UP) {
 					searchActiveIndex = (searchActiveIndex - 1 + searchOptions.size()) % searchOptions.size();
 					return true;
 				}
-				if (event.key() == GLFW.GLFW_KEY_ENTER || event.key() == GLFW.GLFW_KEY_KP_ENTER) {
+				if (event.key() == InputConstants.KEY_RETURN || event.key() == InputConstants.KEY_NUMPADENTER) {
 					chooseSearchOption(searchOptions.get(searchActiveIndex));
 					return true;
 				}
 			}
-			if (event.key() == GLFW.GLFW_KEY_ESCAPE) {
+			if (event.key() == InputConstants.KEY_ESCAPE) {
 				searchOpen = false;
 				searchBox.setFocused(false);
 				syncMovementKeyHolds();
@@ -2276,19 +2278,19 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 			this.onClose();
 			return true;
 		}
-		if (event.key() == GLFW.GLFW_KEY_EQUAL || event.key() == GLFW.GLFW_KEY_KP_ADD) {
+		if (event.key() == InputConstants.KEY_EQUALS || event.key() == InputConstants.KEY_ADD) {
 			zoomBy(1.6f);
 			return true;
 		}
-		if (event.key() == GLFW.GLFW_KEY_MINUS || event.key() == GLFW.GLFW_KEY_KP_SUBTRACT) {
+		if (event.key() == InputConstants.KEY_MINUS || event.key() == tel.eden.mod.util.InputCompat.KEY_NUMPAD_SUBTRACT) {
 			zoomBy(1.0f / 1.6f);
 			return true;
 		}
-		if (event.key() == GLFW.GLFW_KEY_R) {
+		if (event.key() == InputConstants.KEY_R) {
 			TerritoryMapService.requestRefresh(true);
 			return true;
 		}
-		if (event.key() == GLFW.GLFW_KEY_ESCAPE) {
+		if (event.key() == InputConstants.KEY_ESCAPE) {
 			if (colorMenuOpen) {
 				colorMenuOpen = false;
 				return true;
@@ -2356,9 +2358,9 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 		}
 		Window window = mc.getWindow();
 		for (KeyMapping mapping : movementKeys(mc.options)) {
-			InputConstants.Key key = KeyBindingHelper.getBoundKeyOf(mapping);
-			if (key.getType() == InputConstants.Type.KEYSYM && key.getValue() != GLFW.GLFW_KEY_UNKNOWN) {
-				KeyMapping.set(key, InputConstants.isKeyDown(window, key.getValue()));
+			InputConstants.Key key = KeyMappingHelper.getBoundKeyOf(mapping);
+			if (key.getType() == InputConstants.Type.KEYBOARD && key.getValue() != InputConstants.UNKNOWN.getValue()) {
+				KeyMapping.set(key, InputConstants.isKeyDown(key.getValue()));
 			}
 		}
 	}
@@ -2369,7 +2371,7 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 			return;
 		}
 		for (KeyMapping mapping : movementKeys(mc.options)) {
-			InputConstants.Key key = KeyBindingHelper.getBoundKeyOf(mapping);
+			InputConstants.Key key = KeyMappingHelper.getBoundKeyOf(mapping);
 			if (key != InputConstants.UNKNOWN) {
 				KeyMapping.set(key, false);
 			}
@@ -2377,7 +2379,7 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 	}
 
 	static boolean isMovementKey(InputConstants.Key key) {
-		if (key == null || key.getType() != InputConstants.Type.KEYSYM || key.getValue() == GLFW.GLFW_KEY_UNKNOWN) {
+		if (key == null || key.getType() != InputConstants.Type.KEYBOARD || key.getValue() == InputConstants.UNKNOWN.getValue()) {
 			return false;
 		}
 		Minecraft mc = Minecraft.getInstance();
@@ -2385,7 +2387,7 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 			return false;
 		}
 		for (KeyMapping mapping : movementKeys(mc.options)) {
-			if (KeyBindingHelper.getBoundKeyOf(mapping).equals(key)) {
+			if (KeyMappingHelper.getBoundKeyOf(mapping).equals(key)) {
 				return true;
 			}
 		}
@@ -2395,12 +2397,12 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 	@Override
 	public void onClose() {
 		if (this.minecraft != null) {
-			this.minecraft.setScreen(parent);
+			this.minecraft.gui.setScreen(parent);
 		}
 	}
 
 	static void playClickSound() {
-		Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0F));
+		Minecraft.getInstance().getSoundManager().play(UiSounds.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0F));
 	}
 
 	static float clamp(float value, float min, float max) {

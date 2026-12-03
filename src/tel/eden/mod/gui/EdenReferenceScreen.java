@@ -1,7 +1,7 @@
 package tel.eden.mod.gui;
 
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
@@ -34,7 +34,7 @@ abstract class EdenReferenceScreen extends EdenScreen {
 	@Override
 	public final void onClose() {
 		beforeClose();
-		this.minecraft.setScreen(parent);
+		this.minecraft.gui.setScreen(parent);
 	}
 
 	/** Runs just before the screen closes, for a screen that has something to save or commit first. */
@@ -57,12 +57,12 @@ abstract class EdenReferenceScreen extends EdenScreen {
 		return Math.round(mouseY / uiScale);
 	}
 
-	protected final void pushReferencePose(GuiGraphics guiGraphics) {
+	protected final void pushReferencePose(GuiGraphicsExtractor guiGraphics) {
 		guiGraphics.pose().pushMatrix();
 		guiGraphics.pose().scale(uiScale, uiScale);
 	}
 
-	protected final void popReferencePose(GuiGraphics guiGraphics) {
+	protected final void popReferencePose(GuiGraphicsExtractor guiGraphics) {
 		guiGraphics.pose().popMatrix();
 	}
 

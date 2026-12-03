@@ -1,8 +1,9 @@
 package tel.eden.mod.gui;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import java.util.ArrayList;
 import java.util.List;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.MouseButtonEvent;
@@ -36,7 +37,7 @@ public final class PartyListScreen extends EdenReferenceScreen {
 		layout = centeredLayout(BASE_PANEL_WIDTH, BASE_PANEL_HEIGHT);
 
 		this.addRenderableWidget(Button.builder(Component.literal("Refresh"), button -> requestPartyList()).bounds(layout.x(15), layout.y(266), layout.w(190), layout.h(20)).build());
-		this.addRenderableWidget(Button.builder(Component.literal("Back"), button -> this.minecraft.setScreen(parent)).bounds(layout.x(215), layout.y(266), layout.w(190), layout.h(20)).build());
+		this.addRenderableWidget(Button.builder(Component.literal("Back"), button -> this.minecraft.gui.setScreen(parent)).bounds(layout.x(215), layout.y(266), layout.w(190), layout.h(20)).build());
 
 		requestPartyList();
 		refreshPartySnapshot();
@@ -69,15 +70,17 @@ public final class PartyListScreen extends EdenReferenceScreen {
 	}
 
 	@Override
-	public void render(GuiGraphics g, int mouseX, int mouseY, float delta) {
+	public void extractRenderState(GuiGraphicsExtractor g) {
+		int mouseX = g.mouseX();
+		int mouseY = g.mouseY();
 		int scaledMouseX = scaledMouseX(mouseX);
 		int scaledMouseY = scaledMouseY(mouseY);
 
 		pushReferencePose(g);
 		layout.drawPanel(g);
-		super.render(g, scaledMouseX, scaledMouseY, delta);
+		super.extractRenderState(g);
 
-		g.drawCenteredString(this.font, "Active Parties", layout.centerX(), layout.y(12), 0xFFFFFFFF);
+		g.centeredText(this.font, "Active Parties", layout.centerX(), layout.y(12), 0xFFFFFFFF);
 
 		int listLeft = layout.x(15);
 		int listTop = layout.y(36);
@@ -88,7 +91,7 @@ public final class PartyListScreen extends EdenReferenceScreen {
 		PartyInfo hoveredParty = null;
 
 		if (lastKnownParties.isEmpty()) {
-			g.drawCenteredString(this.font, "No active parties", layout.centerX(), layout.y(122), 0xFFAAAAAA);
+			g.centeredText(this.font, "No active parties", layout.centerX(), layout.y(122), 0xFFAAAAAA);
 		} else {
 			for (int visible = 0; visible < VISIBLE_ROWS; visible++) {
 				int index = scrollOffset + visible;
@@ -145,7 +148,7 @@ public final class PartyListScreen extends EdenReferenceScreen {
 				int badgeRight = layout.x(330);
 				String countStr = party.size() + "/" + party.max();
 				int countWidth = this.font.width(countStr);
-				g.drawString(this.font, countStr, badgeRight - countWidth, cardTop + layout.h(16), isFull ? 0xFFFF6666 : 0xFF55FF55);
+				g.text(this.font, countStr, badgeRight - countWidth, cardTop + layout.h(16), isFull ? 0xFFFF6666 : 0xFF55FF55);
 
 				// Text lines on left
 				int textLeft = layout.x(22);
@@ -155,7 +158,7 @@ public final class PartyListScreen extends EdenReferenceScreen {
 				String scope = party.ally() ? "§b[Ally] " : "§6[Guild] ";
 				String worldStr = party.world() != null && !party.world().isBlank() ? "§a[" + party.world() + "] " : "";
 				String line1 = scope + "§f#" + party.id() + " " + worldStr + "§f§l" + party.raid();
-				g.drawString(this.font, trimToWidth(line1, textWidth), textLeft, cardTop + layout.h(5), 0xFFFFFFFF);
+				g.text(this.font, trimToWidth(line1, textWidth), textLeft, cardTop + layout.h(5), 0xFFFFFFFF);
 
 				// Line 2: Host & Members
 				String hostStr = "§eHost: §f" + party.displayMember(0);
@@ -169,12 +172,12 @@ public final class PartyListScreen extends EdenReferenceScreen {
 				} else {
 					line2 = hostStr + " §7| §8(Waiting for members)";
 				}
-				g.drawString(this.font, trimToWidth(line2, textWidth), textLeft, cardTop + layout.h(17), 0xFFFFFFFF);
+				g.text(this.font, trimToWidth(line2, textWidth), textLeft, cardTop + layout.h(17), 0xFFFFFFFF);
 
 				// Line 3: Note (if present)
 				if (party.note() != null && !party.note().isBlank()) {
 					String line3 = "§8Note: §7" + party.note();
-					g.drawString(this.font, trimToWidth(line3, textWidth), textLeft, cardTop + layout.h(28), 0xFFFFFFFF);
+					g.text(this.font, trimToWidth(line3, textWidth), textLeft, cardTop + layout.h(28), 0xFFFFFFFF);
 				}
 			}
 		}
@@ -219,7 +222,7 @@ public final class PartyListScreen extends EdenReferenceScreen {
 		return lines;
 	}
 
-	private void drawJoinButton(GuiGraphics g, int x, int y, int width, int height, String label, int textColor, boolean active, boolean hovered) {
+	private void drawJoinButton(GuiGraphicsExtractor g, int x, int y, int width, int height, String label, int textColor, boolean active, boolean hovered) {
 		int fill = !active ? 0xFF353535 : (hovered ? 0xFF2E7D32 : 0xFF1E5224);
 		int borderTop = !active ? 0xFF4A4A4A : (hovered ? 0xFF4CAF50 : 0xFF2E7D32);
 		int borderBottom = !active ? 0xFF222222 : (hovered ? 0xFF1B5E20 : 0xFF143B17);
@@ -230,7 +233,7 @@ public final class PartyListScreen extends EdenReferenceScreen {
 		g.fill(x + width - 1, y, x + width, y + height, borderBottom);
 		g.fill(x, y + height - 1, x + width, y + height, borderBottom);
 
-		g.drawCenteredString(this.font, label, x + (width / 2), y + ((height - 8) / 2), textColor);
+		g.centeredText(this.font, label, x + (width / 2), y + ((height - 8) / 2), textColor);
 	}
 
 	@Override
@@ -239,7 +242,7 @@ public final class PartyListScreen extends EdenReferenceScreen {
 		double mouseX = scaled.x();
 		double mouseY = scaled.y();
 
-		if (scaled.button() == 0) {
+		if (scaled.button() == InputConstants.MOUSE_BUTTON_LEFT) {
 			if (isOverScrollbar(mouseX, mouseY)) {
 				draggingScrollbar = true;
 				updateScrollFromMouse(mouseY);
@@ -294,7 +297,7 @@ public final class PartyListScreen extends EdenReferenceScreen {
 			return;
 		}
 		mod.socket().sendPartyJoin(lastKnownParties.get(index).id());
-		this.minecraft.setScreen(null);
+		this.minecraft.gui.setScreen(null);
 	}
 
 	private boolean isOverList(double mouseX, double mouseY) {

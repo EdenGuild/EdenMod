@@ -1,5 +1,6 @@
 package tel.eden.mod.raid;
 
+import tel.eden.mod.util.UiSounds;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
@@ -9,8 +10,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.function.LongSupplier;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.resources.sounds.SimpleSoundInstance;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.gizmos.GizmoStyle;
 import net.minecraft.gizmos.Gizmos;
 import net.minecraft.gizmos.TextGizmo;
@@ -204,9 +204,9 @@ public final class LightTowerHelper {
 			wasInLight = in;
 			Minecraft mc = Minecraft.getInstance();
 			if (in) {
-				mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_PLING, 2.0f));
+				mc.getSoundManager().play(UiSounds.forUI(SoundEvents.NOTE_BLOCK_PLING, 2.0f));
 			} else {
-				mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_BASS, 0.7f));
+				mc.getSoundManager().play(UiSounds.forUI(SoundEvents.NOTE_BLOCK_BASS, 0.7f));
 			}
 		}
 	}
@@ -229,12 +229,12 @@ public final class LightTowerHelper {
 		}
 	}
 
-	public static void render(BridgeConfig config, GuiGraphics graphics) {
+	public static void render(BridgeConfig config, GuiGraphicsExtractor graphics) {
 		if (config == null || !config.lightTowerHelper || barId == null) {
 			return;
 		}
 		Minecraft mc = Minecraft.getInstance();
-		if (mc.player == null || mc.level == null || mc.options.hideGui) {
+		if (mc.player == null || mc.level == null || mc.gui.hud.isHidden()) {
 			return;
 		}
 		long now = timeSupplier.getAsLong();

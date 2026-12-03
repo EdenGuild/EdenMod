@@ -47,7 +47,7 @@ public final class GuildMenuScraper {
 
 	/** Client-thread tick: read whatever guild menu is currently open, if any. */
 	public static void onTick(Minecraft mc) {
-		if (!(mc.screen instanceof AbstractContainerScreen<?> screen)) {
+		if (!(mc.gui.screen() instanceof AbstractContainerScreen<?> screen)) {
 			return;
 		}
 		if (!EdenModClient.instance().isChiefOwnerOrStrategist()) {

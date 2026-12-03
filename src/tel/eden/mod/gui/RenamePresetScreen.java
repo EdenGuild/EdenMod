@@ -1,12 +1,12 @@
 package tel.eden.mod.gui;
 
-import net.minecraft.client.gui.GuiGraphics;
+import com.mojang.blaze3d.platform.InputConstants;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.network.chat.Component;
-import org.lwjgl.glfw.GLFW;
 import tel.eden.mod.war.eco.TerritoryGuideController;
 
 /**
@@ -56,7 +56,7 @@ public class RenamePresetScreen extends EdenScreen {
 
 	@Override
 	public boolean keyPressed(KeyEvent event) {
-		if (event.key() == GLFW.GLFW_KEY_ENTER || event.key() == GLFW.GLFW_KEY_KP_ENTER) {
+		if (event.key() == InputConstants.KEY_RETURN || event.key() == InputConstants.KEY_NUMPADENTER) {
 			commit();
 			return true;
 		}
@@ -66,20 +66,20 @@ public class RenamePresetScreen extends EdenScreen {
 	@Override
 	public void onClose() {
 		if (this.minecraft != null) {
-			this.minecraft.setScreen(parent);
+			this.minecraft.gui.setScreen(parent);
 		}
 	}
 
 	@Override
-	public void render(GuiGraphics graphics, int mouseX, int mouseY, float delta) {
+	public void extractRenderState(GuiGraphicsExtractor graphics) {
 		int panelW = 220;
 		int panelH = 92;
 		int x = (this.width - panelW) / 2;
 		int y = (this.height - panelH) / 2;
 
 		graphics.fill(x, y, x + panelW, y + panelH, 0xF012161E);
-		graphics.renderOutline(x, y, panelW, panelH, 0xFF3E4A5B);
-		graphics.drawString(this.font, "§6Rename Preset", x + 15, y + 14, 0xFFFFFFFF);
-		super.render(graphics, mouseX, mouseY, delta);
+		graphics.outline(x, y, panelW, panelH, 0xFF3E4A5B);
+		graphics.text(this.font, "§6Rename Preset", x + 15, y + 14, 0xFFFFFFFF);
+		super.extractRenderState(graphics);
 	}
 }

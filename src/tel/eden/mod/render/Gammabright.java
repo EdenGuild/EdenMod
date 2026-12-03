@@ -2,7 +2,7 @@ package tel.eden.mod.render;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.resource.GraphicsResourceAllocator;
-import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
@@ -29,7 +29,7 @@ public final class Gammabright {
 	private static boolean enabled;
 
 	public static void register(KeyMapping.Category category) {
-		key = KeyBindingHelper.registerKeyBinding(new KeyMapping("key.edenmod.toggle_gammabright", InputConstants.Type.KEYSYM, InputConstants.UNKNOWN.getValue(), category));
+		key = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.edenmod.toggle_gammabright", InputConstants.Type.KEYBOARD, InputConstants.UNKNOWN.getValue(), category));
 	}
 
 	public static void onTick(Minecraft mc) {
@@ -39,7 +39,7 @@ public final class Gammabright {
 		while (key.consumeClick()) {
 			enabled = !enabled;
 			if (mc.player != null) {
-				mc.player.displayClientMessage(Component.literal("Gammabright " + (enabled ? "enabled" : "disabled")).withStyle(enabled ? ChatFormatting.GREEN : ChatFormatting.RED), false);
+				mc.player.sendSystemMessage(Component.literal("Gammabright " + (enabled ? "enabled" : "disabled")).withStyle(enabled ? ChatFormatting.GREEN : ChatFormatting.RED));
 			}
 		}
 	}
@@ -51,7 +51,7 @@ public final class Gammabright {
 		}
 		PostChain chain = mc.getShaderManager().getPostChain(EFFECT, LevelTargetBundle.MAIN_TARGETS);
 		if (chain != null) {
-			chain.process(mc.getMainRenderTarget(), allocator);
+			chain.process(mc.gameRenderer.mainRenderTarget(), allocator);
 		}
 	}
 

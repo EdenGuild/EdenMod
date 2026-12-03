@@ -1,7 +1,7 @@
 package tel.eden.mod.gui;
 
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
@@ -62,7 +62,7 @@ public final class GiftProgressScreen extends EdenReferenceScreen implements Gui
 			cancelButton = this.addRenderableWidget(Button.builder(Component.literal("Cancel"), b -> requestCancel()).bounds(layout.x(110), layout.y(80), layout.w(100), layout.h(20)).build());
 			// The screen can be shown again mid-run, after something else took its place.
 			cancelButton.active = !cancelling && !cancelUnavailable;
-			cancelButton.visible = !cancelUnavailable;
+			cancelButton.setVisible(!cancelUnavailable);
 		}
 		if (!done) {
 			ProgressScreenGuard.hold(this);
@@ -94,7 +94,7 @@ public final class GiftProgressScreen extends EdenReferenceScreen implements Gui
 		cancelUnavailable = true;
 		Minecraft.getInstance().execute(() -> {
 			if (cancelButton != null) {
-				cancelButton.visible = false;
+				cancelButton.setVisible(false);
 				cancelButton.active = false;
 			}
 		});
@@ -106,8 +106,8 @@ public final class GiftProgressScreen extends EdenReferenceScreen implements Gui
 		ProgressScreenGuard.release(this);
 		Minecraft mc = Minecraft.getInstance();
 		mc.execute(() -> {
-			if (mc.screen == this) {
-				mc.setScreen(null);
+			if (mc.gui.screen() == this) {
+				mc.gui.setScreen(null);
 			}
 		});
 	}
@@ -126,16 +126,18 @@ public final class GiftProgressScreen extends EdenReferenceScreen implements Gui
 	// -- rendering --------------------------------------------------------------
 
 	@Override
-	public void render(GuiGraphics g, int mouseX, int mouseY, float delta) {
+	public void extractRenderState(GuiGraphicsExtractor g) {
+		int mouseX = g.mouseX();
+		int mouseY = g.mouseY();
 		int scaledMouseX = scaledMouseX(mouseX);
 		int scaledMouseY = scaledMouseY(mouseY);
 
 		pushReferencePose(g);
 		layout.drawPanel(g);
-		super.render(g, scaledMouseX, scaledMouseY, delta);
+		super.extractRenderState(g);
 
-		g.drawCenteredString(this.font, this.title, layout.centerX(), layout.y(14), 0xFFFFFFFF);
-		g.drawCenteredString(this.font, cancelling ? "Cancelling..." : status, layout.centerX(), layout.y(36), 0xFFCCCCCC);
+		g.centeredText(this.font, this.title, layout.centerX(), layout.y(14), 0xFFFFFFFF);
+		g.centeredText(this.font, cancelling ? "Cancelling..." : status, layout.centerX(), layout.y(36), 0xFFCCCCCC);
 
 		int barLeft = layout.x(20);
 		int barTop = layout.y(54);
@@ -146,7 +148,7 @@ public final class GiftProgressScreen extends EdenReferenceScreen implements Gui
 		if (currentTotal > 0) {
 			int filled = Math.round(barWidth * Math.min(1.0f, completed / (float) currentTotal));
 			g.fill(barLeft, barTop, barLeft + filled, barTop + barHeight, 0xFF55DD55);
-			g.drawCenteredString(this.font, completed + " / " + currentTotal, layout.centerX(), barTop + layout.h(3), 0xFFFFFFFF);
+			g.centeredText(this.font, completed + " / " + currentTotal, layout.centerX(), barTop + layout.h(3), 0xFFFFFFFF);
 		} else {
 			// Indeterminate phase (opening the menu, confirming with the Guild Log, ...) —
 			// no meaningful fraction yet, so just a flat fill rather than a fake 0% bar.

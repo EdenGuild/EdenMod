@@ -43,8 +43,6 @@ import tel.eden.mod.war.WarDPS;
 import tel.eden.mod.war.WarHud;
 import tel.eden.mod.war.WarTracker;
 import tel.eden.mod.util.WynntilsChatBridge;
-import com.mojang.authlib.minecraft.MinecraftSessionService;
-import com.mojang.authlib.yggdrasil.YggdrasilAuthenticationService;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
@@ -61,14 +59,14 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.loader.api.FabricLoader;
-import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
+import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
-import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
-import net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderEvents;
+import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
+import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.User;
@@ -82,7 +80,6 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.Style;
-import org.lwjgl.glfw.GLFW;
 import tel.eden.mod.EdenLogger;
 
 /**
@@ -304,8 +301,8 @@ public final class EdenModClient implements ClientModInitializer {
 		Minecraft mc = Minecraft.getInstance();
 		requestCenteredEmotePicker();
 		mc.execute(() -> {
-			if (!(mc.screen instanceof ChatScreen)) {
-				mc.setScreen(new ChatScreen("", false));
+			if (!(mc.gui.screen() instanceof ChatScreen)) {
+				mc.gui.setScreen(new ChatScreen("", false));
 			}
 		});
 	}
@@ -327,7 +324,7 @@ public final class EdenModClient implements ClientModInitializer {
 	}
 
 	private boolean shouldOpenEmotePickerFromGameplay(Minecraft client) {
-		return shouldAllowGameplayEmotePickerOpen() && client.screen == null;
+		return shouldAllowGameplayEmotePickerOpen() && client.gui.screen() == null;
 	}
 
 	private boolean edenmod$matchesGameplayChatKeybind(KeyMapping vanillaKey) {
@@ -491,10 +488,10 @@ public final class EdenModClient implements ClientModInitializer {
 		guildRewards.setGiftLockGateway(rewards.giftLockGateway());
 
 		KeyMapping.Category edenCategory = new KeyMapping.Category(net.minecraft.resources.Identifier.parse("edenmod"));
-		openConfigKey = KeyBindingHelper.registerKeyBinding(new KeyMapping("key.edenmod.open_config", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_B, edenCategory));
-		createPartyKey = KeyBindingHelper.registerKeyBinding(new KeyMapping("key.edenmod.open_menu", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_L, edenCategory));
-		openEmotePickerKey = KeyBindingHelper.registerKeyBinding(new KeyMapping("key.edenmod.open_emote_picker", InputConstants.Type.MOUSE, GLFW.GLFW_MOUSE_BUTTON_MIDDLE, edenCategory));
-		openTerritoryMapKey = KeyBindingHelper.registerKeyBinding(new KeyMapping("key.edenmod.open_territory_map", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_J, edenCategory));
+		openConfigKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.edenmod.open_config", InputConstants.Type.KEYBOARD, InputConstants.KEY_B, edenCategory));
+		createPartyKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.edenmod.open_menu", InputConstants.Type.KEYBOARD, InputConstants.KEY_L, edenCategory));
+		openEmotePickerKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.edenmod.open_emote_picker", InputConstants.Type.MOUSE, InputConstants.MOUSE_BUTTON_MIDDLE, edenCategory));
+		openTerritoryMapKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.edenmod.open_territory_map", InputConstants.Type.KEYBOARD, InputConstants.KEY_J, edenCategory));
 		TerritoryMenuKeybind.register(edenCategory);
 		TerritoryOutlineRenderer.register(edenCategory);
 		tel.eden.mod.render.IrisCompat.register();
@@ -505,7 +502,7 @@ public final class EdenModClient implements ClientModInitializer {
 		WarTracker.setReporter(wars::relayWarAttended);
 
 		// War-suite 2D HUD overlays, drawn only while on Wynncraft.
-		HudRenderCallback.EVENT.register((graphics, tickCounter) -> {
+		HudElementRegistry.addLast(net.minecraft.resources.Identifier.parse("edenmod:overlays"), graphics -> {
 			if (onWynncraft) {
 				if (!isObserver()) {
 					WarHud.render(config, graphics);
@@ -519,7 +516,7 @@ public final class EdenModClient implements ClientModInitializer {
 		});
 		// War-suite territory outlines, added to the per-frame gizmo collector during
 		// entity rendering.
-		WorldRenderEvents.AFTER_ENTITIES.register(context -> {
+		LevelRenderEvents.BEFORE_GIZMOS.register(context -> {
 			if (onWynncraft) {
 				if (!isObserver()) {
 					BeaconManager.render(config);
@@ -569,33 +566,33 @@ public final class EdenModClient implements ClientModInitializer {
 		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> disconnect());
 		ClientTickEvents.END_CLIENT_TICK.register(this::onClientTick);
 		ClientCommandRegistrationCallback.EVENT.register((dispatcher, registry) -> {
-			dispatcher.register(ClientCommandManager.literal("eden").executes(ctx -> openOverviewGui(ctx.getSource())).then(ClientCommandManager.literal("config").executes(ctx -> {
+			dispatcher.register(ClientCommands.literal("eden").executes(ctx -> openOverviewGui(ctx.getSource())).then(ClientCommands.literal("config").executes(ctx -> {
 				Minecraft mc = Minecraft.getInstance();
-				mc.execute(() -> mc.setScreen(BridgeConfigScreen.create(mc.screen, EdenModClient.instance())));
+				mc.execute(() -> mc.gui.setScreen(BridgeConfigScreen.create(mc.gui.screen(), EdenModClient.instance())));
 				return 1;
-			})).then(ClientCommandManager.literal("online").requires(guildOnly).executes(ctx -> {
+			})).then(ClientCommands.literal("online").requires(guildOnly).executes(ctx -> {
 				requestOnline(ctx.getSource());
 				return 1;
-			})).then(mail.buildMailCommand()).then(rewards.buildAspectsCommand()).then(rewards.buildEmeraldsCommand()).then(rewards.buildWarpayCommand()).then(rewards.buildRewardsCommand()).then(ClientCommandManager.literal("cf").executes(ctx -> {
+			})).then(mail.buildMailCommand()).then(rewards.buildAspectsCommand()).then(rewards.buildEmeraldsCommand()).then(rewards.buildWarpayCommand()).then(rewards.buildRewardsCommand()).then(ClientCommands.literal("cf").executes(ctx -> {
 				requestCoinflip(ctx.getSource());
 				return 1;
-			})).then(ClientCommandManager.literal("diceroll").executes(ctx -> {
+			})).then(ClientCommands.literal("diceroll").executes(ctx -> {
 				requestDiceroll(ctx.getSource());
 				return 1;
-			})).then(ClientCommandManager.literal("tc").then(ClientCommandManager.argument("message", StringArgumentType.greedyString()).executes(ctx -> sendTravelerChat(ctx.getSource(), StringArgumentType.getString(ctx, "message"))))).then(ClientCommandManager.literal("emojis").executes(ctx -> {
+			})).then(ClientCommands.literal("tc").then(ClientCommands.argument("message", StringArgumentType.greedyString()).executes(ctx -> sendTravelerChat(ctx.getSource(), StringArgumentType.getString(ctx, "message"))))).then(ClientCommands.literal("emojis").executes(ctx -> {
 				showEmojis(ctx.getSource());
 				return 1;
-			})).then(parties.buildPartyCommand()).then(parties.buildAnnihilationCommand()).then(commandShortcuts.buildCommandCommand()).then(ClientCommandManager.literal("reply").requires(guildOnly).then(ClientCommandManager.argument("messageId", StringArgumentType.word()).executes(ctx -> handleReplyCommand(StringArgumentType.getString(ctx, "messageId"))))).then(ClientCommandManager.literal("treply").then(ClientCommandManager.argument("messageId", StringArgumentType.word()).executes(ctx -> handleTravelerReplyCommand(StringArgumentType.getString(ctx, "messageId"))))).then(updates.buildUpdateCommand()).then(rewards.buildGiftCommand()).then(rewards.buildDeductCommand()).then(wars.buildAllyCommand()).then(radiance.buildRadianceCommand()).then(cycleLeaderboards.buildCycleCommand()).then(wiki.buildWikiCommand()).then(ClientCommandManager.literal("map").executes(ctx -> {
+			})).then(parties.buildPartyCommand()).then(parties.buildAnnihilationCommand()).then(commandShortcuts.buildCommandCommand()).then(ClientCommands.literal("reply").requires(guildOnly).then(ClientCommands.argument("messageId", StringArgumentType.word()).executes(ctx -> handleReplyCommand(StringArgumentType.getString(ctx, "messageId"))))).then(ClientCommands.literal("treply").then(ClientCommands.argument("messageId", StringArgumentType.word()).executes(ctx -> handleTravelerReplyCommand(StringArgumentType.getString(ctx, "messageId"))))).then(updates.buildUpdateCommand()).then(rewards.buildGiftCommand()).then(rewards.buildDeductCommand()).then(wars.buildAllyCommand()).then(radiance.buildRadianceCommand()).then(cycleLeaderboards.buildCycleCommand()).then(wiki.buildWikiCommand()).then(ClientCommands.literal("map").executes(ctx -> {
 				if (!onWynncraft) {
 					ctx.getSource().sendFeedback(Component.literal("You must be on Wynncraft to open the territory map.").withStyle(net.minecraft.ChatFormatting.RED));
 					return 0;
 				}
 				Minecraft.getInstance().execute(this::openTerritoryMapGui);
 				return 1;
-			})).then(rewards.buildLogScanCommand()).then(rewards.buildDumpCommand()).then(wars.buildWarsCommand()).then(ClientCommandManager.literal("congratulate").then(ClientCommandManager.argument("name", StringArgumentType.word()).executes(ctx -> {
+			})).then(rewards.buildLogScanCommand()).then(rewards.buildDumpCommand()).then(wars.buildWarsCommand()).then(ClientCommands.literal("congratulate").then(ClientCommands.argument("name", StringArgumentType.word()).executes(ctx -> {
 				congratulate(ctx.getSource(), StringArgumentType.getString(ctx, "name"));
 				return 1;
-			}))).then(ClientCommandManager.literal("debug").executes(ctx -> {
+			}))).then(ClientCommands.literal("debug").executes(ctx -> {
 				for (String line : AttackTimerMenu.debugSidebarLines()) {
 					ctx.getSource().sendFeedback(Component.literal("[debug] " + line).withStyle(ChatFormatting.AQUA));
 				}
@@ -609,11 +606,11 @@ public final class EdenModClient implements ClientModInitializer {
 					ctx.getSource().sendFeedback(Component.literal("[debug] " + line).withStyle(ChatFormatting.GREEN));
 				}
 				return 1;
-			})).then(ClientCommandManager.literal("help").executes(ctx -> {
+			})).then(ClientCommands.literal("help").executes(ctx -> {
 				showHelp(ctx.getSource());
 				return 1;
 			})));
-			dispatcher.register(ClientCommandManager.literal("e").then(ClientCommandManager.argument("message", StringArgumentType.greedyString()).executes(ctx -> sendTravelerChat(ctx.getSource(), StringArgumentType.getString(ctx, "message")))));
+			dispatcher.register(ClientCommands.literal("e").then(ClientCommands.argument("message", StringArgumentType.greedyString()).executes(ctx -> sendTravelerChat(ctx.getSource(), StringArgumentType.getString(ctx, "message")))));
 		});
 
 		updates.startBootVerify();
@@ -663,7 +660,7 @@ public final class EdenModClient implements ClientModInitializer {
 		}
 		tel.eden.mod.map.TerritoryMapTexture.tickRelease();
 		while (openConfigKey.consumeClick()) {
-			client.setScreen(BridgeConfigScreen.create(client.screen, this));
+			client.gui.setScreen(BridgeConfigScreen.create(client.gui.screen(), this));
 		}
 		while (createPartyKey.consumeClick()) {
 			if (onWynncraft) {
@@ -789,7 +786,7 @@ public final class EdenModClient implements ClientModInitializer {
 						// Decoded on the client thread, like Wynntils does for server chat.
 						Optional<WynntilsItemDecoder.Hover> hover = item.isEmpty() ? Optional.empty() : WynntilsItemDecoder.hover(item);
 						String label = hover.map(WynntilsItemDecoder.Hover::label).orElse(null);
-						Style style = hover.map(h -> Style.EMPTY.withColor(h.rgb()).withUnderlined(true).withHoverEvent(new HoverEvent.ShowItem(h.stack()))).orElse(null);
+						Style style = hover.map(h -> Style.EMPTY.withColor(h.rgb()).withUnderlined(true).withHoverEvent(new HoverEvent.ShowItem(net.minecraft.world.item.ItemStackTemplate.fromNonEmptyStack(h.stack())))).orElse(null);
 						return DiscordChatFormatter.travelerChat(author, content, replyTo, replyExcerpt, messageId, tier, "discord".equals(source), label, style);
 					});
 				}
@@ -1041,8 +1038,7 @@ public final class EdenModClient implements ClientModInitializer {
 	private static String authenticateSession(String serverId) throws Exception {
 		Minecraft mc = Minecraft.getInstance();
 		User user = mc.getUser();
-		MinecraftSessionService sessionService = new YggdrasilAuthenticationService(mc.getProxy()).createMinecraftSessionService();
-		sessionService.joinServer(user.getProfileId(), user.getAccessToken(), serverId);
+		mc.services().sessionService().joinServer(user.getProfileId(), user.getAccessToken(), serverId);
 		return user.getName();
 	}
 
@@ -1131,7 +1127,7 @@ public final class EdenModClient implements ClientModInitializer {
 
 	private void openMenuGui() {
 		Minecraft mc = Minecraft.getInstance();
-		mc.setScreen(new tel.eden.mod.gui.EdenMenuScreen());
+		mc.gui.setScreen(new tel.eden.mod.gui.EdenMenuScreen());
 	}
 
 	public KeyMapping openTerritoryMapKey() {
@@ -1140,11 +1136,11 @@ public final class EdenModClient implements ClientModInitializer {
 
 	public void openTerritoryMapGui() {
 		Minecraft mc = Minecraft.getInstance();
-		if (mc.screen instanceof tel.eden.mod.map.TerritoryMapScreen) {
-			mc.setScreen(null);
+		if (mc.gui.screen() instanceof tel.eden.mod.map.TerritoryMapScreen) {
+			mc.gui.setScreen(null);
 			return;
 		}
-		mc.setScreen(new tel.eden.mod.map.TerritoryMapScreen(mc.screen, this));
+		mc.gui.setScreen(new tel.eden.mod.map.TerritoryMapScreen(mc.gui.screen(), this));
 	}
 
 	/** Observe the player's /class aliases before their server command is sent. */
@@ -1242,8 +1238,8 @@ public final class EdenModClient implements ClientModInitializer {
 		ChatReplyManager.setActiveReply(messageId);
 		Minecraft mc = Minecraft.getInstance();
 		mc.execute(() -> {
-			if (!(mc.screen instanceof net.minecraft.client.gui.screens.ChatScreen)) {
-				mc.setScreen(new net.minecraft.client.gui.screens.ChatScreen("/g ", false));
+			if (!(mc.gui.screen() instanceof net.minecraft.client.gui.screens.ChatScreen)) {
+				mc.gui.setScreen(new net.minecraft.client.gui.screens.ChatScreen("/g ", false));
 			} else {
 				ChatReplyManager.ensureGuildPrefix();
 			}
@@ -1255,8 +1251,8 @@ public final class EdenModClient implements ClientModInitializer {
 		ChatReplyManager.setActiveTravelerReply(messageId);
 		Minecraft mc = Minecraft.getInstance();
 		mc.execute(() -> {
-			if (!(mc.screen instanceof net.minecraft.client.gui.screens.ChatScreen)) {
-				mc.setScreen(new net.minecraft.client.gui.screens.ChatScreen("/e ", false));
+			if (!(mc.gui.screen() instanceof net.minecraft.client.gui.screens.ChatScreen)) {
+				mc.gui.setScreen(new net.minecraft.client.gui.screens.ChatScreen("/e ", false));
 			} else {
 				ChatReplyManager.ensureGuildPrefix();
 			}
@@ -1504,7 +1500,7 @@ public final class EdenModClient implements ClientModInitializer {
 			if (client.player != null) {
 				Component component = builder.get();
 				if (component != null && (!viaChatTab || !WynntilsChatBridge.sendToTab(component))) {
-					client.player.displayClientMessage(component, false);
+					client.player.sendSystemMessage(component);
 				}
 			}
 		});

@@ -1,5 +1,6 @@
 package tel.eden.mod.chat;
 
+import tel.eden.mod.util.ChatCompat;
 import java.net.URI;
 import java.util.List;
 import java.util.Locale;
@@ -565,7 +566,7 @@ public final class DiscordChatFormatter {
 	 * color alone.
 	 */
 	public static Component pill(String label, String content, Integer colorRgb, boolean bold) {
-		int rgb = colorRgb != null ? colorRgb : ChatFormatting.GOLD.getColor();
+		int rgb = colorRgb != null ? colorRgb : ChatCompat.colorRgb(ChatFormatting.GOLD);
 		// The label is a run of custom glyph codepoints from a resource-pack font
 		// (see pillLabel) — Minecraft's bold rendering does a synthetic pixel-shift
 		// on the glyph bitmap that corrupts non-standard glyphs like these, so bold
@@ -698,7 +699,7 @@ public final class DiscordChatFormatter {
 		}
 		MutableComponent result = Component.empty();
 		// Visit each styled leaf segment preserving its original style.
-		message.visit((style, segment) -> {
+		message.visitUnbounded((style, segment) -> {
 			Matcher matcher = EMOTE_PATTERN.matcher(segment);
 			int last = 0;
 			while (matcher.find()) {
@@ -789,7 +790,7 @@ public final class DiscordChatFormatter {
 
 	private static MutableComponent toComponent(FormattedText text) {
 		MutableComponent out = Component.empty();
-		text.visit((style, content) -> {
+		text.visitUnbounded((style, content) -> {
 			out.append(Component.literal(content).withStyle(style));
 			return Optional.empty();
 		}, Style.EMPTY);

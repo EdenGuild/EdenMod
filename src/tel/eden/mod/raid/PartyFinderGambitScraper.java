@@ -48,7 +48,7 @@ public final class PartyFinderGambitScraper {
 
 	/** Client-thread tick: if the Party Finder menu is open on live Wynncraft, read and relay the 4 gambits. */
 	public static void onTick(Minecraft mc) {
-		if (mc == null || !(mc.screen instanceof AbstractContainerScreen<?> screen) || !isPartyFinderTitle(screen)) {
+		if (mc == null || !(mc.gui.screen() instanceof AbstractContainerScreen<?> screen) || !isPartyFinderTitle(screen)) {
 			pendingGambits = List.of();
 			pendingSince = 0L;
 			return;

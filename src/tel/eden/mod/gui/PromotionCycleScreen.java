@@ -1,16 +1,19 @@
 package tel.eden.mod.gui;
 
+import com.mojang.blaze3d.platform.InputConstants;
+
+import net.minecraft.client.gui.GuiPipeline;
 import java.util.List;
 import net.minecraft.ChatFormatting;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
-import net.minecraft.client.gui.components.PlayerFaceRenderer;
+import net.minecraft.client.gui.components.PlayerFaceExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
-import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.pipeline.RenderPipelines;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.player.PlayerSkin;
@@ -268,9 +271,9 @@ public class PromotionCycleScreen extends EdenReferenceScreen {
 		cycleTabButton.active = !isCycle;
 		lifetimeTabButton.active = isCycle;
 
-		archiveButton.visible = isCycle;
-		prevCycleButton.visible = isCycle && archiveOpen;
-		nextCycleButton.visible = isCycle && archiveOpen;
+		archiveButton.setVisible(isCycle);
+		prevCycleButton.setVisible(isCycle && archiveOpen);
+		nextCycleButton.setVisible(isCycle && archiveOpen);
 
 		if (isCycle && archiveOpen) {
 			CycleLeaderboardData.CycleSnapshot snap = mod != null ? mod.cycleLeaderboards().knownCycleLeaderboard() : null;
@@ -284,11 +287,11 @@ public class PromotionCycleScreen extends EdenReferenceScreen {
 			nextCycleButton.active = false;
 		}
 
-		fromBox.visible = !isCycle;
-		toBox.visible = !isCycle;
-		applyIntervalButton.visible = !isCycle;
-		resetIntervalButton.visible = !isCycle;
-		finishesToggleButton.visible = !isCycle;
+		fromBox.setVisible(!isCycle);
+		toBox.setVisible(!isCycle);
+		applyIntervalButton.setVisible(!isCycle);
+		resetIntervalButton.setVisible(!isCycle);
+		finishesToggleButton.setVisible(!isCycle);
 		finishesToggleButton.setMessage(Component.literal(showFinishes ? "Counts View" : "Cycle Finishes"));
 	}
 
@@ -304,7 +307,9 @@ public class PromotionCycleScreen extends EdenReferenceScreen {
 	}
 
 	@Override
-	public void render(GuiGraphics g, int mouseX, int mouseY, float delta) {
+	public void extractRenderState(GuiGraphicsExtractor g) {
+		int mouseX = g.mouseX();
+		int mouseY = g.mouseY();
 		int scaledMouseX = scaledMouseX(mouseX);
 		int scaledMouseY = scaledMouseY(mouseY);
 		hoveredMouseX = scaledMouseX;
@@ -320,9 +325,9 @@ public class PromotionCycleScreen extends EdenReferenceScreen {
 			renderLifetimeTab(g);
 		}
 
-		super.render(g, scaledMouseX, scaledMouseY, delta);
+		super.extractRenderState(g);
 		String heading = activeTab == Tab.CYCLE ? "Promotion Cycle" : "Lifetime Stats";
-		g.drawCenteredString(this.font, heading, virtualWidth / 2, 10, 0xFFFFFFFF);
+		g.centeredText(this.font, heading, virtualWidth / 2, 10, 0xFFFFFFFF);
 		popReferencePose(g);
 
 		if (hoveredCutoffText != null) {
@@ -331,7 +336,7 @@ public class PromotionCycleScreen extends EdenReferenceScreen {
 		}
 	}
 
-	private void renderCycleTab(GuiGraphics g) {
+	private void renderCycleTab(GuiGraphicsExtractor g) {
 		CycleLeaderboardData.CycleSnapshot snap = mod != null ? mod.cycleLeaderboards().knownCycleLeaderboard() : null;
 		String err = mod != null ? mod.cycleLeaderboards().recentCycleLeaderboardError() : "";
 
@@ -348,17 +353,17 @@ public class PromotionCycleScreen extends EdenReferenceScreen {
 				g.pose().pushMatrix();
 				g.pose().translate(warnX, 29 + yOffset);
 				g.pose().scale(scale, scale);
-				g.drawString(this.font, warn, 0, 0, 0xFFFF5555);
+				g.text(this.font, warn, 0, 0, 0xFFFF5555);
 				g.pose().popMatrix();
 			}
 		}
 
 		if (!err.isEmpty()) {
-			g.drawCenteredString(this.font, err, virtualWidth / 2, virtualHeight / 2, 0xFFFF5555);
+			g.centeredText(this.font, err, virtualWidth / 2, virtualHeight / 2, 0xFFFF5555);
 			return;
 		}
 		if (snap == null) {
-			g.drawCenteredString(this.font, "Loading cycle leaderboard...", virtualWidth / 2, virtualHeight / 2, 0xFFAAAAAA);
+			g.centeredText(this.font, "Loading cycle leaderboard...", virtualWidth / 2, virtualHeight / 2, 0xFFAAAAAA);
 			return;
 		}
 
@@ -376,8 +381,8 @@ public class PromotionCycleScreen extends EdenReferenceScreen {
 
 		int colW = colWidth();
 		int titleY = titleY();
-		g.drawCenteredString(this.font, "Raids", colX(true) + colW / 2, titleY, 0xFF55FFFF);
-		g.drawCenteredString(this.font, "Wars", colX(false) + colW / 2, titleY, 0xFFFF5555);
+		g.centeredText(this.font, "Raids", colX(true) + colW / 2, titleY, 0xFF55FFFF);
+		g.centeredText(this.font, "Wars", colX(false) + colW / 2, titleY, 0xFFFF5555);
 
 		renderEntryList(g, true, snap.raids(), raidsScroll, true, true);
 		renderEntryList(g, false, snap.wars(), warsScroll, true, true);
@@ -398,9 +403,9 @@ public class PromotionCycleScreen extends EdenReferenceScreen {
 		}
 	}
 
-	private void renderLifetimeTab(GuiGraphics g) {
-		g.drawString(this.font, "From:", 12, 53, 0xFFCCCCCC);
-		g.drawString(this.font, "To:", toLabelX, 53, 0xFFCCCCCC);
+	private void renderLifetimeTab(GuiGraphicsExtractor g) {
+		g.text(this.font, "From:", 12, 53, 0xFFCCCCCC);
+		g.text(this.font, "To:", toLabelX, 53, 0xFFCCCCCC);
 		if (!validationError.isEmpty()) {
 			drawTrimmedWithHover(g, validationError, 12, virtualHeight - 36, Math.max(60, virtualWidth - 24), 0xFFFF5555);
 		}
@@ -408,11 +413,11 @@ public class PromotionCycleScreen extends EdenReferenceScreen {
 		CycleLeaderboardData.LifetimeSnapshot snap = mod != null ? mod.cycleLeaderboards().knownLifetimeLeaderboard() : null;
 		String err = mod != null ? mod.cycleLeaderboards().recentLifetimeLeaderboardError() : "";
 		if (!err.isEmpty()) {
-			g.drawCenteredString(this.font, err, virtualWidth / 2, virtualHeight / 2 + 12, 0xFFFF5555);
+			g.centeredText(this.font, err, virtualWidth / 2, virtualHeight / 2 + 12, 0xFFFF5555);
 			return;
 		}
 		if (snap == null) {
-			g.drawCenteredString(this.font, "Loading leaderboard stats...", virtualWidth / 2, virtualHeight / 2 + 12, 0xFFAAAAAA);
+			g.centeredText(this.font, "Loading leaderboard stats...", virtualWidth / 2, virtualHeight / 2 + 12, 0xFFAAAAAA);
 			return;
 		}
 
@@ -422,23 +427,23 @@ public class PromotionCycleScreen extends EdenReferenceScreen {
 		int rightCenter = colX(false) + colW / 2;
 
 		if (showFinishes) {
-			g.drawCenteredString(this.font, "Raids Finishes", leftCenter, titleY, 0xFF55FFFF);
-			g.drawCenteredString(this.font, "Wars Finishes", rightCenter, titleY, 0xFFFF5555);
+			g.centeredText(this.font, "Raids Finishes", leftCenter, titleY, 0xFF55FFFF);
+			g.centeredText(this.font, "Wars Finishes", rightCenter, titleY, 0xFFFF5555);
 			renderPodiumList(g, true, snap.raidFinishes(), raidsScroll);
 			renderPodiumList(g, false, snap.warFinishes(), warsScroll);
 			return;
 		}
 
 		String subtitle = snap.hasInterval() ? " (Filtered: no medals)" : "";
-		g.drawCenteredString(this.font, "Raids" + subtitle, leftCenter, titleY, 0xFF55FFFF);
-		g.drawCenteredString(this.font, "Wars" + subtitle, rightCenter, titleY, 0xFFFF5555);
+		g.centeredText(this.font, "Raids" + subtitle, leftCenter, titleY, 0xFF55FFFF);
+		g.centeredText(this.font, "Wars" + subtitle, rightCenter, titleY, 0xFFFF5555);
 
 		boolean showMedals = !snap.hasInterval();
 		renderEntryList(g, true, snap.raids(), raidsScroll, showMedals, false);
 		renderEntryList(g, false, snap.wars(), warsScroll, showMedals, false);
 	}
 
-	private void renderPodium(GuiGraphics g, int x, int colW, List<?> rawEntries) {
+	private void renderPodium(GuiGraphicsExtractor g, int x, int colW, List<?> rawEntries) {
 		int podiumTop = podiumTop();
 		int podiumH = podiumHeight();
 		g.fill(x, podiumTop, x + colW, podiumTop + podiumH, 0x22000000);
@@ -504,7 +509,7 @@ public class PromotionCycleScreen extends EdenReferenceScreen {
 			String trimmedName = trimToWidth(name, maxNameW);
 			String label = trimmedName + suffix;
 			int labelY = standTopY - headSize - 12;
-			g.drawCenteredString(this.font, label, cx, labelY, 0xFFFFFFFF);
+			g.centeredText(this.font, label, cx, labelY, 0xFFFFFFFF);
 			if (!trimmedName.equals(name)) {
 				int labelW = this.font.width(label);
 				int labelLeft = cx - labelW / 2;
@@ -514,7 +519,7 @@ public class PromotionCycleScreen extends EdenReferenceScreen {
 		g.disableScissor();
 	}
 
-	private void renderEntryList(GuiGraphics g, boolean left, List<CycleLeaderboardData.LeaderboardEntry> entries, int scrollOffset, boolean showMedals, boolean showDelta) {
+	private void renderEntryList(GuiGraphicsExtractor g, boolean left, List<CycleLeaderboardData.LeaderboardEntry> entries, int scrollOffset, boolean showMedals, boolean showDelta) {
 		int x = colX(left);
 		int colW = colWidth();
 		renderPodium(g, x, colW, entries);
@@ -541,7 +546,7 @@ public class PromotionCycleScreen extends EdenReferenceScreen {
 				Integer deltaVal = entry.delta();
 				String deltaText = deltaVal == null || deltaVal == 0 ? "-" : (deltaVal > 0 ? "+" + deltaVal : String.valueOf(deltaVal));
 				int deltaColor = deltaVal == null || deltaVal == 0 ? 0xFF888888 : (deltaVal > 0 ? 0xFF55FF55 : 0xFFFF5555);
-				g.drawString(this.font, deltaText, cursorX, rowY + 4, deltaColor);
+				g.text(this.font, deltaText, cursorX, rowY + 4, deltaColor);
 				cursorX += Math.max(22, this.font.width(deltaText) + 4);
 			}
 
@@ -555,7 +560,7 @@ public class PromotionCycleScreen extends EdenReferenceScreen {
 				default -> 0xFFAAAAAA;
 			};
 			String rankStr = "#" + entry.rank();
-			g.drawString(this.font, rankStr, cursorX, rowY + 4, entry.count() <= 0 ? 0xFFCCCCCC : rankColor);
+			g.text(this.font, rankStr, cursorX, rowY + 4, entry.count() <= 0 ? 0xFFCCCCCC : rankColor);
 			cursorX += Math.max(28, this.font.width(rankStr) + 4);
 
 			int medal = CycleLeaderboardData.medalForEntry(entry, showMedals);
@@ -570,14 +575,14 @@ public class PromotionCycleScreen extends EdenReferenceScreen {
 			int maxNameW = Math.max(24, countX - cursorX - 4);
 			int textColor = entry.count() <= 0 ? 0xFFDDDDDD : 0xFFFFFFFF;
 			drawTrimmedWithHover(g, entry.name(), cursorX, rowY + 4, maxNameW, textColor);
-			g.drawString(this.font, countText, countX, rowY + 4, textColor);
+			g.text(this.font, countText, countX, rowY + 4, textColor);
 		}
 		g.disableScissor();
 
 		layout.drawScrollbar(g, x + colW + SCROLLBAR_GAP, baseTopY, SCROLLBAR_WIDTH, height, visRows, total, clamped);
 	}
 
-	private void renderPodiumList(GuiGraphics g, boolean left, List<CycleLeaderboardData.PodiumEntry> entries, int scrollOffset) {
+	private void renderPodiumList(GuiGraphicsExtractor g, boolean left, List<CycleLeaderboardData.PodiumEntry> entries, int scrollOffset) {
 		int x = colX(left);
 		int colW = colWidth();
 		renderPodium(g, x, colW, entries);
@@ -611,7 +616,7 @@ public class PromotionCycleScreen extends EdenReferenceScreen {
 			for (int m = 0; m < 3; m++) {
 				int slotX = statsStart + m * 28;
 				drawTexture(g, MEDAL_TEXTURES[m], slotX, rowY + 3, 9, 9);
-				g.drawString(this.font, String.valueOf(counts[m]), slotX + 11, rowY + 4, 0xFFEFEFEF);
+				g.text(this.font, String.valueOf(counts[m]), slotX + 11, rowY + 4, 0xFFEFEFEF);
 			}
 		}
 		g.disableScissor();
@@ -619,13 +624,13 @@ public class PromotionCycleScreen extends EdenReferenceScreen {
 		layout.drawScrollbar(g, x + colW + SCROLLBAR_GAP, baseTopY, SCROLLBAR_WIDTH, height, visRows, total, clamped);
 	}
 
-	private void drawPlayerFace(GuiGraphics g, String uuid, String name, int x, int y, int size) {
+	private void drawPlayerFace(GuiGraphicsExtractor g, String uuid, String name, int x, int y, int size) {
 		if (this.minecraft == null) {
 			return;
 		}
 		PlayerSkin skin = PlayerSkinResolver.skinForId(this.minecraft, uuid, name);
 		if (skin != null) {
-			PlayerFaceRenderer.draw(g, skin, x, y, size);
+			PlayerFaceExtractor.extractRenderState(g, skin, x, y, size);
 		}
 	}
 
@@ -715,9 +720,9 @@ public class PromotionCycleScreen extends EdenReferenceScreen {
 		return this.font.plainSubstrByWidth(text, Math.max(0, width - this.font.width("..."))) + "...";
 	}
 
-	private void drawTrimmedWithHover(GuiGraphics g, String fullText, int x, int y, int maxWidth, int color) {
+	private void drawTrimmedWithHover(GuiGraphicsExtractor g, String fullText, int x, int y, int maxWidth, int color) {
 		String shown = trimToWidth(fullText, maxWidth);
-		g.drawString(this.font, shown, x, y, color);
+		g.text(this.font, shown, x, y, color);
 		if (!shown.equals(fullText)) {
 			recordCutoffHover(fullText, x, y, this.font.width(shown));
 		}
@@ -729,7 +734,7 @@ public class PromotionCycleScreen extends EdenReferenceScreen {
 		}
 	}
 
-	private static void drawPillar(GuiGraphics g, int centerX, int baseLineY, int capW, int standH) {
+	private static void drawPillar(GuiGraphicsExtractor g, int centerX, int baseLineY, int capW, int standH) {
 		int evenCapW = capW & ~1;
 		int clampedH = Math.max(24, standH);
 		int capH = Math.min(clampedH - 6, Math.max(14, Math.round(evenCapW * 41f / 45f)));
@@ -737,27 +742,27 @@ public class PromotionCycleScreen extends EdenReferenceScreen {
 		int shaftH = Math.max(4, clampedH - capH);
 		int standTopY = baseLineY - clampedH;
 
-		g.blit(RenderPipelines.GUI_TEXTURED, EDEN_ICON, centerX - evenCapW / 2, standTopY, 18.0f, 13.0f, evenCapW, capH, 45, 41, 256, 256);
+		g.blit(GuiPipeline.TEXTURED, EDEN_ICON, centerX - evenCapW / 2, standTopY, 18.0f, 13.0f, evenCapW, capH, 45, 41, 256, 256);
 		int segMaxH = Math.max(12, Math.round(60f * evenCapW / 45f));
 		int drawn = 0;
 		while (drawn < shaftH) {
 			int segH = Math.min(shaftH - drawn, segMaxH);
 			int srcH = Math.clamp(Math.round(segH * 45f / evenCapW), 1, 60);
-			g.blit(RenderPipelines.GUI_TEXTURED, EDEN_ICON, centerX - shaftW / 2, standTopY + capH + drawn, 25.0f, 54.0f, shaftW, segH, 31, srcH, 256, 256);
+			g.blit(GuiPipeline.TEXTURED, EDEN_ICON, centerX - shaftW / 2, standTopY + capH + drawn, 25.0f, 54.0f, shaftW, segH, 31, srcH, 256, 256);
 			drawn += segH;
 		}
 		g.fill(centerX - shaftW / 2 - 2, baseLineY - 2, centerX - shaftW / 2 + shaftW + 2, baseLineY - 1, 0xFF9E8FB2);
 		g.fill(centerX - shaftW / 2 - 2, baseLineY - 1, centerX - shaftW / 2 + shaftW + 2, baseLineY, 0xFF231F20);
 	}
 
-	private static void drawTexture(GuiGraphics g, Identifier id, int x, int y, int w, int h) {
+	private static void drawTexture(GuiGraphicsExtractor g, Identifier id, int x, int y, int w, int h) {
 		if (id == null || w <= 0 || h <= 0) {
 			return;
 		}
 		g.pose().pushMatrix();
 		g.pose().translate(x, y);
 		g.pose().scale(w / 64.0f, h / 64.0f);
-		g.blit(RenderPipelines.GUI_TEXTURED, id, 0, 0, 0.0f, 0.0f, 64, 64, 64, 64);
+		g.blit(GuiPipeline.TEXTURED, id, 0, 0, 0.0f, 0.0f, 64, 64, 64, 64);
 		g.pose().popMatrix();
 	}
 
@@ -792,7 +797,7 @@ public class PromotionCycleScreen extends EdenReferenceScreen {
 	@Override
 	public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
 		MouseButtonEvent scaled = rescale(event);
-		if (scaled.button() == 0) {
+		if (scaled.button() == InputConstants.MOUSE_BUTTON_LEFT) {
 			if (isOverScrollbar(scaled.x(), scaled.y(), true)) {
 				draggingPane = 1;
 				updateScrollFromMouse(scaled.y(), 1);

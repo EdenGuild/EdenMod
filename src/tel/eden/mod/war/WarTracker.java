@@ -165,7 +165,7 @@ public final class WarTracker {
 	/** The territory of an active tower boss bar the player can see, or null. */
 	private static String activeTowerTerritory() {
 		Minecraft mc = Minecraft.getInstance();
-		var events = ((BossHealthOverlayAccessor) mc.gui.getBossOverlay()).edenmod$events();
+		var events = ((BossHealthOverlayAccessor) mc.gui.hud.getBossOverlay()).edenmod$events();
 		for (LerpingBossEvent event : events.values()) {
 			String text = WarDPS.clean(event.getName().getString());
 			if (TowerBar.isTowerBar(text)) {
@@ -209,7 +209,7 @@ public final class WarTracker {
 	}
 
 	/** Small HUD chip with the player's own 7-day war count (backend-sourced). */
-	public static void renderChip(BridgeConfig config, net.minecraft.client.gui.GuiGraphics graphics) {
+	public static void renderChip(BridgeConfig config, net.minecraft.client.gui.GuiGraphicsExtractor graphics) {
 		if (!config.warWeeklyCountHud || weeklyWars < 0) {
 			return;
 		}

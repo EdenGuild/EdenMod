@@ -5,7 +5,7 @@ import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
-import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
+import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
@@ -42,10 +42,10 @@ public final class WarBridge {
 	}
 
 	LiteralArgumentBuilder<FabricClientCommandSource> buildWarsCommand() {
-		return ClientCommandManager.literal("wars").requires(mod.guildOnly).executes(ctx -> {
+		return ClientCommands.literal("wars").requires(mod.guildOnly).executes(ctx -> {
 			requestWarCounts(ctx.getSource(), 7);
 			return 1;
-		}).then(ClientCommandManager.argument("days", com.mojang.brigadier.arguments.IntegerArgumentType.integer(1, 365)).executes(ctx -> {
+		}).then(ClientCommands.argument("days", com.mojang.brigadier.arguments.IntegerArgumentType.integer(1, 365)).executes(ctx -> {
 			requestWarCounts(ctx.getSource(), com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "days"));
 			return 1;
 		}));
@@ -91,20 +91,20 @@ public final class WarBridge {
 
 	/** Build {@code /eden ally (view | add <name> | remove <name>)}. */
 	LiteralArgumentBuilder<FabricClientCommandSource> buildAllyCommand() {
-		return ClientCommandManager.literal("ally").requires(mod.guildOnly).executes(ctx -> {
+		return ClientCommands.literal("ally").requires(mod.guildOnly).executes(ctx -> {
 			requestAllyView(ctx.getSource());
 			return 1;
-		}).then(ClientCommandManager.literal("view").executes(ctx -> {
+		}).then(ClientCommands.literal("view").executes(ctx -> {
 			requestAllyView(ctx.getSource());
 			return 1;
-		})).then(ClientCommandManager.literal("add").then(ClientCommandManager.argument("name", StringArgumentType.greedyString()).executes(ctx -> {
+		})).then(ClientCommands.literal("add").then(ClientCommands.argument("name", StringArgumentType.greedyString()).executes(ctx -> {
 			if (!mod.isChiefOwnerOrStrategist()) {
 				ctx.getSource().sendFeedback(Component.literal(tel.eden.mod.guild.GuildAllyManager.PERMISSION_ERROR).withStyle(ChatFormatting.RED));
 				return 0;
 			}
 			mod.guildAllyManager.addAlly(StringArgumentType.getString(ctx, "name"));
 			return 1;
-		}))).then(ClientCommandManager.literal("remove").then(ClientCommandManager.argument("name", StringArgumentType.greedyString()).executes(ctx -> {
+		}))).then(ClientCommands.literal("remove").then(ClientCommands.argument("name", StringArgumentType.greedyString()).executes(ctx -> {
 			if (!mod.isChiefOwnerOrStrategist()) {
 				ctx.getSource().sendFeedback(Component.literal(tel.eden.mod.guild.GuildAllyManager.PERMISSION_ERROR).withStyle(ChatFormatting.RED));
 				return 0;

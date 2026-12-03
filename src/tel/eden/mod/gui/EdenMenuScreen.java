@@ -1,15 +1,16 @@
 package tel.eden.mod.gui;
 
-import net.minecraft.client.gui.GuiGraphics;
+import tel.eden.mod.util.UiSounds;
+import net.minecraft.client.gui.GuiPipeline;
+import com.mojang.blaze3d.platform.InputConstants;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
-import net.minecraft.client.renderer.RenderPipelines;
-import net.minecraft.client.resources.sounds.SimpleSoundInstance;
+import net.minecraft.client.renderer.pipeline.RenderPipelines;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.sounds.SoundEvent;
-import org.lwjgl.glfw.GLFW;
 import tel.eden.mod.EdenModClient;
 import tel.eden.mod.config.BridgeConfig;
 
@@ -29,7 +30,7 @@ public class EdenMenuScreen extends EdenScreen {
 	private static final int MIN_BUTTON_WIDTH = 170;
 	public static final float BABY_PLAYER_SCALE = 0.55f;
 	public static final float BABY_HEAD_SCALE = 1.5f;
-	private static final int[] KONAMI_CODE = {GLFW.GLFW_KEY_UP, GLFW.GLFW_KEY_UP, GLFW.GLFW_KEY_DOWN, GLFW.GLFW_KEY_DOWN, GLFW.GLFW_KEY_LEFT, GLFW.GLFW_KEY_RIGHT, GLFW.GLFW_KEY_LEFT, GLFW.GLFW_KEY_RIGHT, GLFW.GLFW_KEY_B, GLFW.GLFW_KEY_A};
+	private static final int[] KONAMI_CODE = {InputConstants.KEY_UP, InputConstants.KEY_UP, InputConstants.KEY_DOWN, InputConstants.KEY_DOWN, InputConstants.KEY_LEFT, InputConstants.KEY_RIGHT, InputConstants.KEY_LEFT, InputConstants.KEY_RIGHT, InputConstants.KEY_B, InputConstants.KEY_A};
 	private static final SoundEvent UI_BUTTON_CLICK_SOUND = SoundEvent.createVariableRangeEvent(Identifier.parse("edenmod:ui.button.click"));
 	private static final SoundEvent UI_TOAST_CHALLENGE_COMPLETE_SOUND = SoundEvent.createVariableRangeEvent(Identifier.parse("edenmod:ui.toast.challenge_complete"));
 	private static final Identifier LOGO_TEXTURE = Identifier.parse("edenmod:icon.png");
@@ -56,42 +57,42 @@ public class EdenMenuScreen extends EdenScreen {
 		int slot = 0;
 
 		this.addRenderableWidget(Button.builder(Component.literal("Config"), button -> {
-			this.minecraft.setScreen(BridgeConfigScreen.create(this, EdenModClient.instance()));
+			this.minecraft.gui.setScreen(BridgeConfigScreen.create(this, EdenModClient.instance()));
 		}).bounds(metrics.buttonX, metrics.startY + (metrics.buttonPitch * slot++), metrics.buttonWidth, metrics.buttonHeight).build());
 
 		if (isMember()) {
-			this.addRenderableWidget(Button.builder(Component.literal("Promotion cycle"), button -> this.minecraft.setScreen(new PromotionCycleScreen(this, EdenModClient.instance()))).bounds(metrics.buttonX, metrics.startY + (metrics.buttonPitch * slot++), metrics.buttonWidth, metrics.buttonHeight).build());
+			this.addRenderableWidget(Button.builder(Component.literal("Promotion cycle"), button -> this.minecraft.gui.setScreen(new PromotionCycleScreen(this, EdenModClient.instance()))).bounds(metrics.buttonX, metrics.startY + (metrics.buttonPitch * slot++), metrics.buttonWidth, metrics.buttonHeight).build());
 		}
 
 		this.addRenderableWidget(Button.builder(Component.literal("Create Party"), button -> {
-			this.minecraft.setScreen(new PartyCreateScreen(this, EdenModClient.instance()));
+			this.minecraft.gui.setScreen(new PartyCreateScreen(this, EdenModClient.instance()));
 		}).bounds(metrics.buttonX, metrics.startY + (metrics.buttonPitch * slot++), metrics.buttonWidth, metrics.buttonHeight).build());
 
 		this.addRenderableWidget(Button.builder(Component.literal("Manage Party"), button -> {
 			tel.eden.mod.net.PartyInfo myParty = EdenModClient.instance() != null ? EdenModClient.instance().parties().activeParty() : null;
 			if (myParty != null) {
-				this.minecraft.setScreen(new PartyManageScreen(this, EdenModClient.instance(), myParty));
+				this.minecraft.gui.setScreen(new PartyManageScreen(this, EdenModClient.instance(), myParty));
 			} else if (this.minecraft.player != null) {
-				this.minecraft.player.displayClientMessage(Component.literal("You are not in an active party!").withStyle(net.minecraft.ChatFormatting.RED), false);
+				this.minecraft.player.sendSystemMessage(Component.literal("You are not in an active party!").withStyle(net.minecraft.ChatFormatting.RED));
 			}
 		}).bounds(metrics.buttonX, metrics.startY + (metrics.buttonPitch * slot++), metrics.buttonWidth, metrics.buttonHeight).build());
 
 		this.addRenderableWidget(Button.builder(Component.literal("Party List"), button -> {
-			this.minecraft.setScreen(new PartyListScreen(this, EdenModClient.instance()));
+			this.minecraft.gui.setScreen(new PartyListScreen(this, EdenModClient.instance()));
 		}).bounds(metrics.buttonX, metrics.startY + (metrics.buttonPitch * slot++), metrics.buttonWidth, metrics.buttonHeight).build());
 
 		if (!traveler) {
 			this.addRenderableWidget(Button.builder(Component.literal("Payouts"), button -> {
-				this.minecraft.setScreen(new PayoutScreen(this, EdenModClient.instance()));
+				this.minecraft.gui.setScreen(new PayoutScreen(this, EdenModClient.instance()));
 			}).bounds(metrics.buttonX, metrics.startY + (metrics.buttonPitch * slot++), metrics.buttonWidth, metrics.buttonHeight).build());
 		}
 
 		this.addRenderableWidget(Button.builder(Component.literal("Command Aliases"), button -> {
-			this.minecraft.setScreen(new CommandAliasScreen(this, EdenModClient.instance()));
+			this.minecraft.gui.setScreen(new CommandAliasScreen(this, EdenModClient.instance()));
 		}).bounds(metrics.buttonX, metrics.startY + (metrics.buttonPitch * slot++), metrics.buttonWidth, metrics.buttonHeight).build());
 
 		this.addRenderableWidget(Button.builder(Component.literal("Command Keybinds"), button -> {
-			this.minecraft.setScreen(new CommandKeybindScreen(this, EdenModClient.instance()));
+			this.minecraft.gui.setScreen(new CommandKeybindScreen(this, EdenModClient.instance()));
 		}).bounds(metrics.buttonX, metrics.startY + (metrics.buttonPitch * slot++), metrics.buttonWidth, metrics.buttonHeight).build());
 
 		this.addRenderableWidget(Button.builder(Component.literal("Territory Map"), button -> {
@@ -103,11 +104,11 @@ public class EdenMenuScreen extends EdenScreen {
 	}
 
 	@Override
-	public void render(GuiGraphics guiGraphics, int mouseX, int mouseY, float partialTick) {
-		super.render(guiGraphics, mouseX, mouseY, partialTick);
+	public void extractRenderState(GuiGraphicsExtractor guiGraphics) {
+		super.extractRenderState(guiGraphics);
 
 		MenuMetrics metrics = menuMetrics();
-		guiGraphics.blit(RenderPipelines.GUI_TEXTURED, LOGO_TEXTURE, (this.width / 2) - (metrics.logoWidth / 2), metrics.topY, 0.0f, 0.0f, metrics.logoWidth, metrics.logoHeight, LOGO_W, LOGO_H, LOGO_W, LOGO_H);
+		guiGraphics.blit(GuiPipeline.TEXTURED, LOGO_TEXTURE, (this.width / 2) - (metrics.logoWidth / 2), metrics.topY, 0.0f, 0.0f, metrics.logoWidth, metrics.logoHeight, LOGO_W, LOGO_H, LOGO_W, LOGO_H);
 
 		String currentVer = tel.eden.mod.update.UpdateChecker.currentVersion();
 		if (currentVer == null) {
@@ -119,8 +120,8 @@ public class EdenMenuScreen extends EdenScreen {
 
 		String text1 = "v" + currentVer;
 		String text2 = updateText;
-		guiGraphics.drawString(this.minecraft.font, text1, this.width - this.minecraft.font.width(text1) - BASE_META_MARGIN, BASE_META_MARGIN, 0xFFAAAAAA);
-		guiGraphics.drawString(this.minecraft.font, text2, this.width - this.minecraft.font.width(text2) - BASE_META_MARGIN, BASE_META_MARGIN + this.font.lineHeight + 1, pendingUpdate != null ? 0xFF55FF55 : 0xFFAAAAAA);
+		guiGraphics.text(this.minecraft.font, text1, this.width - this.minecraft.font.width(text1) - BASE_META_MARGIN, BASE_META_MARGIN, 0xFFAAAAAA);
+		guiGraphics.text(this.minecraft.font, text2, this.width - this.minecraft.font.width(text2) - BASE_META_MARGIN, BASE_META_MARGIN + this.font.lineHeight + 1, pendingUpdate != null ? 0xFF55FF55 : 0xFFAAAAAA);
 	}
 
 	@Override
@@ -160,11 +161,11 @@ public class EdenMenuScreen extends EdenScreen {
 
 	private void playKonamiTick(int progress) {
 		if (progress == KONAMI_CODE.length) {
-			this.minecraft.getSoundManager().play(SimpleSoundInstance.forUI(UI_TOAST_CHALLENGE_COMPLETE_SOUND, 1.0f, 0.8f));
+			this.minecraft.getSoundManager().play(UiSounds.forUI(UI_TOAST_CHALLENGE_COMPLETE_SOUND, 1.0f, 0.8f));
 			return;
 		}
 		float pitch = 0.75f + (progress * 0.06f);
-		this.minecraft.getSoundManager().play(SimpleSoundInstance.forUI(UI_BUTTON_CLICK_SOUND, pitch, 0.25f));
+		this.minecraft.getSoundManager().play(UiSounds.forUI(UI_BUTTON_CLICK_SOUND, pitch, 0.25f));
 	}
 
 	private int konamiProgress() {
@@ -185,7 +186,7 @@ public class EdenMenuScreen extends EdenScreen {
 	}
 
 	private static boolean isKonamiKey(int key) {
-		return key == GLFW.GLFW_KEY_UP || key == GLFW.GLFW_KEY_DOWN || key == GLFW.GLFW_KEY_LEFT || key == GLFW.GLFW_KEY_RIGHT || key == GLFW.GLFW_KEY_W || key == GLFW.GLFW_KEY_A || key == GLFW.GLFW_KEY_S || key == GLFW.GLFW_KEY_D || key == GLFW.GLFW_KEY_B;
+		return key == InputConstants.KEY_UP || key == InputConstants.KEY_DOWN || key == InputConstants.KEY_LEFT || key == InputConstants.KEY_RIGHT || key == InputConstants.KEY_W || key == InputConstants.KEY_A || key == InputConstants.KEY_S || key == InputConstants.KEY_D || key == InputConstants.KEY_B;
 	}
 
 	private static boolean matchesKonamiPosition(int position, int key) {
@@ -194,10 +195,10 @@ public class EdenMenuScreen extends EdenScreen {
 			return true;
 		}
 		return switch (expected) {
-			case GLFW.GLFW_KEY_UP -> key == GLFW.GLFW_KEY_W;
-			case GLFW.GLFW_KEY_DOWN -> key == GLFW.GLFW_KEY_S;
-			case GLFW.GLFW_KEY_LEFT -> key == GLFW.GLFW_KEY_A;
-			case GLFW.GLFW_KEY_RIGHT -> key == GLFW.GLFW_KEY_D;
+			case InputConstants.KEY_UP -> key == InputConstants.KEY_W;
+			case InputConstants.KEY_DOWN -> key == InputConstants.KEY_S;
+			case InputConstants.KEY_LEFT -> key == InputConstants.KEY_A;
+			case InputConstants.KEY_RIGHT -> key == InputConstants.KEY_D;
 			default -> false;
 		};
 	}

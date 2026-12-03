@@ -1,9 +1,9 @@
 package tel.eden.mod.war;
 
+import tel.eden.mod.util.UiSounds;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.sounds.SoundEvents;
 import tel.eden.mod.EdenModClient;
 import tel.eden.mod.chat.ChatText;
@@ -118,7 +118,7 @@ public final class TerritoryLossTracker {
 			if (mc != null && mc.getSoundManager() != null) {
 				mc.execute(() -> {
 					try {
-						mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.ANVIL_LAND, 1.0f));
+						mc.getSoundManager().play(UiSounds.forUI(SoundEvents.ANVIL_LAND, 1.0f));
 					} catch (Throwable ignored) {
 					}
 				});
