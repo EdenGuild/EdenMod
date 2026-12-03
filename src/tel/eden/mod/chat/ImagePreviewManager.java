@@ -13,6 +13,7 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.resources.Identifier;
+import net.minecraft.util.ARGB;
 import tel.eden.mod.EdenLogger;
 import tel.eden.mod.net.TlsPolicy;
 
@@ -78,6 +79,10 @@ public class ImagePreviewManager {
 	// Cap the number of decoded previews kept in GPU memory for a session; the
 	// oldest is evicted (and its textures released) once the cap is exceeded.
 	private static final int MAX_CACHED = 16;
+	// The same cap in pixels (4 bytes each), since one GIF can hold 60 full frames.
+	private static final long MAX_CACHED_PIXELS = 64L * 1024 * 1024;
+	// A preview drawn this recently is on screen: evicting it would only download it again.
+	private static final long ON_SCREEN_MS = 1_000L;
 
 	private static final ConcurrentHashMap<String, PreviewState> states = new ConcurrentHashMap<>();
 	private static final ConcurrentHashMap<String, Identifier[]> textures = new ConcurrentHashMap<>();
@@ -88,6 +93,7 @@ public class ImagePreviewManager {
 	// derive the live on-screen size (see renderSize) as the image is scaled down.
 	private static final ConcurrentHashMap<String, Integer> sourceWidths = new ConcurrentHashMap<>();
 	private static final ConcurrentHashMap<String, Integer> sourceHeights = new ConcurrentHashMap<>();
+	private static final ConcurrentHashMap<String, Long> lastDrawnMs = new ConcurrentHashMap<>();
 
 	// Insertion order of loaded previews, for oldest-first LRU eviction.
 	private static final ConcurrentLinkedDeque<String> loadOrder = new ConcurrentLinkedDeque<>();
@@ -209,8 +215,12 @@ public class ImagePreviewManager {
 				frameDelays.put(url, frames.delaysMs);
 				states.put(url, PreviewState.LOADED);
 				state = PreviewState.LOADED;
+				lastDrawnMs.put(url, System.currentTimeMillis());
 				trackAndEvict(url);
 			}
+		}
+		if (state == PreviewState.LOADED) {
+			lastDrawnMs.put(url, System.currentTimeMillis());
 		}
 		return state;
 	}
@@ -230,6 +240,32 @@ public class ImagePreviewManager {
 			guiGraphics.drawString(Minecraft.getInstance().font, "Loading preview...", x, y, 0xFFFFFFFF);
 		} else if (state == PreviewState.ERROR) {
 			guiGraphics.drawString(Minecraft.getInstance().font, "Failed to load image", x, y, 0xFFFF5555);
+		}
+	}
+
+	/**
+	 * Draw line {@code row} of {@code rows} of an image shown inside chat. The whole image is fitted
+	 * into {@code rows} lines by {@code maxWidth} and never enlarged.
+	 */
+	static void renderSlice(GuiGraphics guiGraphics, String url, int row, int rows, int x, int top, int lineHeight, int maxWidth, float opacity) {
+		PreviewState state = prepareTexture(url);
+		int color = ARGB.white(opacity);
+		Identifier[] locs = textures.get(url);
+		if (state != PreviewState.LOADED || locs == null) {
+			if (row == 0) {
+				guiGraphics.drawString(Minecraft.getInstance().font, state == PreviewState.ERROR ? "Failed to load image" : "Loading image...", x, top + 1, color);
+			}
+			return;
+		}
+		int srcWidth = sourceWidths.get(url);
+		int srcHeight = sourceHeights.get(url);
+		float scale = Math.min(1.0f, Math.min((float) maxWidth / srcWidth, (float) (rows * lineHeight) / srcHeight));
+		int width = Math.max(1, Math.round(srcWidth * scale));
+		int height = Math.max(1, Math.round(srcHeight * scale));
+		int sliceTop = row * lineHeight;
+		int sliceHeight = Math.min(lineHeight, height - sliceTop);
+		if (sliceHeight > 0) {
+			guiGraphics.blit(RenderPipelines.GUI_TEXTURED, locs[currentFrameIndex(url, locs.length)], x, top, 0.0f, sliceTop, width, sliceHeight, width, height, color);
 		}
 	}
 
@@ -263,17 +299,29 @@ public class ImagePreviewManager {
 	/** Record a freshly loaded preview and evict the oldest ones past the cap (render thread). */
 	private static void trackAndEvict(String url) {
 		loadOrder.addLast(url);
-		while (loadOrder.size() > MAX_CACHED) {
-			String oldest = loadOrder.pollFirst();
-			if (oldest == null || oldest.equals(url)) {
-				break;
+		long now = System.currentTimeMillis();
+		for (String oldest : loadOrder) {
+			if (loadOrder.size() <= MAX_CACHED && cachedPixels() <= MAX_CACHED_PIXELS) {
+				return;
 			}
-			evict(oldest);
+			if (now - lastDrawnMs.getOrDefault(oldest, 0L) > ON_SCREEN_MS) {
+				loadOrder.remove(oldest);
+				evict(oldest);
+			}
 		}
+	}
+
+	private static long cachedPixels() {
+		long pixels = 0L;
+		for (java.util.Map.Entry<String, Identifier[]> entry : textures.entrySet()) {
+			pixels += (long) entry.getValue().length * sourceWidths.getOrDefault(entry.getKey(), 0) * sourceHeights.getOrDefault(entry.getKey(), 0);
+		}
+		return pixels;
 	}
 
 	private static void evict(String url) {
 		states.remove(url);
+		lastDrawnMs.remove(url);
 		sourceWidths.remove(url);
 		sourceHeights.remove(url);
 		pendingOrder.remove(url);
@@ -312,6 +360,7 @@ public class ImagePreviewManager {
 		}
 		textures.clear();
 		states.clear();
+		lastDrawnMs.clear();
 		sourceWidths.clear();
 		sourceHeights.clear();
 		frameDelays.clear();

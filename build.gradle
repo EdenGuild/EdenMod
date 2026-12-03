@@ -127,6 +127,10 @@ ext.emoteDirs = ['catplush']
 // vertically centred on the text line. Bump/drop these together to taste.
 ext.emoteAscent = 10
 ext.emoteHeight = 14
+// Invisible glyphs that hold chat lines open for inline images; keep in step with InlineChatImages.
+ext.imageRowBase = 0xF800
+ext.imageRows = 8
+ext.imageRowWidth = 72
 
 tasks.register('generateEmoteAssets') {
 	def assetsDir = file('resources/assets/edenmod')
@@ -175,6 +179,9 @@ tasks.register('generateEmoteAssets') {
 			]
 			emotes[shortcode] = codepoint
 		}
+
+		def rowAdvances = (0..<imageRows).collectEntries { [(new String(Character.toChars(imageRowBase + it))): imageRowWidth] }
+		providers << [type: 'space', advances: rowAdvances]
 
 		fontFile.parentFile.mkdirs()
 		fontFile.setText(groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson([providers: providers])), 'UTF-8')

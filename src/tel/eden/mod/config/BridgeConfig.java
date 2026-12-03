@@ -129,6 +129,9 @@ public final class BridgeConfig {
 	 */
 	public int imagePreviewSize = 40;
 
+	/** Show linked images and GIFs inside chat, not only on hover. Loads them as soon as they are posted. */
+	public boolean inlineChatImages = false;
+
 	// ---- Territory / war suite (all client-side; no effect off Wynncraft) --------
 
 	/** HUD list of upcoming territory attacks (scoreboard timers + defense ratings). */

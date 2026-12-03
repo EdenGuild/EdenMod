@@ -746,10 +746,12 @@ public final class DiscordChatFormatter {
 		if (lines.isEmpty()) {
 			lines = List.of((FormattedText) body);
 		}
+		int fits = maxWidth - InlineChatImages.ROW_WIDTH;
+		List<Component> imageRows = fits >= 0 && tel.eden.mod.EdenModClient.instance().config().inlineChatImages ? InlineChatImages.rowsFor(body) : List.of();
 		boolean emblem;
 		synchronized (BLOCK_LOCK) {
 			emblem = linesSinceEmblem >= MAX_BLOCK_LINES;
-			linesSinceEmblem = (emblem ? 0 : linesSinceEmblem) + lines.size();
+			linesSinceEmblem = (emblem ? 0 : linesSinceEmblem) + lines.size() + imageRows.size();
 		}
 		MutableComponent out = Component.empty();
 		for (int i = 0; i < lines.size(); i++) {
@@ -758,10 +760,13 @@ public final class DiscordChatFormatter {
 			}
 			out.append(i == 0 && emblem ? shield : continuation).append(toComponent(lines.get(i)));
 		}
+		for (Component row : imageRows) {
+			out.append("\n").append(continuation).append(row);
+		}
 		return out;
 	}
 
-	private static int chatWidth(Minecraft mc) {
+	static int chatWidth(Minecraft mc) {
 		double width = Math.floor(mc.options.chatWidth().get() * CHAT_WIDTH_SCALE + CHAT_WIDTH_BASE);
 		double scale = mc.options.chatScale().get();
 		return (int) Math.floor(scale > 0 ? width / scale : width);
