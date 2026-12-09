@@ -70,7 +70,7 @@ public final class PlayerNameResolver {
 			return;
 		}
 		StringBuilder nickname = new StringBuilder();
-		message.visit((style, text) -> {
+		message.visitUnbounded((style, text) -> {
 			if (style.isItalic()) {
 				nickname.append(text);
 			}
@@ -287,7 +287,7 @@ public final class PlayerNameResolver {
 		}
 		learnFromPartyFinder(message, localUsername());
 
-		message.visit((style, text) -> {
+		message.visitUnbounded((style, text) -> {
 			if (text == null || text.isBlank()) {
 				return Optional.empty();
 			}

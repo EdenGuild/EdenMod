@@ -1,8 +1,9 @@
 package tel.eden.mod.map;
 
+import tel.eden.mod.util.DynamicTextures;
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.textures.FilterMode;
+import com.mojang.renderpearl.api.textures.FilterMode;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -11,14 +12,13 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.imageio.ImageIO;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.resources.Resource;
 import tel.eden.mod.EdenLogger;
 
 /**
  * Lazily decodes the bundled {@code wynncraft_map_overview.jpg} Tier-0 overview
- * once off-thread and uploads a persistent {@link DynamicTexture} for the territory map screen.
+ * once off-thread and uploads a persistent {@link DynamicTextures} for the territory map screen.
  */
 public final class TerritoryMapTexture {
 	private TerritoryMapTexture() {
@@ -40,15 +40,6 @@ public final class TerritoryMapTexture {
 	private static volatile int texWidth = 1152;
 	private static volatile int texHeight = 1664;
 
-	/** DynamicTexture uses REPEAT by default; clamp edges so tile borders cannot wrap to the far side. */
-	static DynamicTexture createClampedTexture(String label, NativeImage image) {
-		return new DynamicTexture(() -> label, image) {
-			{
-				this.sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
-			}
-		};
-	}
-
 	/** Return the uploaded texture id once ready, or {@code null} while decoding on the first open. */
 	public static Identifier getOrRequest() {
 		releaseAfterMs = 0L;
@@ -61,8 +52,8 @@ public final class TerritoryMapTexture {
 		NativeImage ready = PENDING_IMAGE.getAndSet(null);
 		if (ready != null) {
 			try {
-				DynamicTexture tex = createClampedTexture("edenmod:territory_map_base", ready);
-				Minecraft.getInstance().getTextureManager().register(DYNAMIC_ID, tex);
+				// Clamp edges so tile borders cannot wrap to the far side.
+				DynamicTextures.register(DYNAMIC_ID, "edenmod:territory_map_base", ready, true);
 				state = State.READY;
 				return DYNAMIC_ID;
 			} catch (Throwable t) {
@@ -92,7 +83,7 @@ public final class TerritoryMapTexture {
 			return;
 		}
 		Minecraft mc = Minecraft.getInstance();
-		if (mc != null && mc.screen instanceof TerritoryMapScreen) {
+		if (mc != null && mc.gui.screen() instanceof TerritoryMapScreen) {
 			releaseAfterMs = 0L;
 			return;
 		}
@@ -110,10 +101,7 @@ public final class TerritoryMapTexture {
 			pending.close();
 		}
 		if (state == State.READY) {
-			Minecraft mc = Minecraft.getInstance();
-			if (mc != null) {
-				mc.getTextureManager().release(DYNAMIC_ID);
-			}
+			DynamicTextures.release(DYNAMIC_ID);
 		}
 		if (state != State.FAILED) {
 			state = State.IDLE;

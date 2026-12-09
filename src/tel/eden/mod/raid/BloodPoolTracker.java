@@ -10,7 +10,7 @@ import java.util.function.LongSupplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ClientboundBossEventPacket;
 import net.minecraft.world.BossEvent;
@@ -280,12 +280,12 @@ public final class BloodPoolTracker {
 		return out;
 	}
 
-	public static void render(BridgeConfig config, GuiGraphics graphics) {
+	public static void render(BridgeConfig config, GuiGraphicsExtractor graphics) {
 		if (config == null || !config.bloodPoolTracker) {
 			return;
 		}
 		Minecraft mc = Minecraft.getInstance();
-		if (mc.player == null || mc.level == null || mc.options.hideGui) {
+		if (mc.player == null || mc.level == null || mc.gui.hud.isHidden()) {
 			return;
 		}
 		List<Row> visible = visibleRows(mc.player.getGameProfile().name());

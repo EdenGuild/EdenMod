@@ -43,6 +43,8 @@ import tel.eden.mod.update.UpdateInstaller.Endpoints;
  */
 class UpdateInstallerVerificationTest {
 	private static final String SHA_1_6_8 = "84c80ab2ca7f6044a24bbe2b3bd72c1a05e801539c402ea7408faf2f981b4fec";
+	/** 1.6.9 was signed after GitHub renewed its release signer under the new l1, unlike every release before it. */
+	private static final String SHA_1_6_9 = "3b3b97b850ab6658904c5258d7f98438e172eb5d442f36b3ba7a40b4563d4f44";
 	private static final String BUNDLE_FILE = "edenmod-1.6.8-attestation.json";
 	private static final String CACHE_FILE = "fulcio_intermediates.pem";
 
@@ -138,6 +140,38 @@ class UpdateInstallerVerificationTest {
 		assertTrue(fetchVerifyAndSave(installer(), SHA_1_6_8));
 	}
 
+	// ── the cache of an older install ─────────────────────────────────────────
+
+	/** The state of a player who ran 1.6.7 or 1.6.8 since before the rotation: a valid but outdated pair of intermediates on disk. */
+	@Test
+	void aCachedPairThatPredatesTheRotationDoesNotStopTheCurrentChainFromBeingUsed() throws Exception {
+		serveAttestation(SHA_1_6_9, fixture("bundle-1.6.9.json"));
+		String oldPair = pem("fulcio_inter2.b64") + pem("fulcio_inter.b64");
+		Files.writeString(dir.resolve(CACHE_FILE), oldPair);
+
+		assertTrue(fetchVerifyAndSave(installer(), SHA_1_6_9));
+
+		assertEquals(List.of("/attestations/sha256:" + SHA_1_6_9, "/trustBundle"), requests, "the current trust bundle is enough, no TUF history needed");
+		assertEquals(3, Files.readString(dir.resolve(CACHE_FILE)).split("BEGIN CERTIFICATE", -1).length - 1, "the cache keeps the old pair and gains the new l1");
+	}
+
+	@Test
+	void aCacheThatIsNotAPemFileIsIgnored() throws Exception {
+		Files.writeString(dir.resolve(CACHE_FILE), "this is not a certificate\n");
+		assertTrue(fetchVerifyAndSave(installer(), SHA_1_6_8));
+	}
+
+	@Test
+	void anInstallFromBeforeTheRotationStillVerifiesTheLaterReleaseThroughTheCache() throws Exception {
+		serveAttestation(SHA_1_6_9, fixture("bundle-1.6.9.json"));
+		assertTrue(fetchVerifyAndSave(installer(), SHA_1_6_9));
+		requests.clear();
+		// The cache from that run now answers for 1.6.9 and, together with the TUF history it was seeded from, 1.6.8 as well.
+		JsonObject saved = JsonParser.parseString(Files.readString(dir.resolve(BUNDLE_FILE))).getAsJsonObject();
+		installer("http://127.0.0.1:1").verifyAnyBundle(List.of(saved), SHA_1_6_9, "1.6.9", dir);
+		assertEquals(List.of(), requests);
+	}
+
 	// ── what is and is not a verdict ──────────────────────────────────────────
 
 	@Test
@@ -222,6 +256,11 @@ class UpdateInstallerVerificationTest {
 
 	private static String fixture(String name) {
 		return TestResources.text(SigstoreVerifyTest.class, name);
+	}
+
+	/** A PEM block of the base64 DER file {@code name}. */
+	private static String pem(String name) {
+		return "-----BEGIN CERTIFICATE-----\n" + fixture(name).strip() + "\n-----END CERTIFICATE-----\n";
 	}
 
 	private static String sha256(String text) throws Exception {

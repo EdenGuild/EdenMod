@@ -1,5 +1,6 @@
 package tel.eden.mod.war;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -9,8 +10,8 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.PlayerFaceRenderer;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.PlayerFaceExtractor;
 import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.player.PlayerSkin;
@@ -19,7 +20,6 @@ import net.minecraft.world.scores.Objective;
 import net.minecraft.world.scores.PlayerScoreEntry;
 import net.minecraft.world.scores.PlayerTeam;
 import net.minecraft.world.scores.Scoreboard;
-import org.lwjgl.glfw.GLFW;
 import tel.eden.mod.EdenModClient;
 import tel.eden.mod.chat.ChatText;
 import tel.eden.mod.config.BridgeConfig;
@@ -32,6 +32,7 @@ import tel.eden.mod.net.WarBoardEntry;
 import tel.eden.mod.net.WarGoer;
 import tel.eden.mod.net.WarQueuer;
 import tel.eden.mod.util.PlayerSkinResolver;
+import tel.eden.mod.util.WynncraftCompass;
 
 /**
  * HUD list of upcoming territory attacks read from the scoreboard sidebar, each row
@@ -689,7 +690,7 @@ public final class AttackTimerMenu {
 		pendingSinceByTerritory.clear();
 	}
 
-	public static void render(BridgeConfig config, GuiGraphics graphics) {
+	public static void render(BridgeConfig config, GuiGraphicsExtractor graphics) {
 		clickBoxes.clear();
 		headBoxes.clear();
 		if (!config.warAttackTimers) {
@@ -777,7 +778,7 @@ public final class AttackTimerMenu {
 	 * Called while the chat screen is open — that's when a cursor exists and clicking
 	 * already works, so hovering fits the same interaction.
 	 */
-	public static void renderGoerTooltip(GuiGraphics graphics, int mouseX, int mouseY) {
+	public static void renderGoerTooltip(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
 		for (HeadBox box : headBoxes) {
 			if (mouseX >= box.x1() && mouseX <= box.x2() && mouseY >= box.y1() && mouseY <= box.y2()) {
 				List<net.minecraft.network.chat.Component> lines = new ArrayList<>();
@@ -810,7 +811,7 @@ public final class AttackTimerMenu {
 	 * {@code relX}/{@code relY} are panel-relative; {@code originX}/{@code originY}/{@code scale}
 	 * map them to the screen for the boxes.
 	 */
-	private static void drawHeads(GuiGraphics graphics, Font font, int relX, int relY, List<WarGoer> goers, int originX, int originY, float scale) {
+	private static void drawHeads(GuiGraphicsExtractor graphics, Font font, int relX, int relY, List<WarGoer> goers, int originX, int originY, float scale) {
 		if (goers == null || goers.isEmpty()) {
 			return;
 		}
@@ -819,7 +820,7 @@ public final class AttackTimerMenu {
 		for (int i = 0; i < shown; i++) {
 			WarGoer goer = goers.get(i);
 			int headRelX = relX + i * (HEAD_SIZE + HEAD_GAP);
-			PlayerFaceRenderer.draw(graphics, skinFor(mc, goer), headRelX, relY, HEAD_SIZE);
+			PlayerFaceExtractor.extractRenderState(graphics, skinFor(mc, goer), headRelX, relY, HEAD_SIZE);
 			// Border: green once they're inside the territory, red while heading there.
 			drawBorder(graphics, headRelX, relY, HEAD_SIZE, goer.inside() ? BORDER_GREEN : BORDER_RED);
 			headBoxes.add(headBox(headRelX, relY, HEAD_SIZE, HEAD_SIZE, originX, originY, scale, List.of(nameFor(mc, goer))));
@@ -828,7 +829,7 @@ public final class AttackTimerMenu {
 		if (overflow > 0) {
 			// +2 matches the gap headsWidth() reserves before the overflow counter.
 			int overflowRelX = relX + shown * (HEAD_SIZE + HEAD_GAP) + 2;
-			graphics.drawString(font, "+" + overflow, overflowRelX, relY, 0xFFFFFFFF);
+			graphics.text(font, "+" + overflow, overflowRelX, relY, 0xFFFFFFFF);
 			List<String> rest = new ArrayList<>();
 			for (int i = shown; i < goers.size(); i++) {
 				rest.add(nameFor(mc, goers.get(i)));
@@ -838,7 +839,7 @@ public final class AttackTimerMenu {
 	}
 
 	/** Draw a 1px frame on the edge of a head to mark a goer's inside/en-route status. */
-	private static void drawBorder(GuiGraphics graphics, int x, int y, int size, int color) {
+	private static void drawBorder(GuiGraphicsExtractor graphics, int x, int y, int size, int color) {
 		graphics.fill(x, y, x + size, y + 1, color);
 		graphics.fill(x, y + size - 1, x + size, y + size, color);
 		graphics.fill(x, y, x + 1, y + size, color);
@@ -850,8 +851,8 @@ public final class AttackTimerMenu {
 		return new HeadBox(Math.round(originX + relX * scale), Math.round(originY + relY * scale), Math.round(originX + (relX + width) * scale), Math.round(originY + (relY + height) * scale), names);
 	}
 
-	private static void drawQueuerHead(GuiGraphics graphics, Minecraft mc, int relX, int relY, WarQueuer queuer, int originX, int originY, float scale) {
-		PlayerFaceRenderer.draw(graphics, skinFor(mc, queuer.uuid(), queuer.name()), relX, relY, HEAD_SIZE);
+	private static void drawQueuerHead(GuiGraphicsExtractor graphics, Minecraft mc, int relX, int relY, WarQueuer queuer, int originX, int originY, float scale) {
+		PlayerFaceExtractor.extractRenderState(graphics, skinFor(mc, queuer.uuid(), queuer.name()), relX, relY, HEAD_SIZE);
 		drawBorder(graphics, relX, relY, HEAD_SIZE, queuer.inside() ? BORDER_GREEN : BORDER_RED);
 		String name = nameFor(mc, queuer.uuid(), queuer.name());
 		headBoxes.add(headBox(relX, relY, HEAD_SIZE, HEAD_SIZE, originX, originY, scale, List.of(name + " (Queuer)")));
@@ -922,12 +923,12 @@ public final class AttackTimerMenu {
 		for (Map.Entry<String, int[]> entry : clickBoxes.entrySet()) {
 			int[] box = entry.getValue();
 			if (mouseX >= box[0] && mouseX <= box[2] && mouseY >= box[1] && mouseY <= box[3]) {
-				if (button == GLFW.GLFW_MOUSE_BUTTON_RIGHT) {
+				if (button == InputConstants.MOUSE_BUTTON_RIGHT) {
 					toggleGoing(entry.getKey());
 				} else {
 					int[] middle = TerritoryData.middle(entry.getKey());
-					if (middle != null && Minecraft.getInstance().getConnection() != null) {
-						Minecraft.getInstance().getConnection().sendCommand("compass " + middle[0] + " " + middle[1]);
+					if (middle != null) {
+						WynncraftCompass.pointAt(middle[0], middle[1]);
 					}
 				}
 				return true;

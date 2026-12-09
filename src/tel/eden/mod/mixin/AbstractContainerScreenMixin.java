@@ -1,21 +1,24 @@
 package tel.eden.mod.mixin;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.inventory.SlotWidget;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.inventory.AbstractContainerMenu;
-import net.minecraft.world.inventory.ClickType;
+import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import org.jetbrains.annotations.Nullable;
+import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -35,10 +38,6 @@ import tel.eden.mod.war.eco.TerritoryPreset;
 @Mixin(AbstractContainerScreen.class)
 public abstract class AbstractContainerScreenMixin {
 	@Shadow
-	@Nullable
-	protected Slot hoveredSlot;
-
-	@Shadow
 	public abstract AbstractContainerMenu getMenu();
 
 	@Shadow
@@ -48,9 +47,11 @@ public abstract class AbstractContainerScreenMixin {
 	protected int topPos;
 
 	@Shadow
+	@Final
 	protected int imageWidth;
 
 	@Shadow
+	@Final
 	protected int imageHeight;
 
 	@Unique
@@ -70,7 +71,7 @@ public abstract class AbstractContainerScreenMixin {
 	private boolean edenmod$skipBtnVisible = false;
 
 	@Unique
-	private void edenmod$renderBanner(GuiGraphics graphics, Font font, int left, int top, int width, String text) {
+	private void edenmod$renderBanner(GuiGraphicsExtractor graphics, Font font, int left, int top, int width, String text) {
 		int skipW = 34;
 		int skipH = 16;
 		int textW = font.width(text);
@@ -78,8 +79,8 @@ public abstract class AbstractContainerScreenMixin {
 		int bx = Math.max(4, left + (width - bw) / 2);
 		int by = top - 24;
 		graphics.fill(bx, by, bx + bw, by + 20, 0xF012161E);
-		graphics.renderOutline(bx, by, bw, 20, 0xFF3E4A5B);
-		graphics.drawString(font, text, bx + 8, by + 6, 0xFFFFFFFF);
+		graphics.outline(bx, by, bw, 20, 0xFF3E4A5B);
+		graphics.text(font, text, bx + 8, by + 6, 0xFFFFFFFF);
 
 		edenmod$skipBtnX = bx + bw - skipW - 4;
 		edenmod$skipBtnY = by + 2;
@@ -88,9 +89,9 @@ public abstract class AbstractContainerScreenMixin {
 		edenmod$skipBtnVisible = true;
 
 		graphics.fill(edenmod$skipBtnX, edenmod$skipBtnY, edenmod$skipBtnX + edenmod$skipBtnW, edenmod$skipBtnY + edenmod$skipBtnH, 0xFF18202A);
-		graphics.renderOutline(edenmod$skipBtnX, edenmod$skipBtnY, edenmod$skipBtnW, edenmod$skipBtnH, 0xFFFFAA00);
+		graphics.outline(edenmod$skipBtnX, edenmod$skipBtnY, edenmod$skipBtnW, edenmod$skipBtnH, 0xFFFFAA00);
 		int sx = edenmod$skipBtnX + (edenmod$skipBtnW - font.width("Skip")) / 2;
-		graphics.drawString(font, "§6Skip", sx, edenmod$skipBtnY + 4, 0xFFFFAA00);
+		graphics.text(font, "§6Skip", sx, edenmod$skipBtnY + 4, 0xFFFFAA00);
 	}
 
 	@Unique
@@ -262,9 +263,10 @@ public abstract class AbstractContainerScreenMixin {
 		return null;
 	}
 
-	@Inject(method = "slotClicked(Lnet/minecraft/world/inventory/Slot;IILnet/minecraft/world/inventory/ClickType;)V", at = @At("HEAD"), cancellable = true)
-	private void edenmod$onSlotClicked(Slot slot, int slotId, int mouseButton, ClickType clickType, CallbackInfo ci) {
-		if (clickType == ClickType.QUICK_MOVE && slot != null && TerritoryContainerScanner.isContainerSlot(getMenu(), slot)) {
+	@Inject(method = "slotClicked(Lnet/minecraft/client/gui/components/inventory/SlotWidget;IILnet/minecraft/world/inventory/ContainerInput;)V", at = @At("HEAD"), cancellable = true)
+	private void edenmod$onSlotClicked(SlotWidget slotWidget, int slotId, int mouseButton, ContainerInput clickType, CallbackInfo ci) {
+		Slot slot = slotWidget != null ? slotWidget.slot() : null;
+		if (clickType == ContainerInput.QUICK_MOVE && slot != null && TerritoryContainerScanner.isContainerSlot(getMenu(), slot)) {
 			tel.eden.mod.map.TerritoryManageMapScreen.noteShiftClick();
 		}
 		tel.eden.mod.map.TerritoryManageMapScreen.onContainerSlotClicked(getMenu(), slot);
@@ -297,8 +299,10 @@ public abstract class AbstractContainerScreenMixin {
 		}
 	}
 
-	@Inject(method = "render", at = @At("RETURN"))
-	private void edenmod$renderSafetyPopup(GuiGraphics graphics, int mouseX, int mouseY, float delta, CallbackInfo ci) {
+	@Inject(method = "extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;)V", at = @At("RETURN"))
+	private void edenmod$renderSafetyPopup(GuiGraphicsExtractor graphics, CallbackInfo ci) {
+		int mouseX = graphics.mouseX();
+		int mouseY = graphics.mouseY();
 		try {
 			Minecraft mc = Minecraft.getInstance();
 			if (mc != null && mc.font != null && mc.getWindow() != null) {
@@ -600,69 +604,22 @@ public abstract class AbstractContainerScreenMixin {
 			}
 		}
 
-		if ((event.button() == 0 || event.button() == 1) && edenmod$skipBtnVisible) {
+		if ((event.button() == InputConstants.MOUSE_BUTTON_LEFT || event.button() == InputConstants.MOUSE_BUTTON_RIGHT) && edenmod$skipBtnVisible) {
 			if (event.x() >= edenmod$skipBtnX && event.x() < edenmod$skipBtnX + edenmod$skipBtnW && event.y() >= edenmod$skipBtnY && event.y() < edenmod$skipBtnY + edenmod$skipBtnH) {
 				Minecraft mc = Minecraft.getInstance();
-				if (event.button() == 0) {
+				if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
 					TerritoryGuideController.skipForward();
 					if (mc != null && mc.gui != null) {
-						mc.gui.getChat().addMessage(Component.literal("§e[Eden] Skipped current instruction."));
+						mc.gui.hud.getChat().addClientSystemMessage(Component.literal("§e[Eden] Skipped current instruction."));
 					}
 				} else {
 					TerritoryGuideController.skipBackwards();
 					if (mc != null && mc.gui != null) {
-						mc.gui.getChat().addMessage(Component.literal("§e[Eden] Returned to previous instruction."));
+						mc.gui.hud.getChat().addClientSystemMessage(Component.literal("§e[Eden] Returned to previous instruction."));
 					}
 				}
 				cir.setReturnValue(true);
 			}
-		}
-	}
-
-	@Inject(method = "getTooltipFromContainerItem(Lnet/minecraft/world/item/ItemStack;)Ljava/util/List;", at = @At("RETURN"), cancellable = true)
-	private void edenmod$appendRaidReadyTooltip(ItemStack stack, CallbackInfoReturnable<List<Component>> cir) {
-		try {
-			BridgeConfig config = EdenModClient.instance().config();
-			if (this.hoveredSlot != null && RaidGambitSafety.isReadyClickSlot(this.hoveredSlot)) {
-				if (config != null) {
-					AbstractContainerMenu menu = getMenu();
-					if (RaidGambitSafety.isRaidReadyMenu(menu) && !RaidGambitSafety.isPlayerAlreadyReadied(menu)) {
-						List<Component> warnings = new ArrayList<>();
-						if (config.raidGambitSafety && config.raidGambitMinimum > 0) {
-							int enabled = RaidGambitSafety.countEnabledGambits(menu);
-							if (enabled < config.raidGambitMinimum) {
-								warnings.add(RaidGambitSafety.getTooltipWarning(config.raidGambitMinimum));
-							}
-						}
-						if (config.requireGuildRaid && !RaidGambitSafety.isGuildRaidAvailable(menu)) {
-							warnings.add(RaidGambitSafety.getGuildRaidTooltipWarning());
-						}
-						if (!warnings.isEmpty()) {
-							List<Component> base = cir.getReturnValue();
-							List<Component> tooltip = new ArrayList<>(base != null ? base : List.of());
-							int insertIdx = -1;
-							for (int i = 0; i < tooltip.size(); i++) {
-								String text = net.minecraft.ChatFormatting.stripFormatting(tooltip.get(i).getString()).trim();
-								if (text.contains("Click to Ready Up") || text.equalsIgnoreCase("Click to Ready Up")) {
-									insertIdx = i;
-									break;
-								}
-							}
-							if (insertIdx != -1) {
-								for (Component w : warnings) {
-									tooltip.add(insertIdx++, w);
-								}
-								tooltip.add(insertIdx, Component.empty());
-							} else {
-								tooltip.add(Component.empty());
-								tooltip.addAll(warnings);
-							}
-							cir.setReturnValue(tooltip);
-						}
-					}
-				}
-			}
-		} catch (Throwable ignored) {
 		}
 	}
 }

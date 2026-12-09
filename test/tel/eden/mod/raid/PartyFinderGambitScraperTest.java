@@ -10,10 +10,8 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import java.util.ArrayList;
 import java.util.List;
-import net.minecraft.SharedConstants;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
-import net.minecraft.server.Bootstrap;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
@@ -29,8 +27,7 @@ import tel.eden.mod.util.Wynncraft;
 class PartyFinderGambitScraperTest {
 	@BeforeAll
 	static void setupMinecraft() {
-		SharedConstants.tryDetectVersion();
-		Bootstrap.bootStrap();
+		tel.eden.mod.MinecraftBootstrap.init();
 	}
 
 	private static ItemStack gambitItem(String name, String... loreLines) {
@@ -64,7 +61,7 @@ class PartyFinderGambitScraperTest {
 		for (int i = 0; i < totalSlots; i++) {
 			ItemStack stack = i < items.length && items[i] != null ? items[i] : ItemStack.EMPTY;
 			container.setItem(i, stack);
-			Slot slot = new Slot(container, i, 0, 0);
+			Slot slot = new Slot(container, i, 0, 0, Slot.Section.CONTAINER);
 			slot.index = i;
 			menu.slots.add(slot);
 		}

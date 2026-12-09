@@ -123,13 +123,13 @@ public final class ScoreboardCapture {
 			}
 		}
 		packet.getParameters().ifPresent(parameters -> {
-			team.setDisplayName(parameters.getDisplayName());
-			team.setColor(parameters.getColor());
-			team.unpackOptions(parameters.getOptions());
-			team.setNameTagVisibility(parameters.getNametagVisibility());
-			team.setCollisionRule(parameters.getCollisionRule());
-			team.setPlayerPrefix(parameters.getPlayerPrefix());
-			team.setPlayerSuffix(parameters.getPlayerSuffix());
+			team.setDisplayName(parameters.displayName());
+			team.setColor(parameters.color());
+			team.unpackOptions(parameters.options());
+			team.setNameTagVisibility(parameters.nameTagVisibility());
+			team.setCollisionRule(parameters.collisionRule());
+			team.setPlayerPrefix(parameters.playerPrefix());
+			team.setPlayerSuffix(parameters.playerSuffix());
 		});
 		ClientboundSetPlayerTeamPacket.Action playerAction = packet.getPlayerAction();
 		if (playerAction == ClientboundSetPlayerTeamPacket.Action.ADD) {

@@ -1,6 +1,7 @@
 package tel.eden.mod.gui;
 
-import net.minecraft.client.gui.GuiGraphics;
+import com.mojang.blaze3d.platform.InputConstants;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.MouseButtonEvent;
@@ -45,17 +46,19 @@ public final class HudLayoutScreen extends EdenScreen {
 	}
 
 	@Override
-	public void render(GuiGraphics graphics, int mouseX, int mouseY, float delta) {
-		super.render(graphics, mouseX, mouseY, delta);
-		graphics.drawCenteredString(this.font, Component.literal("Drag to move · scroll to resize · right-click to reset"), this.width / 2, 12, 0xFFFFFFFF);
+	public void extractRenderState(GuiGraphicsExtractor graphics) {
+		int mouseX = graphics.mouseX();
+		int mouseY = graphics.mouseY();
+		super.extractRenderState(graphics);
+		graphics.centeredText(this.font, Component.literal("Drag to move · scroll to resize · right-click to reset"), this.width / 2, 12, 0xFFFFFFFF);
 		for (HudPanels panel : HudPanels.ALL) {
 			int[] rect = rectOf(panel);
 			boolean hovered = panel.name().equals(dragging) || (mouseX >= rect[0] && mouseX <= rect[2] && mouseY >= rect[1] && mouseY <= rect[3]);
 			graphics.fill(rect[0], rect[1], rect[2], rect[3], hovered ? BOX_BG_HOVER : BOX_BG);
-			graphics.renderOutline(rect[0], rect[1], rect[2] - rect[0], rect[3] - rect[1], BORDER);
+			graphics.outline(rect[0], rect[1], rect[2] - rect[0], rect[3] - rect[1], BORDER);
 			float scale = HudLayout.scale(config, panel.name());
-			graphics.drawString(this.font, panel.label(), rect[0] + 3, rect[1] + 3, 0xFFFFFFFF);
-			graphics.drawString(this.font, String.format("x%.2f", scale), rect[0] + 3, rect[1] + 14, 0xFFC0C0C0);
+			graphics.text(this.font, panel.label(), rect[0] + 3, rect[1] + 3, 0xFFFFFFFF);
+			graphics.text(this.font, String.format("x%.2f", scale), rect[0] + 3, rect[1] + 14, 0xFFC0C0C0);
 		}
 	}
 
@@ -64,7 +67,7 @@ public final class HudLayoutScreen extends EdenScreen {
 		for (HudPanels panel : HudPanels.ALL) {
 			int[] rect = rectOf(panel);
 			if (event.x() >= rect[0] && event.x() <= rect[2] && event.y() >= rect[1] && event.y() <= rect[3]) {
-				if (event.button() == 1) {
+				if (event.button() == InputConstants.MOUSE_BUTTON_RIGHT) {
 					config.hudPositions.remove(panel.name());
 					HudLayout.setScale(config, panel.name(), 1.0f);
 					config.save();
@@ -147,6 +150,6 @@ public final class HudLayoutScreen extends EdenScreen {
 
 	@Override
 	public void onClose() {
-		this.minecraft.setScreen(parent);
+		this.minecraft.gui.setScreen(parent);
 	}
 }

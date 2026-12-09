@@ -25,7 +25,7 @@ public final class Worlds {
 		});
 		context.getInput().resizeWindow(320, 240);
 		TestSingleplayerContext world = context.worldBuilder().create();
-		world.getClientWorld().waitForChunksRender();
+		world.getConnection().waitForChunksRender();
 		context.runOnClient(client -> {
 			client.options.framerateLimit().set(120);
 			client.options.renderDistance().set(DEFAULT_RENDER_DISTANCE);

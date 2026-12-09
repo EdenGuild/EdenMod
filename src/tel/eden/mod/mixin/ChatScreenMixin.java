@@ -1,5 +1,6 @@
 package tel.eden.mod.mixin;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.platform.Window;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -7,13 +8,12 @@ import java.util.List;
 import java.util.Set;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.util.FormattedCharSequence;
-import org.lwjgl.glfw.GLFW;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -199,7 +199,7 @@ public abstract class ChatScreenMixin {
 
 	@Inject(method = "keyPressed", at = @At("HEAD"), cancellable = true)
 	private void edenmod$handleChatOverlayKeys(KeyEvent event, CallbackInfoReturnable<Boolean> cir) {
-		if (event.key() == GLFW.GLFW_KEY_ESCAPE && ChatReplyManager.hasActiveReply()) {
+		if (event.key() == InputConstants.KEY_ESCAPE && ChatReplyManager.hasActiveReply()) {
 			ChatReplyManager.clearActiveReply();
 			cir.setReturnValue(true);
 			return;
@@ -216,7 +216,7 @@ public abstract class ChatScreenMixin {
 			cir.setReturnValue(true);
 			return;
 		}
-		if (edenmod$isChatEmoteUiVisible() && edenmod$pickerOpen && event.key() == GLFW.GLFW_KEY_ESCAPE) {
+		if (edenmod$isChatEmoteUiVisible() && edenmod$pickerOpen && event.key() == InputConstants.KEY_ESCAPE) {
 			if (edenmod$pickerSettingsOpen) {
 				edenmod$pickerSettingsOpen = false;
 			} else {
@@ -237,7 +237,7 @@ public abstract class ChatScreenMixin {
 			return;
 		}
 		int key = event.key();
-		if (key == GLFW.GLFW_KEY_TAB) {
+		if (key == InputConstants.KEY_TAB) {
 			if (edenmod$suggestionApplied) {
 				edenmod$selectedSuggestion = Math.floorMod(edenmod$selectedSuggestion + 1, edenmod$emoteSuggestions.size());
 			}
@@ -245,7 +245,7 @@ public abstract class ChatScreenMixin {
 			cir.setReturnValue(true);
 			return;
 		}
-		if (key == GLFW.GLFW_KEY_UP) {
+		if (key == InputConstants.KEY_UP) {
 			edenmod$selectedSuggestion = Math.floorMod(edenmod$selectedSuggestion - 1, edenmod$emoteSuggestions.size());
 			edenmod$ensureSuggestionVisible();
 			if (edenmod$suggestionApplied) {
@@ -254,7 +254,7 @@ public abstract class ChatScreenMixin {
 			cir.setReturnValue(true);
 			return;
 		}
-		if (key == GLFW.GLFW_KEY_DOWN) {
+		if (key == InputConstants.KEY_DOWN) {
 			edenmod$selectedSuggestion = Math.floorMod(edenmod$selectedSuggestion + 1, edenmod$emoteSuggestions.size());
 			edenmod$ensureSuggestionVisible();
 			if (edenmod$suggestionApplied) {
@@ -266,7 +266,7 @@ public abstract class ChatScreenMixin {
 
 	@Inject(method = "mouseClicked", at = @At("HEAD"), cancellable = true)
 	private void edenmod$handleReplyBannerClick(MouseButtonEvent event, boolean bl, CallbackInfoReturnable<Boolean> cir) {
-		if (event.button() == GLFW.GLFW_MOUSE_BUTTON_LEFT && ChatReplyManager.hasActiveReply()) {
+		if (event.button() == InputConstants.MOUSE_BUTTON_LEFT && ChatReplyManager.hasActiveReply()) {
 			if (ChatReplyManager.isCloseButtonClicked(input.getX(), input.getY(), input.getWidth(), event.x(), event.y())) {
 				ChatReplyManager.clearActiveReply();
 				cir.setReturnValue(true);
@@ -299,7 +299,7 @@ public abstract class ChatScreenMixin {
 			return;
 		}
 		edenmod$refreshEmoteSuggestions();
-		if (event.button() != GLFW.GLFW_MOUSE_BUTTON_LEFT || edenmod$emoteSuggestions.isEmpty()) {
+		if (event.button() != InputConstants.MOUSE_BUTTON_LEFT || edenmod$emoteSuggestions.isEmpty()) {
 			return;
 		}
 		int hit = edenmod$suggestionIndexAt(event.x(), event.y());
@@ -322,8 +322,10 @@ public abstract class ChatScreenMixin {
 		cir.setReturnValue(true);
 	}
 
-	@Inject(method = "render", at = @At("TAIL"))
-	private void edenmod$renderChatOverlays(GuiGraphics graphics, int mouseX, int mouseY, float delta, CallbackInfo ci) {
+	@Inject(method = "extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;)V", at = @At("TAIL"))
+	private void edenmod$renderChatOverlays(GuiGraphicsExtractor graphics, CallbackInfo ci) {
+		int mouseX = graphics.mouseX();
+		int mouseY = graphics.mouseY();
 		if (edenmod$suppressPickerKeyChars) {
 			input.setEditable(true);
 			edenmod$suppressPickerKeyChars = false;
@@ -341,11 +343,11 @@ public abstract class ChatScreenMixin {
 		if (edenmod$isChatEmoteUiVisible()) {
 			edenmod$openCenteredPickerIfRequested();
 			Window window = Minecraft.getInstance().getWindow();
-			if (edenmod$draggingSlider != null && GLFW.glfwGetMouseButton(window.handle(), GLFW.GLFW_MOUSE_BUTTON_LEFT) != GLFW.GLFW_PRESS) {
+			if (edenmod$draggingSlider != null && !tel.eden.mod.util.InputCompat.isMouseDown(InputConstants.MOUSE_BUTTON_LEFT)) {
 				edenmod$commitSliderPreview();
 				edenmod$draggingSlider = null;
 			}
-			if (edenmod$draggingPicker && GLFW.glfwGetMouseButton(window.handle(), GLFW.GLFW_MOUSE_BUTTON_LEFT) != GLFW.GLFW_PRESS) {
+			if (edenmod$draggingPicker && !tel.eden.mod.util.InputCompat.isMouseDown(InputConstants.MOUSE_BUTTON_LEFT)) {
 				edenmod$commitCustomPickerPosition();
 				edenmod$draggingPicker = false;
 			}
@@ -525,7 +527,7 @@ public abstract class ChatScreenMixin {
 	}
 
 	@Unique
-	private void edenmod$renderSuggestions(GuiGraphics graphics) {
+	private void edenmod$renderSuggestions(GuiGraphicsExtractor graphics) {
 		Font font = Minecraft.getInstance().font;
 		int rowHeight = Math.max(font.lineHeight + 4, 14);
 		int width = edenmod$suggestionWidth(font);
@@ -541,8 +543,8 @@ public abstract class ChatScreenMixin {
 			}
 			String suggestion = edenmod$emoteSuggestions.get(index);
 			FormattedCharSequence preview = ChatEmoteFormatter.previewComponent(":" + suggestion + ":").getVisualOrderText();
-			graphics.drawString(font, preview, x + 4, rowY + 2, 0xFFFFFFFF);
-			graphics.drawString(font, ":" + suggestion + ":", x + 20, rowY + 2, 0xFFFFFFFF);
+			graphics.text(font, preview, x + 4, rowY + 2, 0xFFFFFFFF);
+			graphics.text(font, ":" + suggestion + ":", x + 20, rowY + 2, 0xFFFFFFFF);
 		}
 	}
 
@@ -596,14 +598,14 @@ public abstract class ChatScreenMixin {
 			edenmod$clearSliderPreview();
 			return true;
 		}
-		if (event.button() == GLFW.GLFW_MOUSE_BUTTON_LEFT && edenmod$canDragCustomPicker(event.x(), event.y())) {
+		if (event.button() == InputConstants.MOUSE_BUTTON_LEFT && edenmod$canDragCustomPicker(event.x(), event.y())) {
 			edenmod$draggingPicker = true;
 			edenmod$pickerDragOffsetX = (int) event.x() - edenmod$pickerX;
 			edenmod$pickerDragOffsetY = (int) event.y() - edenmod$pickerY;
 			return true;
 		}
 		PickerHeaderAction headerAction = edenmod$pickerHeaderActionAt(event.x(), event.y());
-		if (headerAction != null && event.button() == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+		if (headerAction != null && event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
 			edenmod$handleHeaderAction(headerAction, event.x());
 			return true;
 		}
@@ -619,11 +621,11 @@ public abstract class ChatScreenMixin {
 			return true;
 		}
 		String shortcode = visibleEntries.get(visibleIndex);
-		if (event.button() == GLFW.GLFW_MOUSE_BUTTON_RIGHT) {
+		if (event.button() == InputConstants.MOUSE_BUTTON_RIGHT) {
 			edenmod$toggleFavorite(shortcode);
 			return true;
 		}
-		if (event.button() == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+		if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
 			input.setFocused(true);
 			input.insertText(":" + shortcode + ":");
 			edenmod$refreshEmoteSuggestions();
@@ -660,7 +662,7 @@ public abstract class ChatScreenMixin {
 	}
 
 	@Unique
-	private void edenmod$renderPicker(GuiGraphics graphics, int mouseX, int mouseY) {
+	private void edenmod$renderPicker(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
 		edenmod$clampPickerToWindow();
 		Font font = Minecraft.getInstance().font;
 		List<String> visibleEntries = edenmod$visiblePickerEntries();
@@ -668,9 +670,9 @@ public abstract class ChatScreenMixin {
 		int panelHeight = edenmod$pickerPanelHeight();
 		graphics.fill(edenmod$pickerX, edenmod$pickerY, edenmod$pickerX + panelWidth, edenmod$pickerY + panelHeight, 0xEE111111);
 		graphics.fill(edenmod$pickerX, edenmod$pickerY, edenmod$pickerX + panelWidth, edenmod$pickerY + 1, 0xFF787878);
-		graphics.drawString(font, edenmod$pickerFavoritesOnly ? "Favorites" : "Emotes", edenmod$pickerX + EDENMOD_PICKER_PADDING, edenmod$pickerY + 5, 0xFFE0E0E0);
-		graphics.drawString(font, EDENMOD_SETTINGS_ICON, edenmod$wrenchButtonX(), edenmod$pickerY + 4, edenmod$pickerSettingsOpen ? 0xFFE0E0E0 : 0xFFB0B0B0);
-		graphics.drawString(font, EDENMOD_FAVORITE_ICON, edenmod$favoriteButtonX(), edenmod$pickerY + 4, edenmod$pickerFavoritesOnly ? 0xFFFFD75E : 0xFFB0B0B0);
+		graphics.text(font, edenmod$pickerFavoritesOnly ? "Favorites" : "Emotes", edenmod$pickerX + EDENMOD_PICKER_PADDING, edenmod$pickerY + 5, 0xFFE0E0E0);
+		graphics.text(font, EDENMOD_SETTINGS_ICON, edenmod$wrenchButtonX(), edenmod$pickerY + 4, edenmod$pickerSettingsOpen ? 0xFFE0E0E0 : 0xFFB0B0B0);
+		graphics.text(font, EDENMOD_FAVORITE_ICON, edenmod$favoriteButtonX(), edenmod$pickerY + 4, edenmod$pickerFavoritesOnly ? 0xFFFFD75E : 0xFFB0B0B0);
 		for (int i = 0; i < visibleEntries.size(); i++) {
 			int col = i % edenmod$pickerColumns();
 			int row = i / edenmod$pickerColumns();
@@ -682,22 +684,22 @@ public abstract class ChatScreenMixin {
 			FormattedCharSequence preview = ChatEmoteFormatter.previewComponent(":" + shortcode + ":").getVisualOrderText();
 			int previewWidth = font.width(preview);
 			int previewX = cellX + Math.max(2, (EDENMOD_PICKER_CELL_WIDTH - 2 - previewWidth) / 2);
-			graphics.drawString(font, preview, previewX, cellY + 2, 0xFFFFFFFF);
+			graphics.text(font, preview, previewX, cellY + 2, 0xFFFFFFFF);
 			String label = edenmod$clip(font, shortcode, EDENMOD_PICKER_CELL_WIDTH - 6);
 			int labelX = cellX + Math.max(2, (EDENMOD_PICKER_CELL_WIDTH - 2 - font.width(label)) / 2);
-			graphics.drawString(font, label, labelX, cellY + 17, edenmod$isFavorite(shortcode) ? 0xFFFFD75E : 0xFFCCCCCC);
+			graphics.text(font, label, labelX, cellY + 17, edenmod$isFavorite(shortcode) ? 0xFFFFD75E : 0xFFCCCCCC);
 		}
 		if (visibleEntries.isEmpty()) {
 			String empty = edenmod$pickerFavoritesOnly ? "No favorite emotes yet" : "No emotes loaded";
-			graphics.drawString(font, empty, edenmod$pickerGridX(), edenmod$pickerGridY() + 4, 0xFFAAAAAA);
+			graphics.text(font, empty, edenmod$pickerGridX(), edenmod$pickerGridY() + 4, 0xFFAAAAAA);
 			if (edenmod$pickerFavoritesOnly) {
-				graphics.drawString(font, "Right-click an emote", edenmod$pickerGridX(), edenmod$pickerGridY() + 32, 0xFF888888);
-				graphics.drawString(font, "to add it here.", edenmod$pickerGridX(), edenmod$pickerGridY() + 44, 0xFF888888);
+				graphics.text(font, "Right-click an emote", edenmod$pickerGridX(), edenmod$pickerGridY() + 32, 0xFF888888);
+				graphics.text(font, "to add it here.", edenmod$pickerGridX(), edenmod$pickerGridY() + 44, 0xFF888888);
 			}
 		}
 		if (edenmod$maxPickerScrollRows() > 0) {
 			String scrollText = (edenmod$pickerScrollRow + 1) + "/" + (edenmod$maxPickerScrollRows() + 1);
-			graphics.drawString(font, scrollText, edenmod$pickerX + panelWidth - EDENMOD_PICKER_PADDING - font.width(scrollText), edenmod$pickerY + panelHeight - font.lineHeight - 2, 0xFF888888);
+			graphics.text(font, scrollText, edenmod$pickerX + panelWidth - EDENMOD_PICKER_PADDING - font.width(scrollText), edenmod$pickerY + panelHeight - font.lineHeight - 2, 0xFF888888);
 		}
 		if (edenmod$pickerSettingsOpen) {
 			edenmod$renderSettingsPanel(graphics, font);
@@ -705,7 +707,7 @@ public abstract class ChatScreenMixin {
 	}
 
 	@Unique
-	private void edenmod$renderSettingsPanel(GuiGraphics graphics, Font font) {
+	private void edenmod$renderSettingsPanel(GuiGraphicsExtractor graphics, Font font) {
 		int panelX = edenmod$settingsPanelX();
 		int panelY = edenmod$settingsPanelY();
 		int panelW = EDENMOD_SETTINGS_PANEL_WIDTH;
@@ -717,22 +719,22 @@ public abstract class ChatScreenMixin {
 		graphics.fill(panelX + panelW - 1, panelY, panelX + panelW, panelY + panelH, 0xFF5C5C5C);
 		graphics.fill(panelX + 1, panelY + 1, panelX + panelW - 1, panelY + 2, 0xFFC6C6C6);
 		graphics.fill(panelX + 1, panelY + panelH - 2, panelX + panelW - 1, panelY + panelH - 1, 0xFF3E3E3E);
-		graphics.drawString(font, "Grid", panelX + 6, panelY + 5, 0xFFE0E0E0);
-		graphics.drawString(font, "Columns", panelX + 8, panelY + 18, 0xFFE0E0E0);
-		graphics.drawString(font, Integer.toString(edenmod$displayedColumns()), panelX + panelW - 14, panelY + 18, 0xFFE0E0E0);
+		graphics.text(font, "Grid", panelX + 6, panelY + 5, 0xFFE0E0E0);
+		graphics.text(font, "Columns", panelX + 8, panelY + 18, 0xFFE0E0E0);
+		graphics.text(font, Integer.toString(edenmod$displayedColumns()), panelX + panelW - 14, panelY + 18, 0xFFE0E0E0);
 		edenmod$drawSlider(graphics, panelX + 8, panelY + 30, edenmod$displayedColumns(), EDENMOD_PICKER_MIN_COLUMNS, EDENMOD_PICKER_MAX_COLUMNS);
-		graphics.drawString(font, "Rows", panelX + 8, panelY + 44, 0xFFE0E0E0);
-		graphics.drawString(font, Integer.toString(edenmod$displayedRows()), panelX + panelW - 14, panelY + 44, 0xFFE0E0E0);
+		graphics.text(font, "Rows", panelX + 8, panelY + 44, 0xFFE0E0E0);
+		graphics.text(font, Integer.toString(edenmod$displayedRows()), panelX + panelW - 14, panelY + 44, 0xFFE0E0E0);
 		edenmod$drawSlider(graphics, panelX + 8, panelY + 56, edenmod$displayedRows(), EDENMOD_PICKER_MIN_ROWS, EDENMOD_PICKER_MAX_ROWS);
-		graphics.drawString(font, "Autocomplete", panelX + 8, panelY + 72, 0xFFE0E0E0);
+		graphics.text(font, "Autocomplete", panelX + 8, panelY + 72, 0xFFE0E0E0);
 		String autoText = edenmod$config().autocompleteFavoriteEmotes ? "Favorites Only" : "All Emotes";
-		graphics.drawString(font, autoText, panelX + 8, panelY + 84, edenmod$config().autocompleteFavoriteEmotes ? 0xFFFFD75E : 0xFFB0B0B0);
-		graphics.drawString(font, "Open At", panelX + 8, panelY + 98, 0xFFE0E0E0);
-		graphics.drawString(font, edenmod$config().emotePickerOpenMode.label(), panelX + 8, panelY + 110, 0xFFFFD75E);
+		graphics.text(font, autoText, panelX + 8, panelY + 84, edenmod$config().autocompleteFavoriteEmotes ? 0xFFFFD75E : 0xFFB0B0B0);
+		graphics.text(font, "Open At", panelX + 8, panelY + 98, 0xFFE0E0E0);
+		graphics.text(font, edenmod$config().emotePickerOpenMode.label(), panelX + 8, panelY + 110, 0xFFFFD75E);
 	}
 
 	@Unique
-	private void edenmod$drawSlider(GuiGraphics graphics, int x, int y, int value, int min, int max) {
+	private void edenmod$drawSlider(GuiGraphicsExtractor graphics, int x, int y, int value, int min, int max) {
 		int height = 8;
 		graphics.fill(x, y, x + EDENMOD_PICKER_SLIDER_WIDTH, y + height, 0x2A000000);
 		graphics.fill(x, y, x + EDENMOD_PICKER_SLIDER_WIDTH, y + 1, 0xFF4A4A4A);
@@ -791,14 +793,7 @@ public abstract class ChatScreenMixin {
 
 	@Unique
 	private double[] edenmod$currentMousePosition() {
-		Minecraft mc = Minecraft.getInstance();
-		Window window = mc.getWindow();
-		double[] rawX = new double[1];
-		double[] rawY = new double[1];
-		GLFW.glfwGetCursorPos(window.handle(), rawX, rawY);
-		double scaledX = rawX[0] * window.getGuiScaledWidth() / window.getWidth();
-		double scaledY = rawY[0] * window.getGuiScaledHeight() / window.getHeight();
-		return new double[]{scaledX, scaledY};
+		return tel.eden.mod.util.InputCompat.scaledMousePosition();
 	}
 
 	@Unique

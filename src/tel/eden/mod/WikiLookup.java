@@ -3,7 +3,7 @@ package tel.eden.mod;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import java.util.concurrent.TimeUnit;
-import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
+import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.minecraft.ChatFormatting;
 import tel.eden.mod.chat.DiscordChatFormatter;
@@ -26,10 +26,10 @@ public final class WikiLookup {
 	}
 
 	LiteralArgumentBuilder<FabricClientCommandSource> buildWikiCommand() {
-		return ClientCommandManager.literal("wiki").executes(ctx -> {
+		return ClientCommands.literal("wiki").executes(ctx -> {
 			ctx.getSource().sendFeedback(DiscordChatFormatter.systemLine("Usage: /eden wiki <item or page name>", ChatFormatting.YELLOW));
 			return 0;
-		}).then(ClientCommandManager.argument("query", StringArgumentType.greedyString()).executes(ctx -> requestWiki(ctx.getSource(), StringArgumentType.getString(ctx, "query"))));
+		}).then(ClientCommands.argument("query", StringArgumentType.greedyString()).executes(ctx -> requestWiki(ctx.getSource(), StringArgumentType.getString(ctx, "query"))));
 	}
 
 	private int requestWiki(FabricClientCommandSource source, String rawQuery) {

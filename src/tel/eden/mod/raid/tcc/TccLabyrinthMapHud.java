@@ -1,11 +1,12 @@
 package tel.eden.mod.raid.tcc;
 
+import net.minecraft.client.gui.GuiPipeline;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.PlayerFaceRenderer;
-import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.PlayerFaceExtractor;
+import net.minecraft.client.renderer.pipeline.RenderPipelines;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.player.PlayerSkin;
 import tel.eden.mod.EdenModClient;
@@ -58,12 +59,12 @@ public final class TccLabyrinthMapHud {
 	private TccLabyrinthMapHud() {
 	}
 
-	public static void render(BridgeConfig config, GuiGraphics graphics) {
+	public static void render(BridgeConfig config, GuiGraphicsExtractor graphics) {
 		if (config == null || !config.tccLabyrinthMap) {
 			return;
 		}
 		Minecraft mc = Minecraft.getInstance();
-		if (mc == null || mc.player == null || mc.level == null || mc.options.hideGui) {
+		if (mc == null || mc.player == null || mc.level == null || mc.gui.hud.isHidden()) {
 			return;
 		}
 
@@ -93,7 +94,7 @@ public final class TccLabyrinthMapHud {
 		return alertText;
 	}
 
-	private static void renderReportAlert(BridgeConfig config, GuiGraphics graphics) {
+	private static void renderReportAlert(BridgeConfig config, GuiGraphicsExtractor graphics) {
 		if (alertText == null) {
 			return;
 		}
@@ -143,11 +144,11 @@ public final class TccLabyrinthMapHud {
 		final String textToDraw = alertText;
 		panel.add(g -> {
 			g.fill(0, 0, panelW, panelH, bgColor);
-			g.renderOutline(0, 0, panelW, panelH, borderColor);
+			g.outline(0, 0, panelW, panelH, borderColor);
 			g.pose().pushMatrix();
 			g.pose().translate(8.0f, (panelH - textH) / 2.0f);
 			g.pose().scale(finalFontScale, finalFontScale);
-			g.drawString(mc.font, textToDraw, 0, 0, textColor, true);
+			g.text(mc.font, textToDraw, 0, 0, textColor, true);
 			g.pose().popMatrix();
 		});
 
@@ -156,7 +157,7 @@ public final class TccLabyrinthMapHud {
 		HudRender.draw(config, ALERT_PANEL, defX, defY, panelW, panelH, panel, graphics);
 	}
 
-	private static void drawMinimap(GuiGraphics graphics) {
+	private static void drawMinimap(GuiGraphicsExtractor graphics) {
 		Minecraft mc = Minecraft.getInstance();
 		if (mc.player == null) {
 			return;
@@ -166,7 +167,7 @@ public final class TccLabyrinthMapHud {
 		graphics.fill(INSET_X, INSET_Y, INSET_X + VIEWPORT_W, INSET_Y + VIEWPORT_H, 0xEE0B0E14);
 
 		// 2. Base map texture (556 x 775 source)
-		graphics.blit(RenderPipelines.GUI_TEXTURED, MAP_TEXTURE, INSET_X, INSET_Y, 0.0f, 0.0f, VIEWPORT_W, VIEWPORT_H, 556, 775, 556, 775);
+		graphics.blit(GuiPipeline.TEXTURED, MAP_TEXTURE, INSET_X, INSET_Y, 0.0f, 0.0f, VIEWPORT_W, VIEWPORT_H, 556, 775, 556, 775);
 
 		// 3. Defeated Golems (Red 'X')
 		for (String golemId : TccLabyrinthTracker.getDefeatedGolems()) {
@@ -186,7 +187,7 @@ public final class TccLabyrinthMapHud {
 			graphics.pose().scale(0.7f, 0.7f);
 			String exitText = "EXIT REACHED";
 			int tw = mc.font.width(exitText);
-			graphics.drawString(mc.font, exitText, -tw / 2, 0, 0xFFFFFFFF, true);
+			graphics.text(mc.font, exitText, -tw / 2, 0, 0xFFFFFFFF, true);
 			graphics.pose().popMatrix();
 		}
 
@@ -226,7 +227,7 @@ public final class TccLabyrinthMapHud {
 		}
 
 		// 7. Minimap Ornate Frame overlay (144 x 143 visible frame cropped from 164 x 155 source at u=13, v=6)
-		graphics.blit(RenderPipelines.GUI_TEXTURED, FRAME_TEXTURE, 0, 0, 13.0f, 6.0f, PANEL_W, PANEL_H, 144, 143, 164, 155);
+		graphics.blit(GuiPipeline.TEXTURED, FRAME_TEXTURE, 0, 0, 13.0f, 6.0f, PANEL_W, PANEL_H, 144, 143, 164, 155);
 	}
 
 	private static float[] projectMapPixel(float mapPixelX, float mapPixelY) {
@@ -235,12 +236,12 @@ public final class TccLabyrinthMapHud {
 		return new float[]{sx, sy};
 	}
 
-	private static void drawGolemX(GuiGraphics graphics, int cx, int cy) {
+	private static void drawGolemX(GuiGraphicsExtractor graphics, int cx, int cy) {
 		int sz = 10;
-		graphics.blit(RenderPipelines.GUI_TEXTURED, X_TEXTURE, cx - sz / 2, cy - sz / 2, 0.0f, 0.0f, sz, sz, 424, 424, 424, 424);
+		graphics.blit(GuiPipeline.TEXTURED, X_TEXTURE, cx - sz / 2, cy - sz / 2, 0.0f, 0.0f, sz, sz, 424, 424, 424, 424);
 	}
 
-	private static void drawConfirmedExitCircle(GuiGraphics graphics, int cx, int cy) {
+	private static void drawConfirmedExitCircle(GuiGraphicsExtractor graphics, int cx, int cy) {
 		long time = System.currentTimeMillis();
 		double pulse = (Math.sin(time / 200.0) + 1.0) * 0.5;
 		float radius = 9.0f + (float) (pulse * 4.0);
@@ -271,7 +272,7 @@ public final class TccLabyrinthMapHud {
 		}
 	}
 
-	private static void drawPlayer(GuiGraphics graphics, Minecraft mc, TccLabyrinthTracker.PlayerEntry p, int sx, int sy, boolean fallbackRedDot) {
+	private static void drawPlayer(GuiGraphicsExtractor graphics, Minecraft mc, TccLabyrinthTracker.PlayerEntry p, int sx, int sy, boolean fallbackRedDot) {
 		int headSize = 10;
 		int headX = sx - headSize / 2;
 		int headY = sy - headSize / 2;
@@ -297,7 +298,7 @@ public final class TccLabyrinthMapHud {
 			int wingSize = 30;
 			int wingX = sx - wingSize / 2;
 			int wingY = sy - 10;
-			graphics.blit(RenderPipelines.GUI_TEXTURED, wingTex, wingX, wingY, 0.0f, 0.0f, wingSize, wingSize, 192, 192, 192, 192);
+			graphics.blit(GuiPipeline.TEXTURED, wingTex, wingX, wingY, 0.0f, 0.0f, wingSize, wingSize, 192, 192, 192, 192);
 		}
 
 		// A. Mini HP Bar (Above head / dot)
@@ -342,12 +343,12 @@ public final class TccLabyrinthMapHud {
 		if (fallbackRedDot) {
 			int r = 3;
 			graphics.fill(sx - r, sy - r, sx + r + 1, sy + r + 1, 0xFFFF2222);
-			graphics.renderOutline(sx - r - 1, sy - r - 1, (r + 1) * 2, (r + 1) * 2, 0xFFFFFFFF);
+			graphics.outline(sx - r - 1, sy - r - 1, (r + 1) * 2, (r + 1) * 2, 0xFFFFFFFF);
 		} else {
 			PlayerSkin skin = PlayerSkinResolver.skinFor(mc, p.uuid(), p.name());
-			PlayerFaceRenderer.draw(graphics, skin, headX, headY, headSize);
+			PlayerFaceExtractor.extractRenderState(graphics, skin, headX, headY, headSize);
 			// Border around head
-			graphics.renderOutline(headX - 1, headY - 1, headSize + 2, headSize + 2, p.isWings() ? 0xFF00E5FF : 0xAAFFFFFF);
+			graphics.outline(headX - 1, headY - 1, headSize + 2, headSize + 2, p.isWings() ? 0xFF00E5FF : 0xAAFFFFFF);
 		}
 
 		// C. Player Name (Below head / dot)
@@ -357,7 +358,7 @@ public final class TccLabyrinthMapHud {
 		String nameStr = p.name();
 		int tw = mc.font.width(nameStr);
 		int nameColor = p.isWings() ? 0xFF00E5FF : (fallbackRedDot ? 0xFFFF8888 : 0xFFFFFFFF);
-		graphics.drawString(mc.font, nameStr, -tw / 2, 0, nameColor, true);
+		graphics.text(mc.font, nameStr, -tw / 2, 0, nameColor, true);
 		graphics.pose().popMatrix();
 	}
 }

@@ -3,10 +3,9 @@ package tel.eden.mod.emote;
 import com.mojang.blaze3d.platform.InputConstants;
 import java.util.ArrayList;
 import java.util.List;
-import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
-import org.lwjgl.glfw.GLFW;
 import tel.eden.mod.EdenModClient;
 
 /**
@@ -30,7 +29,7 @@ public final class EmoteWheel {
 	}
 
 	public static void register(KeyMapping.Category category) {
-		key = KeyBindingHelper.registerKeyBinding(new KeyMapping("key.edenmod.open_emote_wheel", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_V, category));
+		key = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.edenmod.open_emote_wheel", InputConstants.Type.KEYBOARD, InputConstants.KEY_V, category));
 	}
 
 	/** Opens the wheel on a fresh press; the screen itself closes on key release. */
@@ -40,8 +39,8 @@ public final class EmoteWheel {
 		}
 		boolean armed = EdenModClient.instance().config().emoteWheelEnabled;
 		while (key.consumeClick()) {
-			if (armed && mc.screen == null && mc.player != null && mc.getConnection() != null) {
-				mc.setScreen(new EmoteWheelScreen());
+			if (armed && mc.gui.screen() == null && mc.player != null && mc.getConnection() != null) {
+				mc.gui.setScreen(new EmoteWheelScreen());
 			}
 		}
 	}

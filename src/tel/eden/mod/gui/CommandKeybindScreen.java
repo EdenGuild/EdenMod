@@ -3,14 +3,13 @@ package tel.eden.mod.gui;
 import com.mojang.blaze3d.platform.InputConstants;
 import java.util.ArrayList;
 import java.util.List;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
-import org.lwjgl.glfw.GLFW;
 import tel.eden.mod.CommandShortcuts;
 import tel.eden.mod.EdenModClient;
 import tel.eden.mod.config.BridgeConfig;
@@ -132,7 +131,7 @@ public final class CommandKeybindScreen extends EdenReferenceScreen {
 			return true;
 		}
 
-		if (scaled.button() == 0) {
+		if (scaled.button() == InputConstants.MOUSE_BUTTON_LEFT) {
 			if (isOverScrollbar(mouseX, mouseY)) {
 				commitInlineEdit();
 				draggingScrollbar = true;
@@ -219,11 +218,11 @@ public final class CommandKeybindScreen extends EdenReferenceScreen {
 	@Override
 	public boolean keyPressed(KeyEvent event) {
 		if (capturingKeybind) {
-			if (event.key() == GLFW.GLFW_KEY_ESCAPE) {
+			if (event.key() == InputConstants.KEY_ESCAPE) {
 				stopCapturingKeybind();
 				return true;
 			}
-			if (event.key() == GLFW.GLFW_KEY_BACKSPACE || event.key() == GLFW.GLFW_KEY_DELETE) {
+			if (event.key() == InputConstants.KEY_BACKSPACE || event.key() == InputConstants.KEY_DELETE) {
 				clearCapturedKeybind();
 				return true;
 			}
@@ -233,12 +232,12 @@ public final class CommandKeybindScreen extends EdenReferenceScreen {
 			}
 			return true;
 		}
-		if (editingCell == Cell.COMMAND && event.key() == GLFW.GLFW_KEY_ENTER) {
+		if (editingCell == Cell.COMMAND && event.key() == InputConstants.KEY_RETURN) {
 			commitInlineEdit();
 			hideInlineEditor();
 			return true;
 		}
-		if (editingCell == Cell.COMMAND && event.key() == GLFW.GLFW_KEY_ESCAPE) {
+		if (editingCell == Cell.COMMAND && event.key() == InputConstants.KEY_ESCAPE) {
 			cancelInlineEdit();
 			hideInlineEditor();
 			return true;
@@ -299,11 +298,8 @@ public final class CommandKeybindScreen extends EdenReferenceScreen {
 	}
 
 	private String captureKeyboardBinding(KeyEvent event) {
-		if (event.key() != GLFW.GLFW_KEY_UNKNOWN) {
-			return InputConstants.Type.KEYSYM.getOrCreate(event.key()).getName();
-		}
-		if (event.scancode() > 0) {
-			return InputConstants.Type.SCANCODE.getOrCreate(event.scancode()).getName();
+		if (event.key() != InputConstants.UNKNOWN.getValue()) {
+			return InputConstants.Type.KEYBOARD.getOrCreate(event.key()).getName();
 		}
 		return null;
 	}
@@ -410,7 +406,9 @@ public final class CommandKeybindScreen extends EdenReferenceScreen {
 	}
 
 	@Override
-	public void render(GuiGraphics g, int mouseX, int mouseY, float delta) {
+	public void extractRenderState(GuiGraphicsExtractor g) {
+		int mouseX = g.mouseX();
+		int mouseY = g.mouseY();
 		int scaledMouseX = scaledMouseX(mouseX);
 		int scaledMouseY = scaledMouseY(mouseY);
 
@@ -441,22 +439,22 @@ public final class CommandKeybindScreen extends EdenReferenceScreen {
 
 			KeybindRow row = rows.get(index);
 			if (!(selected && editingCell == Cell.COMMAND)) {
-				g.drawCenteredString(this.font, Component.literal(trimToWidth(displayCommand(row.command), commandWidth - layout.w(12))), layout.x(ROW_X) + (commandWidth / 2), rowTop + layout.h(8), row.command.isEmpty() ? 0xFF888888 : 0xFFFFFFFF);
+				g.centeredText(this.font, Component.literal(trimToWidth(displayCommand(row.command), commandWidth - layout.w(12))), layout.x(ROW_X) + (commandWidth / 2), rowTop + layout.h(8), row.command.isEmpty() ? 0xFF888888 : 0xFFFFFFFF);
 			}
 			String keybindText = selected && capturingKeybind ? CAPTURE_TEXT : displayKeybind(row.input);
 			int keybindColor = selected && capturingKeybind ? 0xFF55FFFF : (row.input.isEmpty() ? 0xFF888888 : 0xFFFFFFFF);
-			g.drawString(this.font, clipToWidth(keybindText, keybindWidth - layout.w(10)), layout.x(KEYBIND_X) + layout.w(5), rowTop + layout.h(8), keybindColor);
+			g.text(this.font, clipToWidth(keybindText, keybindWidth - layout.w(10)), layout.x(KEYBIND_X) + layout.w(5), rowTop + layout.h(8), keybindColor);
 		}
 
 		layout.drawScrollbar(g, layout.x(SCROLLBAR_X), listTop, layout.w(8), listHeight, VISIBLE_ROWS, rows.size(), scrollOffset);
 		repositionInlineEditor();
-		super.render(g, scaledMouseX, scaledMouseY, delta);
+		super.extractRenderState(g);
 
-		g.drawCenteredString(this.font, this.title, layout.centerX(), layout.y(12), 0xFFFFFFFF);
-		g.drawString(this.font, "Command", layout.x(15), layout.y(30), 0xFFA0A0A0);
-		g.drawString(this.font, "Keybind", layout.x(245), layout.y(30), 0xFFA0A0A0);
+		g.centeredText(this.font, this.title, layout.centerX(), layout.y(12), 0xFFFFFFFF);
+		g.text(this.font, "Command", layout.x(15), layout.y(30), 0xFFA0A0A0);
+		g.text(this.font, "Keybind", layout.x(245), layout.y(30), 0xFFA0A0A0);
 		if ((rowAt(scaledMouseX, scaledMouseY) >= 0 || System.currentTimeMillis() <= showHintUntil) && editingCell == Cell.NONE && !capturingKeybind) {
-			g.drawCenteredString(this.font, EDIT_HINT, layout.centerX(), layout.y(236), 0xFFA0A0A0);
+			g.centeredText(this.font, EDIT_HINT, layout.centerX(), layout.y(236), 0xFFA0A0A0);
 		}
 		popReferencePose(g);
 	}

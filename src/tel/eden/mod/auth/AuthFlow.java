@@ -63,7 +63,7 @@ public final class AuthFlow {
 				callback.onError("Backend returned a non-https authorization URL; refusing to open it.");
 				return;
 			}
-			Util.getPlatform().openUri(authUri);
+			com.mojang.blaze3d.Blaze3D.openUri(authUri);
 			pollUntilComplete(base, pollToken, callback);
 		} catch (Exception e) {
 			LOGGER.warn("Link flow failed", e);

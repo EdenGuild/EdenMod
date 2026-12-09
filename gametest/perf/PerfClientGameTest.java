@@ -14,7 +14,7 @@ import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestServerContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
-import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
+import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.client.player.RemotePlayer;
@@ -66,7 +66,7 @@ public final class PerfClientGameTest implements FabricClientGameTest {
 	private void runSuite(ClientGameTestContext context) {
 		Path outDir = Output.dir();
 		FrameProbe probe = new FrameProbe();
-		HudRenderCallback.EVENT.register((graphics, tickCounter) -> probe.onFrame());
+		HudElementRegistry.addLast(net.minecraft.resources.Identifier.parse("edenmod-gametest:frame_probe"), graphics -> probe.onFrame());
 		List<PhaseResult> results = new ArrayList<>();
 		boolean softwareRendering;
 
@@ -82,7 +82,9 @@ public final class PerfClientGameTest implements FabricClientGameTest {
 			context.runOnClient(client -> {
 				client.options.enableVsync().set(false);
 				client.options.framerateLimit().set(260);
-				client.options.hideGui = false;
+				if (client.gui.hud.isHidden()) {
+					client.gui.hud.toggle();
+				}
 			});
 
 			context.runOnClient(client -> EdenModClient.instance().config().babyPlayers = false);
@@ -110,11 +112,11 @@ public final class PerfClientGameTest implements FabricClientGameTest {
 
 			fillInventory(server);
 			context.waitTicks(10);
-			context.runOnClient(client -> client.setScreen(new InventoryScreen(client.player)));
+			context.runOnClient(client -> client.gui.setScreen(new InventoryScreen(client.player)));
 			context.waitTicks(5);
 			require(context, "inventory-of-potions", new Expect(false, DISPLAYS, 0, 0));
 			results.add(measure(context, probe, outDir, "inventory-of-potions", 1000));
-			context.runOnClient(client -> client.setScreen(null));
+			context.runOnClient(client -> client.gui.setScreen(null));
 
 			enableGroundItemRule(context);
 			summonGroundItems(server);
@@ -224,6 +226,8 @@ public final class PerfClientGameTest implements FabricClientGameTest {
 		return problems;
 	}
 
+	private static final int GHOST_ID_BASE = 900_000;
+
 	/** Client-side only players, like the ghosts Wynncraft shows: they render but the server never hears of them. */
 	private static List<Integer> spawnGhosts(ClientGameTestContext context, int count) {
 		List<Integer> ids = new ArrayList<>();
@@ -234,6 +238,9 @@ public final class PerfClientGameTest implements FabricClientGameTest {
 				// a real part of the frame. They used to stand 24 to 34 blocks out and showed as a strip of
 				// specks on the horizon, so the scene hardly exercised them.
 				ghost.setPos(-8 + (i % 10) * 1.8, -60, 8 + (i / 10) * 3.0);
+				// Entities no longer get an id on construction; the server hands them out. These never
+				// reach the server, so pick ids far above anything it will assign during the run.
+				ghost.setId(GHOST_ID_BASE + i);
 				client.level.addEntity(ghost);
 				ids.add(ghost.getId());
 			}

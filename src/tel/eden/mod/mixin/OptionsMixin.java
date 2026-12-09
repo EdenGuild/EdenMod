@@ -21,7 +21,7 @@ public class OptionsMixin {
 			return;
 		}
 		Minecraft mc = Minecraft.getInstance();
-		if (mc != null && mc.screen instanceof EdenBackdrop backdrop) {
+		if (mc != null && mc.gui.screen() instanceof EdenBackdrop backdrop) {
 			cir.setReturnValue(Math.min(current, backdrop.lessenedBlurRadius()));
 		}
 	}

@@ -1,7 +1,7 @@
 package tel.eden.mod.hud;
 
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import tel.eden.mod.config.BridgeConfig;
 
 /**
@@ -13,7 +13,7 @@ public final class HudRender {
 	private HudRender() {
 	}
 
-	public static void draw(BridgeConfig config, String name, float defaultX, float defaultY, int width, int height, HudPanel panel, GuiGraphics graphics) {
+	public static void draw(BridgeConfig config, String name, float defaultX, float defaultY, int width, int height, HudPanel panel, GuiGraphicsExtractor graphics) {
 		float scale = HudLayout.scale(config, name);
 		int x = HudLayout.x(config, name, defaultX, defaultY);
 		int y = HudLayout.y(config, name, defaultX, defaultY);

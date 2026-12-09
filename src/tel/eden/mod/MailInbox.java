@@ -1,15 +1,15 @@
 package tel.eden.mod;
 
+import tel.eden.mod.util.UiSounds;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import java.util.List;
 import java.util.Set;
-import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
+import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.toasts.SystemToast;
-import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.HoverEvent;
@@ -38,7 +38,7 @@ public final class MailInbox {
 	}
 
 	LiteralArgumentBuilder<FabricClientCommandSource> buildMailCommand() {
-		return ClientCommandManager.literal("mail").then(ClientCommandManager.literal("open").executes(ctx -> openMail(ctx.getSource()))).then(ClientCommandManager.argument("player", StringArgumentType.word()).suggests(mod::suggestMembers).then(ClientCommandManager.argument("message", StringArgumentType.greedyString()).executes(ctx -> sendMail(ctx.getSource(), StringArgumentType.getString(ctx, "player"), StringArgumentType.getString(ctx, "message")))));
+		return ClientCommands.literal("mail").then(ClientCommands.literal("open").executes(ctx -> openMail(ctx.getSource()))).then(ClientCommands.argument("player", StringArgumentType.word()).suggests(mod::suggestMembers).then(ClientCommands.argument("message", StringArgumentType.greedyString()).executes(ctx -> sendMail(ctx.getSource(), StringArgumentType.getString(ctx, "player"), StringArgumentType.getString(ctx, "message")))));
 	}
 
 	/** Show the unread mail from the bot's latest push, then ack it so it isn't sent again. */
@@ -86,16 +86,16 @@ public final class MailInbox {
 			Style open = Style.EMPTY.withColor(ChatFormatting.GREEN).withUnderlined(true).withClickEvent(new ClickEvent.RunCommand("/eden mail open")).withHoverEvent(new HoverEvent.ShowText(Component.literal("/eden mail open")));
 			Component line = DiscordChatFormatter.pill("mail", "You have " + unread + " (new from " + from + ")  ").copy().append(Component.literal("[Open]").setStyle(open));
 			if (!WynntilsChatBridge.sendToTab(line)) {
-				mc.player.displayClientMessage(line, false);
+				mc.player.sendSystemMessage(line);
 			}
 			Component title = Component.literal("You have " + unread);
 			Component body = Component.literal("From " + from + " — /eden mail open");
-			SystemToast.addOrUpdate(mc.getToastManager(), SystemToast.SystemToastId.PERIODIC_NOTIFICATION, title, body);
+			SystemToast.addOrUpdate(mc.gui.toastManager(), SystemToast.SystemToastId.PERIODIC_NOTIFICATION, title, body);
 			if (mod.config.mailSound) {
 				// Envelope rustle, then a two-note "ding-ding": vanilla sounds no Wynncraft cue uses.
-				mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.BOOK_PAGE_TURN, 1.0f));
-				mc.getSoundManager().playDelayed(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_CHIME, 1.0f), 4);
-				mc.getSoundManager().playDelayed(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_CHIME, 1.5f), 8);
+				mc.getSoundManager().play(UiSounds.forUI(SoundEvents.BOOK_PAGE_TURN, 1.0f));
+				mc.getSoundManager().playDelayed(UiSounds.forUI(SoundEvents.NOTE_BLOCK_CHIME, 1.0f), 4);
+				mc.getSoundManager().playDelayed(UiSounds.forUI(SoundEvents.NOTE_BLOCK_CHIME, 1.5f), 8);
 			}
 		});
 	}

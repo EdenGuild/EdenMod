@@ -1,6 +1,6 @@
 package tel.eden.mod.mixin;
 
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.util.FormattedCharSequence;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
@@ -15,7 +15,7 @@ import tel.eden.mod.chat.InlineChatImages;
 public class ChatBackgroundGraphicsMixin {
 	@Shadow
 	@Final
-	private GuiGraphics graphics;
+	private GuiGraphicsExtractor graphics;
 
 	@Inject(method = "handleMessage", at = @At("RETURN"))
 	private void edenmod$drawInlineImage(int textY, float opacity, FormattedCharSequence line, CallbackInfoReturnable<Boolean> cir) {

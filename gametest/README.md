@@ -12,14 +12,17 @@ every test and only showed up as frame spikes in game.
 ./gradlew runClientGameTest
 ```
 
-Needs a display. On a desktop it opens a window; headless use `xvfb-run -a ./gradlew runClientGameTest`
-(Linux, with Mesa's software GL installed). CI does exactly that in `.github/workflows/gametest.yml`, see "CI" below.
+Needs a display. On a desktop it opens a window; headless use
+`xvfb-run -a ./gradlew runClientGameTest -Pgametest.softwareVulkan=true` (Linux, with Mesa's software Vulkan driver,
+`mesa-vulkan-drivers`, installed). Since Minecraft 26.x the game draws with Vulkan and ignores software (CPU) Vulkan devices
+unless the system property `renderpearl.vulkan.allowcpudevice` is set; `-Pgametest.softwareVulkan=true` sets it. On a machine with a
+GPU leave it off, so the GPU is used. CI does exactly the headless run in `.github/workflows/gametest.yml`, see "CI" below.
 The first run downloads game assets. Results land in `build/gametest/` (`results.json`, `client.log`, `screens/*.png`).
 
 ### NixOS
 
-NixOS has no system-wide GL or X11 libraries, so the game's bundled GLFW cannot create a window
-("GLFW error 65542: GLX: Failed to load GLX"; the build says so). Give the *gametest task* those
+NixOS has no system-wide Vulkan, GL or X11 libraries, so the game's bundled SDL cannot create a window or a graphics
+device ("Failed to locate library: libvulkan.so.1", or "GLX: Failed to load GLX"; the build says so). Give the *gametest task* those
 libraries, and only that task, with a Gradle init script in your home directory, so nothing else on
 the system sees a changed `LD_LIBRARY_PATH` and no file is needed in this repo. With home-manager:
 
@@ -28,7 +31,7 @@ home.file.".gradle/init.d/gametest-gl.gradle".text = ''
   allprojects {
     tasks.matching { it.name == 'runClientGameTest' }.configureEach {
       environment 'LD_LIBRARY_PATH', '${lib.makeLibraryPath (with pkgs; [
-        stdenv.cc.cc.lib libglvnd openal alsa-lib systemd
+        stdenv.cc.cc.lib libglvnd openal alsa-lib systemd vulkan-loader
         xorg.libX11 xorg.libXcursor xorg.libXext xorg.libXi xorg.libXinerama xorg.libXrandr xorg.libXxf86vm
       ])}:/run/opengl-driver/lib'
     }
@@ -36,7 +39,7 @@ home.file.".gradle/init.d/gametest-gl.gradle".text = ''
 '';
 ```
 
-`/run/opengl-driver/lib` is where NixOS keeps the GPU driver. After that, plain
+`/run/opengl-driver/lib` is where NixOS keeps the GPU driver (and `vulkan-loader` must be the 64 bit one). After that, plain
 `./gradlew runClientGameTest` works from any shell.
 
 ## What runs
@@ -144,7 +147,7 @@ container before trusting a change to the run itself. With podman (rootless is f
 # Dockerfile: the workflow's packages plus a JDK
 FROM docker.io/library/ubuntu:26.04
 ENV DEBIAN_FRONTEND=noninteractive
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl git unzip openjdk-21-jdk-headless \
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl git unzip openjdk-25-jdk-headless \
     xvfb libgl1-mesa-dri libglx-mesa0 libegl1 libxrandr2 libxcursor1 libxi6 libxxf86vm1 libopenal1 && rm -rf /var/lib/apt/lists/*
 
 podman build -t edenmod-ci .

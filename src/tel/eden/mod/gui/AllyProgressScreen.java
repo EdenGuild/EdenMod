@@ -1,7 +1,7 @@
 package tel.eden.mod.gui;
 
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.network.chat.Component;
 
@@ -66,8 +66,8 @@ public final class AllyProgressScreen extends EdenReferenceScreen implements Bac
 		ProgressScreenGuard.release(this);
 		Minecraft mc = Minecraft.getInstance();
 		mc.execute(() -> {
-			if (mc.screen == this) {
-				mc.setScreen(null);
+			if (mc.gui.screen() == this) {
+				mc.gui.setScreen(null);
 			}
 		});
 	}
@@ -77,16 +77,18 @@ public final class AllyProgressScreen extends EdenReferenceScreen implements Bac
 	}
 
 	@Override
-	public void render(GuiGraphics g, int mouseX, int mouseY, float delta) {
+	public void extractRenderState(GuiGraphicsExtractor g) {
+		int mouseX = g.mouseX();
+		int mouseY = g.mouseY();
 		int scaledMouseX = scaledMouseX(mouseX);
 		int scaledMouseY = scaledMouseY(mouseY);
 
 		pushReferencePose(g);
 		layout.drawPanel(g);
-		super.render(g, scaledMouseX, scaledMouseY, delta);
+		super.extractRenderState(g);
 
-		g.drawCenteredString(this.font, this.title, layout.centerX(), layout.y(14), 0xFFFFFFFF);
-		g.drawCenteredString(this.font, cancelling ? "Cancelling..." : status, layout.centerX(), layout.y(36), 0xFFCCCCCC);
+		g.centeredText(this.font, this.title, layout.centerX(), layout.y(14), 0xFFFFFFFF);
+		g.centeredText(this.font, cancelling ? "Cancelling..." : status, layout.centerX(), layout.y(36), 0xFFCCCCCC);
 
 		int barLeft = layout.x(20);
 		int barTop = layout.y(54);

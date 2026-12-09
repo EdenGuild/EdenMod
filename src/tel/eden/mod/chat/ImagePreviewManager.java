@@ -1,5 +1,7 @@
 package tel.eden.mod.chat;
 
+import tel.eden.mod.util.DynamicTextures;
+import net.minecraft.client.gui.GuiPipeline;
 import com.mojang.blaze3d.platform.NativeImage;
 import java.io.InputStream;
 import java.net.URI;
@@ -9,9 +11,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedDeque;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.renderer.RenderPipelines;
-import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.ARGB;
 import tel.eden.mod.EdenLogger;
@@ -206,9 +206,8 @@ public class ImagePreviewManager {
 
 				Identifier[] locs = new Identifier[frames.images.length];
 				for (int i = 0; i < frames.images.length; i++) {
-					DynamicTexture texture = new DynamicTexture(() -> "edenmod", frames.images[i]);
 					Identifier loc = Identifier.parse("edenmod:preview_" + Math.abs(url.hashCode()) + "_" + i);
-					Minecraft.getInstance().getTextureManager().register(loc, texture);
+					DynamicTextures.register(loc, "edenmod", frames.images[i], false);
 					locs[i] = loc;
 				}
 				textures.put(url, locs);
@@ -225,7 +224,7 @@ public class ImagePreviewManager {
 		return state;
 	}
 
-	public static void renderPreview(GuiGraphics guiGraphics, String url, int x, int y) {
+	public static void renderPreview(GuiGraphicsExtractor guiGraphics, String url, int x, int y) {
 		PreviewState state = prepareTexture(url);
 		if (state == PreviewState.LOADED) {
 			Identifier[] locs = textures.get(url);
@@ -234,12 +233,12 @@ public class ImagePreviewManager {
 				int srcWidth = sourceWidths.getOrDefault(url, size[0]);
 				int srcHeight = sourceHeights.getOrDefault(url, size[1]);
 				Identifier loc = locs[currentFrameIndex(url, locs.length)];
-				guiGraphics.blit(RenderPipelines.GUI_TEXTURED, loc, x, y, 0.0f, 0.0f, size[0], size[1], srcWidth, srcHeight, srcWidth, srcHeight);
+				guiGraphics.blit(GuiPipeline.TEXTURED, loc, x, y, 0.0f, 0.0f, size[0], size[1], srcWidth, srcHeight, srcWidth, srcHeight);
 			}
 		} else if (state == PreviewState.DOWNLOADING) {
-			guiGraphics.drawString(Minecraft.getInstance().font, "Loading preview...", x, y, 0xFFFFFFFF);
+			guiGraphics.text(Minecraft.getInstance().font, "Loading preview...", x, y, 0xFFFFFFFF);
 		} else if (state == PreviewState.ERROR) {
-			guiGraphics.drawString(Minecraft.getInstance().font, "Failed to load image", x, y, 0xFFFF5555);
+			guiGraphics.text(Minecraft.getInstance().font, "Failed to load image", x, y, 0xFFFF5555);
 		}
 	}
 
@@ -247,13 +246,13 @@ public class ImagePreviewManager {
 	 * Draw line {@code row} of {@code rows} of an image shown inside chat. The whole image is fitted
 	 * into {@code rows} lines by {@code maxWidth} and never enlarged.
 	 */
-	static void renderSlice(GuiGraphics guiGraphics, String url, int row, int rows, int x, int top, int lineHeight, int maxWidth, float opacity) {
+	static void renderSlice(GuiGraphicsExtractor guiGraphics, String url, int row, int rows, int x, int top, int lineHeight, int maxWidth, float opacity) {
 		PreviewState state = prepareTexture(url);
 		int color = ARGB.white(opacity);
 		Identifier[] locs = textures.get(url);
 		if (state != PreviewState.LOADED || locs == null) {
 			if (row == 0) {
-				guiGraphics.drawString(Minecraft.getInstance().font, state == PreviewState.ERROR ? "Failed to load image" : "Loading image...", x, top + 1, color);
+				guiGraphics.text(Minecraft.getInstance().font, state == PreviewState.ERROR ? "Failed to load image" : "Loading image...", x, top + 1, color);
 			}
 			return;
 		}
@@ -265,7 +264,7 @@ public class ImagePreviewManager {
 		int sliceTop = row * lineHeight;
 		int sliceHeight = Math.min(lineHeight, height - sliceTop);
 		if (sliceHeight > 0) {
-			guiGraphics.blit(RenderPipelines.GUI_TEXTURED, locs[currentFrameIndex(url, locs.length)], x, top, 0.0f, sliceTop, width, sliceHeight, width, height, color);
+			guiGraphics.blit(GuiPipeline.TEXTURED, locs[currentFrameIndex(url, locs.length)], x, top, 0.0f, sliceTop, width, sliceHeight, width, height, color);
 		}
 	}
 
@@ -333,7 +332,7 @@ public class ImagePreviewManager {
 		Identifier[] locs = textures.remove(url);
 		if (locs != null) {
 			for (Identifier loc : locs) {
-				Minecraft.getInstance().getTextureManager().release(loc);
+				DynamicTextures.release(loc);
 			}
 		}
 	}
@@ -354,7 +353,7 @@ public class ImagePreviewManager {
 		for (Identifier[] locs : textures.values()) {
 			if (locs != null) {
 				for (Identifier loc : locs) {
-					mc.getTextureManager().release(loc);
+					DynamicTextures.release(loc);
 				}
 			}
 		}

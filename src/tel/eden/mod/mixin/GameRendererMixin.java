@@ -1,7 +1,6 @@
 package tel.eden.mod.mixin;
 
 import com.mojang.blaze3d.resource.CrossFrameResourcePool;
-import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.GameRenderer;
 import org.spongepowered.asm.mixin.Final;
@@ -26,8 +25,8 @@ public abstract class GameRendererMixin {
 	 * Right after the world and vanilla's own post effect (the creeper and spider views) are done, and before
 	 * the HUD is drawn on top.
 	 */
-	@Inject(method = "render", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/fog/FogRenderer;endFrame()V"))
-	private void edenmod$gammabright(DeltaTracker deltaTracker, boolean renderLevel, CallbackInfo ci) {
+	@Inject(method = "render()V", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/fog/FogRenderer;endFrame()V"))
+	private void edenmod$gammabright(CallbackInfo ci) {
 		Gammabright.apply(this.minecraft, this.resourcePool);
 	}
 }

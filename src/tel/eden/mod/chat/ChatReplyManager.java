@@ -4,7 +4,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 
 /**
  * Manages active and pending Discord reply state for the in-game chat UI and bridge.
@@ -211,7 +211,7 @@ public final class ChatReplyManager {
 	}
 
 	/** Render the Discord-style interactive reply banner above the chat box. */
-	public static void renderReplyBanner(GuiGraphics graphics, Font font, int inputX, int inputY, int inputWidth, int mouseX, int mouseY) {
+	public static void renderReplyBanner(GuiGraphicsExtractor graphics, Font font, int inputX, int inputY, int inputWidth, int mouseX, int mouseY) {
 		ReplyInfo reply = activeReply;
 		if (reply == null) {
 			return;
@@ -233,12 +233,12 @@ public final class ChatReplyManager {
 
 		// Arrow and label: "⤹ Replying to @"
 		String prefix = "\u2939 Replying to @";
-		graphics.drawString(font, prefix, curX, textY, 0xFFAAAAAA);
+		graphics.text(font, prefix, curX, textY, 0xFFAAAAAA);
 		curX += font.width(prefix);
 
 		// Author name in Discord Blurple
 		String author = reply.author();
-		graphics.drawString(font, author, curX, textY, 0xFF5865F2);
+		graphics.text(font, author, curX, textY, 0xFF5865F2);
 		curX += font.width(author);
 
 		int closeX = bannerX + bannerW - CLOSE_BUTTON_WIDTH;
@@ -247,24 +247,24 @@ public final class ChatReplyManager {
 		// Excerpt if available
 		if (!reply.excerpt().isEmpty()) {
 			String sep = ": \"";
-			graphics.drawString(font, sep, curX, textY, 0xFF888888);
+			graphics.text(font, sep, curX, textY, 0xFF888888);
 			curX += font.width(sep);
 
 			int maxExcerptW = (closeX - 6) - curX - font.width("\"");
 			if (maxExcerptW > 20) {
 				String excerpt = font.plainSubstrByWidth(reply.excerpt(), maxExcerptW);
-				graphics.drawString(font, excerpt, curX, textY, 0xFF888888);
+				graphics.text(font, excerpt, curX, textY, 0xFF888888);
 				curX += font.width(excerpt);
-				graphics.drawString(font, "\"", curX, textY, 0xFF888888);
+				graphics.text(font, "\"", curX, textY, 0xFF888888);
 			}
 		}
 
 		// Close button [✕]
 		if (closeHovered) {
 			graphics.fill(closeX, bannerY, closeX + CLOSE_BUTTON_WIDTH, bannerY + bannerH, 0x40FF0000);
-			graphics.drawString(font, "\u2715", closeX + 3, textY, 0xFFFF5555);
+			graphics.text(font, "\u2715", closeX + 3, textY, 0xFFFF5555);
 		} else {
-			graphics.drawString(font, "\u2715", closeX + 3, textY, 0xFF888888);
+			graphics.text(font, "\u2715", closeX + 3, textY, 0xFF888888);
 		}
 	}
 }
