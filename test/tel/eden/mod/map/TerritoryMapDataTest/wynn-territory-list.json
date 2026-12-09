@@ -1,0 +1,43 @@
+{
+  "Detlas": {
+    "guild": {
+      "uuid": "uuid-eden",
+      "name": "Eden",
+      "prefix": "EDN"
+    },
+    "acquired": "2026-12-01T07:51:01.697000Z",
+    "location": {"start": [400, -1650], "end": [550, -1500]},
+    "hq": true,
+    "resources": [
+      {"type": "EMERALD", "baseGeneration": 18000, "generation": 18000, "stored": 500, "limit": 3000},
+      {"type": "ORE", "baseGeneration": 7200, "generation": 7200, "stored": 100, "limit": 300}
+    ],
+    "links": ["Detlas Trail\n", "Clean Link"],
+    "treasury": "HIGH",
+    "defences": "VERY_HIGH"
+  },
+  "Fallback Guild Land": {
+    "guild": {
+      "uuid": "uuid-other",
+      "name": "Other Guild",
+      "prefix": "OTH"
+    },
+    "acquired": "bad-timestamp",
+    "location": {"start": [100, 100], "end": [200, 200]},
+    "hq": false,
+    "resources": [],
+    "links": [],
+    "treasury": "INVALID_TIER",
+    "defences": "LOW"
+  },
+  "Unclaimed Patch": {
+    "guild": null,
+    "location": {"start": [300, 300], "end": [400, 400]}
+  },
+  "Broken Entry": {
+    "location": {"start": [1]}
+  },
+  "Evil\nTerritory\u0007": {
+    "location": {"start": [0, 0], "end": [10, 10]}
+  }
+}

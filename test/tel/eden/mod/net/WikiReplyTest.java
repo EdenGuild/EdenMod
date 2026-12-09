@@ -11,39 +11,12 @@ import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
 import org.junit.jupiter.api.Test;
 import tel.eden.mod.chat.DiscordChatFormatter;
+import tel.eden.mod.TestResources;
 
 class WikiReplyTest {
 	@Test
 	void parsesAndFormatsWikiPageWithObtainingLocationRarityAndCoords() {
-		String json = """
-					{
-					  "type": "wikiReply",
-					  "requestId": 7,
-					  "status": "page",
-					  "query": "Honoured Commander's Medal",
-					  "title": "Honoured Commander's Medal",
-					  "url": "https://wynncraft.wiki.gg/wiki/Honoured_Commander%27s_Medal",
-					  "lore": "Should not appear in game.",
-					  "description": "Honoured Commander's Medal is a Tier 3 Crafting Ingredient.",
-					  "obtaining": "Boss Drop\\nDropped by Wings Commanders.",
-					  "location": "Wellspring of Eternity (585, 35, -4974)",
-					  "fields": [
-					    {"name": "Tier", "value": "3"},
-					    {"name": "Level", "value": "116"},
-					    {"name": "Professions", "value": "Armouring"},
-					    {"name": "Duration", "value": "-315s"},
-					    {"name": "Touch Eff.", "value": "+50%"}
-					  ],
-					  "card": [
-					    [{"t": "Honoured Commander's Medal", "c": "aqua", "b": true}, {"t": " [★★★]", "c": "aqua"}],
-					    [{"t": "Tier 3 Crafting Ingredient", "c": "gray"}],
-					    [{"t": "+50%", "c": "green"}, {"t": " Ingredient Effectiveness", "c": "white"}],
-					    [{"t": "(To ingredients touching this one)", "c": "gray"}],
-					    [{"t": "-170 Durability", "c": "red"}, {"t": " or ", "c": "gray"}, {"t": "-315s Duration", "c": "red"}],
-					    [{"t": "Crafting Lv. Min: ", "c": "gray"}, {"t": "116", "c": "white"}]
-					  ]
-					}
-					""";
+		String json = TestResources.text(WikiReplyTest.class, "page-with-card.json");
 		WikiReplyData reply = BridgeWebSocketClient.parseWikiReply(JsonParser.parseString(json).getAsJsonObject());
 		assertEquals(7L, reply.requestId());
 		assertEquals("page", reply.status());
@@ -99,18 +72,7 @@ class WikiReplyTest {
 
 	@Test
 	void disambiguationChoicesShowCompactClickableOptionsWithoutDescriptions() {
-		String json = """
-					{
-					  "type": "wikiReply",
-					  "requestId": 9,
-					  "status": "choices",
-					  "query": "Hero",
-					  "choices": [
-					    {"title": "Hero", "url": "https://wynncraft.wiki.gg/wiki/Hero", "snippet": "Mythic Spear."},
-					    {"title": "HERO", "url": "https://wynncraft.wiki.gg/wiki/HERO", "snippet": "Store rank."}
-					  ]
-					}
-					""";
+		String json = TestResources.text(WikiReplyTest.class, "choices.json");
 		WikiReplyData reply = BridgeWebSocketClient.parseWikiReply(JsonParser.parseString(json).getAsJsonObject());
 		Component rendered = DiscordChatFormatter.wikiReply(reply);
 		String text = rendered.getString();

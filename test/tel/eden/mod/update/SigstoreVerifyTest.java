@@ -7,12 +7,12 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.cert.CertificateFactory;
 import java.security.cert.X509Certificate;
 import java.util.Base64;
 import org.junit.jupiter.api.Test;
+import tel.eden.mod.TestResources;
 
 /**
  * The updater's Sigstore check against GitHub's real attestation for the 1.6.5
@@ -68,12 +68,7 @@ class SigstoreVerifyTest {
 		return (X509Certificate) CertificateFactory.getInstance("X.509").generateCertificate(new ByteArrayInputStream(der));
 	}
 
-	private static String read(String name) throws IOException {
-		try (InputStream in = SigstoreVerifyTest.class.getResourceAsStream(name)) {
-			if (in == null) {
-				throw new IOException("missing test fixture " + name);
-			}
-			return new String(in.readAllBytes(), StandardCharsets.UTF_8);
-		}
+	private static String read(String name) {
+		return TestResources.text(SigstoreVerifyTest.class, name);
 	}
 }

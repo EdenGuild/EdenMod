@@ -199,8 +199,7 @@ Testing account-linked functionality requires an authenticated Minecraft account
 | --- | --- |
 | `src/` | Main Java source code. |
 | `resources/` | Mod metadata, configuration resources, textures and other assets. |
-| `test/` | JUnit tests. |
-| `test-resources/` | Resources used by unit tests. |
+| `test/` | JUnit tests. Data files a test reads sit beside it, in a folder named after the test class. |
 | `gametest/` | Client integration tests, performance tests and UI tests. |
 | `.github/workflows/` | Continuous integration and release automation. |
 | `build.gradle` | Build configuration, dependencies and Gradle tasks. |

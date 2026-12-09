@@ -18,7 +18,8 @@ sourceSets {
 	}
 	test {
 		java { srcDirs = ['test'] }
-		resources { srcDirs = ['test-resources'] }
+		// Data files sit next to the tests that read them, in a folder named after the test class (see TestResources).
+		resources { srcDirs = ['test']; exclude '**/*.java' }
 	}
 }
 

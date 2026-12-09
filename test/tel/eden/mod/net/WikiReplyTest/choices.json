@@ -1,0 +1,10 @@
+{
+  "type": "wikiReply",
+  "requestId": 9,
+  "status": "choices",
+  "query": "Hero",
+  "choices": [
+    {"title": "Hero", "url": "https://wynncraft.wiki.gg/wiki/Hero", "snippet": "Mythic Spear."},
+    {"title": "HERO", "url": "https://wynncraft.wiki.gg/wiki/HERO", "snippet": "Store rank."}
+  ]
+}

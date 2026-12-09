@@ -46,8 +46,12 @@ import javax.net.ssl.X509ExtendedTrustManager;
  * <p>Keys are matched by the SHA-256 of their {@code SubjectPublicKeyInfo}, not by certificate
  * fingerprint: each compromised key exists in two certificates (one signed by an emSign root and
  * one cross-signed by Sectigo's {@code AAA Certificate Services}), and a re-issue would change the
- * fingerprint but not the key. The roots themselves are <em>not</em> denied; their keys are not
+ * fingerprint but not the key. The issuing roots are not denied either: their keys are not
  * compromised, and {@code AAA Certificate Services} still anchors legitimate Sectigo chains.
+ *
+ * <p>One root is denied: {@code emSign ECC Root CA - G3}, the root that signed the compromised
+ * hierarchy, which Chrome and Mozilla removed from their root stores in the days after the incident
+ * (see {@link #DISTRUSTED_ROOT_SPKI_SHA256}).
  *
  * <p>Source: eMudhra incident data (impacted-intermediates.json,
  * https://emudhra.we-have-a-problem.com/), all 16 certificates re-hashed locally and verified.
@@ -73,6 +77,19 @@ public final class TlsPolicy {
 				"5C0660A2B164910D8FF589C18E14552E9E0EC237DCEFE2CB736D41A4811F81A0", // EM EV TLS CA - G3C
 				"EC4FFA1AD0AC88081314B7AAFFEF6A91F97CD57291BB5BA686C5415F5EB4F6B6", // EM OV CS CA - G3B (code signing)
 				"92C063D67E8F14DB71D288E11266FFDAF69CBF115F7BAB14F3BC2F68D25E0E30" // EM OV CS CA - G3C (code signing)
+	);
+
+	/**
+	 * SHA-256 (upper-case hex) of the SubjectPublicKeyInfo of roots that no longer count as trusted. Only
+	 * {@code emSign ECC Root CA - G3}: it signed the eight compromised intermediates, eMudhra stopped issuing under
+	 * it, and Chrome (Root Store, from 27 Oct 2026) and Mozilla (NSS, bug 2084101) removed it. A JVM whose
+	 * {@code cacerts} still lists it would otherwise keep trusting whatever chains to it, including any hierarchy
+	 * eMudhra or an attacker with its keys builds there. The key hash is in the researchers' {@code roots.json}.
+	 * Not denied: {@code emSign Root TLS CA - G3} and {@code emSign Root CS CA - G3}, which issued the compromised
+	 * intermediates (those are already denied by key) but which no root program has acted on, and
+	 * {@code emSign Root CA - G1}, which Chrome only restricts by certificate issue date.
+	 */
+	static final Set<String> DISTRUSTED_ROOT_SPKI_SHA256 = Set.of("8D417DB2DD8BF5E3084D1E3F196D583849D81BDD4C00C70B9D39369E96B8C782" // emSign ECC Root CA - G3
 	);
 
 	/** The only domain whose certificates are pinned: ours, and everything under it. */
@@ -118,9 +135,10 @@ public final class TlsPolicy {
 		return conn;
 	}
 
-	/** Whether {@code cert}'s public key is on the deny-list. */
+	/** Whether {@code cert}'s public key is on the deny-list: a compromised intermediate or a distrusted root. */
 	static boolean isDenied(X509Certificate cert) {
-		return DENIED_SPKI_SHA256.contains(spkiSha256(cert));
+		String spki = spkiSha256(cert);
+		return DENIED_SPKI_SHA256.contains(spki) || DISTRUSTED_ROOT_SPKI_SHA256.contains(spki);
 	}
 
 	/** Throws if any certificate in {@code chain} is on the deny-list. */
@@ -128,8 +146,13 @@ public final class TlsPolicy {
 		if (chain == null)
 			return;
 		for (X509Certificate cert : chain) {
-			if (cert != null && isDenied(cert))
+			if (cert == null)
+				continue;
+			String spki = spkiSha256(cert);
+			if (DENIED_SPKI_SHA256.contains(spki))
 				throw new CertificateException("Untrusted CA key (compromised eMudhra intermediate): " + cert.getSubjectX500Principal().getName());
+			if (DISTRUSTED_ROOT_SPKI_SHA256.contains(spki))
+				throw new CertificateException("Untrusted root (removed from Chrome and Mozilla after the eMudhra incident): " + cert.getSubjectX500Principal().getName());
 		}
 	}
 

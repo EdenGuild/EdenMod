@@ -17,25 +17,66 @@ import java.security.cert.CertificateException;
 import java.security.cert.CertificateFactory;
 import java.security.cert.X509Certificate;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
-import java.util.stream.Collectors;
 import javax.net.ssl.SSLEngine;
 import javax.net.ssl.SSLException;
 import javax.net.ssl.X509ExtendedTrustManager;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import tel.eden.mod.TestResources;
 
 class TlsPolicyTest {
-	/**
-	 * Parses a PEM from a Java text block. Indentation is stripped line by line on purpose: the text
-	 * block keeps whatever indent the code formatter leaves between its content and its closing
-	 * delimiter, and JDK 21's PEM parser rejects a header line that starts with whitespace ("Empty
-	 * input") where JDK 25 accepts it - which once passed locally and failed in CI.
-	 */
-	private static X509Certificate parse(String pem) throws Exception {
-		String flat = pem.lines().map(String::strip).filter(line -> !line.isEmpty()).collect(Collectors.joining("\n", "", "\n"));
-		return (X509Certificate) CertificateFactory.getInstance("X.509").generateCertificate(new ByteArrayInputStream(flat.getBytes(StandardCharsets.US_ASCII)));
+	/** Every certificate of the PEM bundle {@code name} in {@code TlsPolicyTest/}; see the README there for where they come from. */
+	private static List<X509Certificate> certs(String name) throws Exception {
+		List<X509Certificate> out = new ArrayList<>();
+		for (var cert : CertificateFactory.getInstance("X.509").generateCertificates(new ByteArrayInputStream(TestResources.text(TlsPolicyTest.class, name).getBytes(StandardCharsets.US_ASCII)))) {
+			out.add((X509Certificate) cert);
+		}
+		return out;
+	}
+
+	/** The certificate in {@code bundle} with this subject CN, and this issuer CN when {@code issuerCn} is not null. */
+	private static X509Certificate pick(String bundle, String subjectCn, String issuerCn) throws Exception {
+		return certs(bundle).stream().filter(c -> c.getSubjectX500Principal().getName().contains("CN=" + subjectCn) && (issuerCn == null || c.getIssuerX500Principal().getName().contains("CN=" + issuerCn))).findFirst().orElseThrow(() -> new AssertionError("no " + subjectCn + " in " + bundle));
+	}
+
+	private static X509Certificate pinnedCa() throws Exception {
+		return pick("test-certs.pem", "Pinned Test CA", null);
+	}
+
+	private static X509Certificate rogueCa() throws Exception {
+		return pick("test-certs.pem", "Rogue Test CA", null);
+	}
+
+	/** The certificate for eden.tel that the pinned CA issued. */
+	private static X509Certificate goodLeaf() throws Exception {
+		return pick("test-certs.pem", "bridge.eden.tel", "Pinned Test CA");
+	}
+
+	/** A certificate for eden.tel that the rogue CA issued. */
+	private static X509Certificate rogueEdenLeaf() throws Exception {
+		return pick("test-certs.pem", "bridge.eden.tel", "Rogue Test CA");
+	}
+
+	private static X509Certificate rogueOtherLeaf() throws Exception {
+		return pick("test-certs.pem", "example.com", "Rogue Test CA");
+	}
+
+	/** A root whose compromised intermediates are denied but which itself must stay trusted. */
+	private static X509Certificate aaaRoot() throws Exception {
+		return pick("other-roots.pem", "AAA Certificate Services", null);
+	}
+
+	private static X509Certificate emsignEccRoot() throws Exception {
+		return pick("other-roots.pem", "emSign ECC Root CA - G3", null);
+	}
+
+	/** The 8 compromised eMudhra intermediates, one certificate per key. */
+	private static List<X509Certificate> deniedIntermediates() throws Exception {
+		return certs("denied-intermediates.pem");
 	}
 
 	/** Records whether the wrapped (default) trust manager was ever consulted. */
@@ -126,7 +167,7 @@ class TlsPolicyTest {
 
 	@Test
 	void theBuiltInPinsAreExactlyLetsEncryptsFourRoots() throws Exception {
-		Set<String> roots = pinTo(parse(PinnedCerts.ISRG_ROOT_X1), parse(PinnedCerts.ISRG_ROOT_X2), parse(PinnedCerts.ISRG_ROOT_YE), parse(PinnedCerts.ISRG_ROOT_YR));
+		Set<String> roots = pinTo(certs("isrg-roots.pem").toArray(new X509Certificate[0]));
 
 		assertEquals(4, roots.size());
 		assertEquals(roots, TlsPolicy.PINNED_ROOT_SPKI_SHA256);
@@ -143,18 +184,18 @@ class TlsPolicyTest {
 
 	@Test
 	void aCertificateIsInScopeByItsDnsNames() throws Exception {
-		assertTrue(TlsPolicy.coversDomain(parse(PinnedCerts.GOOD_LEAF), "eden.tel"));
-		assertTrue(TlsPolicy.coversDomain(parse(PinnedCerts.ROGUE_EDEN_LEAF), "eden.tel"));
-		assertFalse(TlsPolicy.coversDomain(parse(PinnedCerts.ROGUE_OTHER_LEAF), "eden.tel"));
-		assertFalse(TlsPolicy.coversDomain(parse(PinnedCerts.PINNED_CA), "eden.tel"));
+		assertTrue(TlsPolicy.coversDomain(goodLeaf(), "eden.tel"));
+		assertTrue(TlsPolicy.coversDomain(rogueEdenLeaf(), "eden.tel"));
+		assertFalse(TlsPolicy.coversDomain(rogueOtherLeaf(), "eden.tel"));
+		assertFalse(TlsPolicy.coversDomain(pinnedCa(), "eden.tel"));
 	}
 
 	@Test
 	void ourDomainPassesWhenItsChainLeadsToAPinnedRoot() throws Exception {
-		X509Certificate ca = parse(PinnedCerts.PINNED_CA);
+		X509Certificate ca = pinnedCa();
 		StoreTrustManager base = new StoreTrustManager();
 		X509ExtendedTrustManager policy = TlsPolicy.wrap(base, pinTo(ca), "eden.tel");
-		X509Certificate[] chain = {parse(PinnedCerts.GOOD_LEAF), ca};
+		X509Certificate[] chain = {goodLeaf(), ca};
 
 		policy.checkServerTrusted(chain, "ECDHE_ECDSA");
 		policy.checkServerTrusted(chain, "ECDHE_ECDSA", (Socket) null);
@@ -164,19 +205,19 @@ class TlsPolicyTest {
 
 	@Test
 	void ourDomainPassesWhenTheServerLeavesOutARootThatTheStoreHolds() throws Exception {
-		X509Certificate ca = parse(PinnedCerts.PINNED_CA);
+		X509Certificate ca = pinnedCa();
 		X509ExtendedTrustManager policy = TlsPolicy.wrap(new StoreTrustManager(ca), pinTo(ca), "eden.tel");
 
-		policy.checkServerTrusted(new X509Certificate[]{parse(PinnedCerts.GOOD_LEAF)}, "ECDHE_ECDSA");
+		policy.checkServerTrusted(new X509Certificate[]{goodLeaf()}, "ECDHE_ECDSA");
 	}
 
 	@Test
 	void aForgedCertificateForOurDomainIsRefusedEvenThoughTheDefaultStoreAcceptsIt() throws Exception {
-		X509Certificate pinned = parse(PinnedCerts.PINNED_CA);
-		X509Certificate rogue = parse(PinnedCerts.ROGUE_CA);
+		X509Certificate pinned = pinnedCa();
+		X509Certificate rogue = rogueCa();
 		StoreTrustManager base = new StoreTrustManager(rogue, pinned);
 		X509ExtendedTrustManager policy = TlsPolicy.wrap(base, pinTo(pinned), "eden.tel");
-		X509Certificate[] forged = {parse(PinnedCerts.ROGUE_EDEN_LEAF), rogue};
+		X509Certificate[] forged = {rogueEdenLeaf(), rogue};
 
 		assertThrows(CertificateException.class, () -> policy.checkServerTrusted(forged, "ECDHE_ECDSA"));
 		assertThrows(CertificateException.class, () -> policy.checkServerTrusted(forged, "ECDHE_ECDSA", (Socket) null));
@@ -185,27 +226,27 @@ class TlsPolicyTest {
 
 	@Test
 	void appendingAPinnedCertificateToAForgedChainDoesNotHelp() throws Exception {
-		X509Certificate pinned = parse(PinnedCerts.PINNED_CA);
-		X509Certificate rogue = parse(PinnedCerts.ROGUE_CA);
+		X509Certificate pinned = pinnedCa();
+		X509Certificate rogue = rogueCa();
 		X509ExtendedTrustManager policy = TlsPolicy.wrap(new StoreTrustManager(rogue, pinned), pinTo(pinned), "eden.tel");
 
-		for (X509Certificate[] chain : new X509Certificate[][]{{parse(PinnedCerts.ROGUE_EDEN_LEAF), rogue, pinned}, {parse(PinnedCerts.ROGUE_EDEN_LEAF), pinned, rogue}})
+		for (X509Certificate[] chain : new X509Certificate[][]{{rogueEdenLeaf(), rogue, pinned}, {rogueEdenLeaf(), pinned, rogue}})
 			assertThrows(CertificateException.class, () -> policy.checkServerTrusted(chain, "ECDHE_ECDSA"));
 	}
 
 	@Test
 	void otherHostsAreNotPinned() throws Exception {
-		X509Certificate rogue = parse(PinnedCerts.ROGUE_CA);
+		X509Certificate rogue = rogueCa();
 		StoreTrustManager base = new StoreTrustManager(rogue);
-		X509ExtendedTrustManager policy = TlsPolicy.wrap(base, pinTo(parse(PinnedCerts.PINNED_CA)), "eden.tel");
+		X509ExtendedTrustManager policy = TlsPolicy.wrap(base, pinTo(pinnedCa()), "eden.tel");
 
-		policy.checkServerTrusted(new X509Certificate[]{parse(PinnedCerts.ROGUE_OTHER_LEAF), rogue}, "ECDHE_ECDSA");
+		policy.checkServerTrusted(new X509Certificate[]{rogueOtherLeaf(), rogue}, "ECDHE_ECDSA");
 		assertEquals(1, base.serverChecks);
 	}
 
 	@Test
 	void theDefaultStoresVerdictStillComesFirst() throws Exception {
-		X509Certificate ca = parse(PinnedCerts.PINNED_CA);
+		X509Certificate ca = pinnedCa();
 		X509ExtendedTrustManager failing = new StoreTrustManager(ca) {
 			@Override
 			public void checkServerTrusted(X509Certificate[] chain, String authType) throws CertificateException {
@@ -214,17 +255,18 @@ class TlsPolicyTest {
 		};
 		X509ExtendedTrustManager policy = TlsPolicy.wrap(failing, pinTo(ca), "eden.tel");
 
-		CertificateException e = assertThrows(CertificateException.class, () -> policy.checkServerTrusted(new X509Certificate[]{parse(PinnedCerts.GOOD_LEAF), ca}, "ECDHE_ECDSA"));
+		CertificateException e = assertThrows(CertificateException.class, () -> policy.checkServerTrusted(new X509Certificate[]{goodLeaf(), ca}, "ECDHE_ECDSA"));
 		assertEquals("hostname mismatch", e.getMessage());
 	}
 
 	@Test
 	void denyListMatchesTheResearchersDataExactly() throws Exception {
-		assertEquals(8, BlacklistedCerts.INTERMEDIATES.length);
+		List<X509Certificate> denied = deniedIntermediates();
+		assertEquals(8, denied.size());
 		Set<String> keysInData = new HashSet<>();
-		for (String[] entry : BlacklistedCerts.INTERMEDIATES) {
-			String spki = TlsPolicy.spkiSha256(parse(entry[2]));
-			assertTrue(TlsPolicy.DENIED_SPKI_SHA256.contains(spki), entry[0] + " (" + entry[1] + ") is not denied: " + spki);
+		for (X509Certificate entry : denied) {
+			String spki = TlsPolicy.spkiSha256(entry);
+			assertTrue(TlsPolicy.DENIED_SPKI_SHA256.contains(spki), entry.getSubjectX500Principal() + " (" + entry.getIssuerX500Principal() + ") is not denied: " + spki);
 			keysInData.add(spki);
 		}
 		// Every key in the data is denied (above) and nothing else is: catches a typo'd or stray hash.
@@ -233,15 +275,38 @@ class TlsPolicyTest {
 	}
 
 	@Test
+	void theRootThatSignedTheCompromisedHierarchyIsDistrusted() throws Exception {
+		X509Certificate root = emsignEccRoot();
+		assertEquals(Set.of(TlsPolicy.spkiSha256(root)), TlsPolicy.DISTRUSTED_ROOT_SPKI_SHA256);
+		assertTrue(TlsPolicy.isDenied(root));
+
+		RecordingTrustManager base = new RecordingTrustManager();
+		X509ExtendedTrustManager policy = TlsPolicy.wrap(base);
+		X509Certificate[] chain = {goodLeaf(), root};
+		CertificateException e = assertThrows(CertificateException.class, () -> policy.checkServerTrusted(chain, "ECDHE_ECDSA"));
+		assertTrue(e.getMessage().contains("Untrusted root"), e.getMessage());
+		assertEquals(0, base.serverChecks, "rejected before the default trust manager is asked");
+	}
+
+	@Test
+	void theRootsThatIssuedTheCompromisedKeysAreNotDeniedThemselves() throws Exception {
+		// Only the compromised keys and the one root the browsers removed are denied; the deny-list does not widen to a whole operator.
+		for (X509Certificate entry : deniedIntermediates()) {
+			assertFalse(TlsPolicy.DISTRUSTED_ROOT_SPKI_SHA256.contains(TlsPolicy.spkiSha256(entry)));
+		}
+		assertFalse(TlsPolicy.isDenied(pinnedCa()));
+	}
+
+	@Test
 	void theCrossSigningRootItselfStaysTrusted() throws Exception {
 		// AAA Certificate Services still anchors legitimate Sectigo chains; only the compromised keys under it are denied.
-		assertFalse(TlsPolicy.isDenied(parse(BlacklistedCerts.AAA_ROOT)));
+		assertFalse(TlsPolicy.isDenied(aaaRoot()));
 	}
 
 	@Test
 	void rejectsAnyChainContainingADeniedKeyAndNeverConsultsTheDefaultStore() throws Exception {
-		X509Certificate denied = parse(BlacklistedCerts.INTERMEDIATES[0][2]);
-		X509Certificate innocent = parse(BlacklistedCerts.AAA_ROOT);
+		X509Certificate denied = deniedIntermediates().get(0);
+		X509Certificate innocent = aaaRoot();
 		RecordingTrustManager base = new RecordingTrustManager();
 		X509ExtendedTrustManager policy = TlsPolicy.wrap(base);
 
@@ -258,7 +323,7 @@ class TlsPolicyTest {
 
 	@Test
 	void passesCleanChainsThroughToTheDefaultTrustManager() throws Exception {
-		X509Certificate[] clean = {parse(BlacklistedCerts.AAA_ROOT)};
+		X509Certificate[] clean = {aaaRoot()};
 		RecordingTrustManager base = new RecordingTrustManager();
 		X509ExtendedTrustManager policy = TlsPolicy.wrap(base);
 
