@@ -624,7 +624,7 @@ public final class UpdateInstaller {
 	 *
 	 * @throws Unavailable when the list could not be had
 	 */
-	private List<X509Certificate> fetchTrustBundleCerts() throws Unavailable {
+	List<X509Certificate> fetchTrustBundleCerts() throws Unavailable {
 		try {
 			HttpResponse<String> resp = http.send(HttpRequest.newBuilder(URI.create(endpoints.trustBundle())).header("Accept", "application/json").header("User-Agent", "EdenMod-updater").timeout(Duration.ofSeconds(15)).GET().build(), HttpResponse.BodyHandlers.ofString());
 			if (resp.statusCode() != HTTP_OK) {
@@ -664,7 +664,7 @@ public final class UpdateInstaller {
 	 *
 	 * @throws Unavailable when the repository cannot be read
 	 */
-	private List<X509Certificate> fetchTrustedRootCerts() throws Unavailable {
+	List<X509Certificate> fetchTrustedRootCerts() throws Unavailable {
 		try {
 			int snapshot = tufMetaVersion(getText(endpoints.tuf() + "timestamp.json", TUF_METADATA_MAX_BYTES), "snapshot.json");
 			int targets = tufMetaVersion(getText(endpoints.tuf() + snapshot + ".snapshot.json", TUF_METADATA_MAX_BYTES), "targets.json");

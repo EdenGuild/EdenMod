@@ -31,6 +31,16 @@ if (allowMinecraftPrerelease && project.minecraft_version.toString() ==~ PRERELE
 		"is not in the standard format: <major>.<minor>.<patch>[-alpha|-beta|-rc.<n>]+<minecraft x.x or x.x.x>, for example 1.7.0+26.4 or 1.7.0-beta.1+26.4. " +
 		"Numbers have no leading zeros. (To build against a Minecraft pre-release locally, add -PallowMinecraftPrerelease=true; CI never allows it.)")
 }
+// Local only, for testing an update to a pre-release: -PofferPrereleaseUpdates=true (or the same line in ~/.gradle/gradle.properties)
+// bakes into the jar that its update check also considers alpha, beta and rc releases, which it never offers otherwise. Refused
+// when CI is set, so a jar that offers pre-releases to its players can never be released.
+boolean offerPrereleaseUpdates = findProperty('offerPrereleaseUpdates') == 'true'
+if (offerPrereleaseUpdates && System.getenv('CI')) {
+	throw new GradleException('offerPrereleaseUpdates is for local builds only and is refused when CI is set: a released jar must not offer pre-releases as updates.')
+}
+if (offerPrereleaseUpdates) {
+	logger.warn('EdenMod: this jar offers pre-releases as updates (offerPrereleaseUpdates). It is not releasable.')
+}
 version = fullVersion
 group = project.maven_group
 
@@ -142,8 +152,13 @@ tasks.withType(Test).configureEach {
 
 processResources {
 	inputs.property 'version', project.version
+	inputs.property 'offerPrereleaseUpdates', offerPrereleaseUpdates
 	filesMatching('fabric.mod.json') {
 		expand version: project.version
+	}
+	// Read by BuildFlags at run time; absent (tests, IDE runs) means every flag is off.
+	doLast {
+		new File(destinationDir, 'edenmod-build.properties').text = "offerPrereleaseUpdates=${offerPrereleaseUpdates}\n"
 	}
 }
 

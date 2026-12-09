@@ -16,7 +16,7 @@ class UpdateCheckerSelectTest {
 	}
 
 	private static Optional<UpdateInfo> select(List<Release> releases, String current, String running) {
-		return UpdateChecker.select(releases, current, running);
+		return UpdateChecker.select(releases, current, running, false);
 	}
 
 	@Test
@@ -65,6 +65,18 @@ class UpdateCheckerSelectTest {
 		assertTrue(select(List.of(release("1.7.0-beta.1+26.4", true)), "1.6.9+26.4", "26.4").isEmpty());
 		// Even when GitHub does not flag it, the name says it is one.
 		assertTrue(select(List.of(release("1.7.0-beta.1+26.4", false)), "1.6.9+26.4", "26.4").isEmpty());
+	}
+
+	@Test
+	void aJarBuiltToOfferPreReleasesOffersThemWithTheNewestFirst() {
+		List<Release> releases = List.of(release("1.7.0-beta.1+26.4", true), release("1.7.0-rc.1+26.4", true), release("1.6.9+26.4", false));
+		assertEquals("1.7.0-rc.1+26.4", UpdateChecker.select(releases, "1.6.8+26.4", "26.4", true).orElseThrow().version());
+		// A final release outranks its own pre-releases, and a pre-release is not offered over what is installed.
+		assertEquals("1.7.0+26.4", UpdateChecker.select(List.of(release("1.7.0-rc.1+26.4", true), release("1.7.0+26.4", false)), "1.6.8+26.4", "26.4", true).orElseThrow().version());
+		assertTrue(UpdateChecker.select(List.of(release("1.7.0-beta.1+26.4", true)), "1.7.0-beta.2+26.4", "26.4", true).isEmpty());
+		// Still only the standard format, and still only releases that run on this Minecraft are installable.
+		assertTrue(UpdateChecker.select(List.of(release("1.7.0-beta1+26.4", true)), "1.6.8+26.4", "26.4", true).isEmpty());
+		assertFalse(UpdateChecker.select(List.of(release("1.7.0-beta.1+26.4", true)), "1.6.8+1.21.11", "1.21.11", true).orElseThrow().installableOn("1.21.11"));
 	}
 
 	@Test

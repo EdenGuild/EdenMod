@@ -1,0 +1,47 @@
+name: live canary
+
+# Checks that need the real internet, run weekly so a change outside our control is noticed before players do.
+#  - Attestations: the newest EdenMod releases are verified the way a player's game does on a fresh install (real GitHub
+#    attestation API, Fulcio trust bundle and TUF repository, empty cache). The offline tests replay the certificate rotation
+#    of November 2026 with real data, but only a live check notices the next change (a new intermediate, a different trust
+#    bundle or TUF layout, a new attestation format).
+#  - Fulcio root: neither the Fulcio trust bundle nor GitHub's TUF trusted root names a root other than the committed one,
+#    so a replaced or added root is noticed before anything is signed under it.
+#  - TLS: every root Let's Encrypt publishes is one TlsPolicy pins (an announced root is noticed before they issue from it),
+#    and the chain bridge.eden.tel serves today passes the pin.
+# A failing run emails the repository's admins; that is the alarm. Nothing here changes the repository.
+
+on:
+  schedule:
+    - cron: '41 5 * * 1'   # Mondays, 05:41 UTC
+  workflow_dispatch:
+  push:
+    branches: [master]
+    paths:
+      - 'src/tel/eden/mod/update/**'
+      - 'test/tel/eden/mod/update/**'
+      - 'src/tel/eden/mod/net/TlsPolicy.java'
+      - 'test/tel/eden/mod/net/LiveTlsCanaryTest.java'
+      - '.github/workflows/live-canary.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  canary:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Run the live checks
+        env:
+          EDENMOD_LIVE_CANARY: '1'
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          chmod +x ./gradlew
+          ./gradlew test --tests '*LiveAttestationCanaryTest' --tests '*LiveTlsCanaryTest' --tests '*LiveFulcioRootCanaryTest' -x spotlessApply -x spotlessCheck --no-daemon --stacktrace

@@ -60,10 +60,15 @@ public final class UpdateChecker {
 	 * The release to offer, or empty if there is nothing newer. Looks at every newer release, not only GitHub's "latest": the
 	 * newest one built for this Minecraft version is offered for install; if the only newer releases are for another
 	 * Minecraft version, the newest of those is returned so the player can be told, with {@link UpdateInfo#installableOn}
-	 * false. Only releases named in the standard format ({@link EdenVersion}) are considered, and only when the installed
+	 * false. Pre-releases are not offered (unless the jar was built with {@code -PofferPrereleaseUpdates=true}). Only releases named in the standard format ({@link EdenVersion}) are considered, and only when the installed
 	 * version is one too (a development build has no version to compare).
 	 */
 	static Optional<UpdateInfo> select(List<Release> releases, String current, String runningMinecraft) {
+		return select(releases, current, runningMinecraft, BuildFlags.offerPrereleaseUpdates());
+	}
+
+	/** As above; {@code offerPrereleases} also admits alpha, beta and rc releases (a local build flag, see {@link BuildFlags}). */
+	static Optional<UpdateInfo> select(List<Release> releases, String current, String runningMinecraft, boolean offerPrereleases) {
 		Optional<EdenVersion> installed = EdenVersion.parse(current);
 		if (installed.isEmpty()) {
 			return Optional.empty();
@@ -74,7 +79,7 @@ public final class UpdateChecker {
 			// The version's text ends up in chat, so only the standard format is let through. GitHub's own pre-release flag
 			// is honoured on top of the name.
 			Optional<EdenVersion> version = EdenVersion.parse(release.version());
-			if (version.isPresent() && !release.prerelease() && release.jarUrl() != null && !version.get().isPreRelease() && version.get().compareTo(installed.get()) > 0) {
+			if (version.isPresent() && (offerPrereleases || !release.prerelease() && !version.get().isPreRelease()) && release.jarUrl() != null && version.get().compareTo(installed.get()) > 0) {
 				newer.add(version.get());
 				byVersion.put(version.get(), release);
 			}

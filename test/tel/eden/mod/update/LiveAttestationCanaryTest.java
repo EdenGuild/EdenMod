@@ -25,10 +25,10 @@ import org.junit.jupiter.api.io.TempDir;
  *
  * <p>It takes the newest published releases of EdenMod and verifies each one's attestation the way a player's game does on a
  * fresh install: the real endpoints, an empty {@code edenmod/} folder, no cache. Every one must verify. It needs the network
- * and is rate-limited by GitHub, so it only runs when {@code EDENMOD_LIVE_ATTESTATION=1}; the {@code attestation canary}
+ * and is rate-limited by GitHub, so it only runs when {@code EDENMOD_LIVE_CANARY=1}; the {@code live canary}
  * workflow runs it every week and on changes to the updater, and the failure email is the alarm.
  */
-@EnabledIfEnvironmentVariable(named = "EDENMOD_LIVE_ATTESTATION", matches = "1")
+@EnabledIfEnvironmentVariable(named = "EDENMOD_LIVE_CANARY", matches = "1")
 class LiveAttestationCanaryTest {
 	private static final int RELEASES_CHECKED = 5;
 
