@@ -37,11 +37,13 @@ public final class Updates {
 	// CI alarm gives plenty of runway, but we also warn in-game so players who auto-update
 	// don't let the cert silently expire on versions that aren't built yet.
 	private volatile boolean pendingFulcioCertExpiringSoonWarning;
-	// Set when boot-time attestation fails — jar hash has no GitHub attestation, which
-	// means the jar is either unofficial or has been tampered with.
-	private volatile boolean pendingBootAttestationFailed;
-	// Guards the one-shot attestation-failure report to the bridge (sent on first connect
-	// after a failed boot check; skipped if attestation passed or was never run).
+	// The boot-time attestation outcome when it was not a clean pass: TAMPERED means GitHub has no
+	// valid attestation for this jar (unofficial or tampered with), INCONCLUSIVE that the check could
+	// not be completed (GitHub unreachable etc.). Null until the boot check has run, and after a pass.
+	private volatile UpdateInstaller.BootAttestation bootAttestationProblem;
+	// Guards the one-shot in-game notice for it.
+	private volatile boolean bootAttestationNoticeShown;
+	// Guards the one-shot report to the bridge (sent on first connect after the problem).
 	private volatile boolean attestationFailureReported;
 
 	Updates(EdenModClient mod) {
@@ -89,17 +91,27 @@ public final class Updates {
 			long d = UpdateChecker.fulcioCertDaysLeft();
 			mod.display(() -> Component.literal("[EdenMod] WARNING: The update verification cert expires in " + d + " days — " + "run /eden update to upgrade EdenMod before Sigstore verification is lost.").withStyle(ChatFormatting.RED));
 		}
-		if (pendingBootAttestationFailed && client.player != null) {
-			pendingBootAttestationFailed = false;
-			mod.display(() -> Component.empty().append(Component.literal("[EdenMod] ").withStyle(ChatFormatting.RED)).append(Component.literal("WARNING: ").withStyle(Style.EMPTY.withColor(ChatFormatting.RED).withBold(true))).append(Component.literal("This mod jar could not be verified against any official EdenMod release — it may have been tampered with. Try restarting your game, then if the issue persists, reinstall EdenMod from the official releases. If it still remains, contact FadeDave.").withStyle(ChatFormatting.RED)));
+		UpdateInstaller.BootAttestation problem = bootAttestationProblem;
+		if (problem != null && !bootAttestationNoticeShown && client.player != null) {
+			bootAttestationNoticeShown = true;
+			mod.display(() -> bootAttestationNotice(problem));
 		}
+	}
+
+	private static Component bootAttestationNotice(UpdateInstaller.BootAttestation problem) {
+		Component prefix = Component.literal("[EdenMod] ").withStyle(ChatFormatting.RED);
+		if (problem.status() == UpdateInstaller.BootAttestation.Status.INCONCLUSIVE) {
+			return Component.empty().append(prefix).append(Component.literal("Could not verify this mod jar against the official EdenMod releases (" + problem.reason() + "). This is most likely a network problem and not a sign of tampering; it will be checked again next launch.").withStyle(ChatFormatting.YELLOW));
+		}
+		return Component.empty().append(prefix).append(Component.literal("WARNING: ").withStyle(Style.EMPTY.withColor(ChatFormatting.RED).withBold(true))).append(Component.literal("This mod jar could not be verified against any official EdenMod release — it may have been tampered with. Try restarting your game, then if the issue persists, reinstall EdenMod from the official releases. If it still remains, contact FadeDave.").withStyle(ChatFormatting.RED));
 	}
 
 	/** Verify this jar against the official releases off-thread; a failure is shown once in game. */
 	void startBootVerify() {
 		Thread bootVerify = new Thread(() -> {
-			if (!updateInstaller.verifyBootAttestation()) {
-				pendingBootAttestationFailed = true;
+			UpdateInstaller.BootAttestation result = updateInstaller.verifyBootAttestation();
+			if (result.status() != UpdateInstaller.BootAttestation.Status.VERIFIED) {
+				bootAttestationProblem = result;
 			}
 		}, "edenmod-boot-verify");
 		bootVerify.setDaemon(true);
@@ -201,17 +213,17 @@ public final class Updates {
 		thread.start();
 	}
 
-	/** Report a failed boot attestation to the bridge, once per session, on the first connect with a standing. */
+	/** Report a tampered or inconclusive boot attestation to the bridge, once per session, on the first connect with a standing. */
 	void reportAttestationFailure() {
 		if (attestationFailureReported) {
 			return;
 		}
-		String failedSha = updateInstaller.bootAttestationFailureSha();
-		if (failedSha != null) {
+		UpdateInstaller.BootAttestation problem = bootAttestationProblem;
+		if (problem != null && problem.sha() != null) {
 			attestationFailureReported = true;
 			BridgeWebSocketClient current = mod.socket;
 			if (current != null) {
-				current.sendAttestationFailure(failedSha);
+				current.sendAttestationFailure(problem.sha(), problem.status() == UpdateInstaller.BootAttestation.Status.INCONCLUSIVE ? "inconclusive" : "tampered", problem.reason());
 			}
 		}
 	}

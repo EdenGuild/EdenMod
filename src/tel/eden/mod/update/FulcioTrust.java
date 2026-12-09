@@ -10,11 +10,11 @@ import java.util.Base64;
 /**
  * Embedded GitHub Fulcio trust anchor used to verify GitHub artifact attestations.
  *
- * <p>Only the root cert is committed ({@code fulcio_root.b64} — Internal Services Root,
- * expires 2033-08-04). Intermediate certs (l1, l2) are fetched at runtime from
- * {@code fulcio.githubapp.com/api/v2/trustBundle}, verified against this root, and cached
- * in the user's {@code edenmod/} directory. This avoids the need to update the mod when
- * intermediates rotate (l2 rotates annually).
+ * <p>Only the root cert is trusted ({@code fulcio_root.b64} — Internal Services Root,
+ * expires 2033-08-04). The intermediates (l1, l2) are never committed: they are plain input to chain building,
+ * fetched on demand from GitHub (its Fulcio trust bundle for the current ones, its TUF repository for the whole
+ * history, which releases signed before a rotation need) and cached in the user's {@code edenmod/} directory.
+ * A certificate counts only if its signature chains to this root, so where it came from does not matter.
  *
  * <p>All expiry checks are purely local (wall clock vs. embedded cert {@code notAfter})
  * and cannot be induced by a network attacker.

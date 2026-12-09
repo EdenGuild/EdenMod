@@ -1576,7 +1576,7 @@ public final class BridgeWebSocketClient {
 	}
 
 	/** Report that the running jar failed its boot-time Sigstore attestation check. */
-	public void sendAttestationFailure(String sha) {
+	public void sendAttestationFailure(String sha, String status, String reason) {
 		WebSocket current = socket;
 		if (current == null) {
 			return;
@@ -1584,6 +1584,12 @@ public final class BridgeWebSocketClient {
 		JsonObject obj = new JsonObject();
 		obj.addProperty("type", "attestationFailure");
 		obj.addProperty("sha", sha);
+		// "tampered": GitHub has no valid attestation for the jar. "inconclusive": the check could not
+		// be completed. Servers that predate these fields treat every report as tampered.
+		obj.addProperty("status", status);
+		if (reason != null) {
+			obj.addProperty("reason", reason);
+		}
 		enqueueSend(current, obj);
 	}
 

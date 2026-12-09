@@ -5,6 +5,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -20,6 +21,7 @@ import java.security.cert.CertificateFactory;
 import java.security.cert.X509Certificate;
 import java.security.interfaces.ECPublicKey;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Collection;
 import java.util.Date;
@@ -58,22 +60,76 @@ public final class UpdateInstaller {
 	private static final EdenLogger LOGGER = EdenLogger.get();
 	private static final String MOD_ID = "edenmod";
 	private static final int HTTP_OK = 200;
-	private static final String ATTESTATION_API = "https://api.github.com/repos/EdenGuild/EdenMod/attestations/sha256:";
-	/** GitHub's Fulcio instance — provides the intermediate cert chain in PEM format. */
-	private static final String FULCIO_TRUST_BUNDLE_URL = "https://fulcio.githubapp.com/api/v2/trustBundle";
-
-	private final HttpClient http = TlsPolicy.newHttpClientBuilder().connectTimeout(Duration.ofSeconds(10)).followRedirects(HttpClient.Redirect.NORMAL).build();
+	private static final int HTTP_FORBIDDEN = 403;
+	private static final int HTTP_NOT_FOUND = 404;
+	private static final int HTTP_REQUEST_TIMEOUT = 408;
+	private static final int HTTP_TOO_MANY_REQUESTS = 429;
+	private static final int HTTP_SERVER_ERROR = 500;
 
 	/**
-	 * The SHA-256 hex of the running jar when boot attestation failed, or {@code null} if
-	 * attestation passed (or was skipped). Set once by the boot-verify thread; read by
-	 * {@link tel.eden.mod.EdenModClient} when the bridge connects to report the failure.
+	 * Where the attestation check asks. Tests point these at a local server; in the game they are GitHub's.
+	 *
+	 * @param attestationApi the attestations of a jar hash: this URL followed by the hex digest
+	 * @param trustBundle GitHub's Fulcio instance, which lists the current intermediate certificates (PEM)
+	 * @param tuf GitHub's TUF repository, which keeps every intermediate certificate GitHub has used; with a trailing slash
 	 */
-	private volatile String bootAttestationFailureSha;
+	record Endpoints(String attestationApi, String trustBundle, String tuf) {
+		static final Endpoints GITHUB = new Endpoints("https://api.github.com/repos/EdenGuild/EdenMod/attestations/sha256:", "https://fulcio.githubapp.com/api/v2/trustBundle", "https://tuf-repo.github.com/");
+	}
 
-	/** The SHA-256 of the running jar when boot attestation failed, or {@code null} if it passed. */
-	public String bootAttestationFailureSha() {
-		return bootAttestationFailureSha;
+	private final HttpClient http;
+	private final Endpoints endpoints;
+
+	public UpdateInstaller() {
+		this(TlsPolicy.newHttpClientBuilder().connectTimeout(Duration.ofSeconds(10)).followRedirects(HttpClient.Redirect.NORMAL).build(), Endpoints.GITHUB);
+	}
+
+	UpdateInstaller(HttpClient http, Endpoints endpoints) {
+		this.http = http;
+		this.endpoints = endpoints;
+	}
+
+	/**
+	 * What the boot attestation check concluded.
+	 *
+	 * <ul>
+	 *   <li>{@code VERIFIED} — vouched for by an official attestation, or the check does not apply
+	 *       (dev classpath, expired root).
+	 *   <li>{@code TAMPERED} — GitHub answered and the jar is not vouched for: possibly tampered with.
+	 *   <li>{@code INCONCLUSIVE} — the check could not be completed (GitHub unreachable, rate limited,
+	 *       local I/O trouble). Says nothing about the jar; it is retried on the next launch.
+	 * </ul>
+	 *
+	 * @param sha SHA-256 hex of the running jar, or {@code null} if it could not be hashed
+	 * @param reason short human-readable cause for {@code TAMPERED}/{@code INCONCLUSIVE}, else {@code null}
+	 */
+	public record BootAttestation(Status status, String sha, String reason) {
+		public enum Status {
+			VERIFIED, TAMPERED, INCONCLUSIVE
+		}
+
+		static BootAttestation verified(String sha) {
+			return new BootAttestation(Status.VERIFIED, sha, null);
+		}
+
+		static BootAttestation tampered(String sha, String reason) {
+			return new BootAttestation(Status.TAMPERED, sha, reason);
+		}
+
+		static BootAttestation inconclusive(String sha, String reason) {
+			return new BootAttestation(Status.INCONCLUSIVE, sha, reason);
+		}
+	}
+
+	/** Longest reason we send to the bridge or show in game. */
+	static final int MAX_REASON_LENGTH = 200;
+
+	private static String shorten(String reason) {
+		if (reason == null || reason.isBlank()) {
+			return "unknown";
+		}
+		String flat = reason.replaceAll("\\s+", " ").trim();
+		return flat.length() <= MAX_REASON_LENGTH ? flat : flat.substring(0, MAX_REASON_LENGTH - 1) + "…";
 	}
 
 	/** Outcome of a download-and-stage attempt. */
@@ -180,27 +236,17 @@ public final class UpdateInstaller {
 			LOGGER.warn("Embedded Fulcio root cert has EXPIRED — falling back to hash-only attestation (update the mod!)");
 		}
 
-		// 3. Fetch the attestation bundle.
-		JsonObject bundle;
+		// 3. Fetch the attestation bundles. A missing attestation is a hard rejection;
+		// so is being unable to ask, because we won't install what we couldn't check.
+		List<JsonObject> bundles;
 		try {
-			HttpResponse<String> resp = http.send(HttpRequest.newBuilder(URI.create(ATTESTATION_API + hex)).header("Accept", "application/vnd.github+json").header("X-GitHub-Api-Version", "2022-11-28").header("User-Agent", "EdenMod-updater").timeout(Duration.ofSeconds(15)).GET().build(), HttpResponse.BodyHandlers.ofString());
-			if (resp.statusCode() != HTTP_OK) {
-				LOGGER.warn("Attestation API returned HTTP {} for edenmod-{}.jar", resp.statusCode(), version);
-				return false;
-			}
-			JsonObject body = JsonParser.parseString(resp.body()).getAsJsonObject();
-			JsonArray attestations = body.has("attestations") ? body.getAsJsonArray("attestations") : null;
-			if (attestations == null || attestations.isEmpty()) {
-				LOGGER.warn("No attestation found for edenmod-{}.jar (sha256={})", version, hex);
-				return false;
-			}
-			bundle = attestations.get(0).getAsJsonObject().getAsJsonObject("bundle");
-		} catch (InterruptedException e) {
-			Thread.currentThread().interrupt();
-			LOGGER.warn("Attestation check interrupted for edenmod-{}.jar", version);
+			bundles = fetchAttestationBundles(hex, version);
+		} catch (Unavailable e) {
+			LOGGER.warn("Could not check the attestation for edenmod-{}.jar: {}", version, e.getMessage());
 			return false;
-		} catch (Exception e) {
-			LOGGER.warn("Attestation fetch failed for edenmod-{}.jar", version, e);
+		}
+		if (bundles.isEmpty()) {
+			LOGGER.warn("No attestation found for edenmod-{}.jar (sha256={})", version, hex);
 			return false;
 		}
 
@@ -212,13 +258,14 @@ public final class UpdateInstaller {
 
 		// 4b. Full Sigstore verification — hard reject on any failure, no fallback.
 		try {
-			Path edenDir = bundleSavePath.getParent();
-			X509Certificate[] chain = resolveIntermediates(edenDir, bundle);
-			verifySigstoreBundle(bundle, hex, version, chain);
+			JsonObject verified = verifyAnyBundle(bundles, hex, version, bundleSavePath.getParent());
 			LOGGER.info("Attestation verified for edenmod-{}.jar (sha256={})", version, hex);
-			saveBundle(bundle, bundleSavePath);
+			saveBundle(verified, bundleSavePath);
 			return true;
-		} catch (Exception e) {
+		} catch (Unavailable e) {
+			LOGGER.warn("Could not complete the Sigstore check for edenmod-{}.jar: {}", version, e.getMessage());
+			return false;
+		} catch (SecurityException e) {
 			LOGGER.warn("Sigstore verification FAILED for edenmod-{}.jar: {}", version, e.getMessage());
 			return false;
 		}
@@ -240,130 +287,251 @@ public final class UpdateInstaller {
 	 *   <li>Hash the running jar.
 	 *   <li>Sweep stale attestation files left from older versions.
 	 *   <li>If the bundle file exists, re-verify locally (no network for the bundle;
-	 *       intermediates are loaded from disk cache or fetched once if missing).
+	 *       the bundled Fulcio intermediates are used, and GitHub's trust bundle is asked
+	 *       only if the signer's issuer is not among them).
 	 *   <li>If not, fetch the bundle from GitHub by hash, verify, and save it.
 	 * </ol>
 	 *
-	 * <p>The only non-failure returns are: not running from a jar (dev classpath),
-	 * version unknown, or the embedded Fulcio root has actually expired. All other
-	 * failures are hard.
-	 *
-	 * @return {@code false} when verification failed; {@code true} on success or
-	 *     the narrow set of skip conditions above
+	 * <p>Never throws. {@link BootAttestation.Status#TAMPERED} only when GitHub answered and the jar
+	 * is not vouched for; {@link BootAttestation.Status#INCONCLUSIVE} when the check could not be
+	 * completed (nothing is saved, so the next launch asks again).
 	 */
-	public boolean verifyBootAttestation() {
+	public BootAttestation verifyBootAttestation() {
 		Path jar = currentJar();
 		if (jar == null) {
 			LOGGER.debug("Not running from a jar — skipping boot attestation check");
-			return true;
+			return BootAttestation.verified(null);
 		}
 		String version = UpdateChecker.currentVersion();
 		if (version == null) {
-			return true;
+			return BootAttestation.verified(null);
 		}
-		Path edenDir = FabricLoader.getInstance().getGameDir().resolve("edenmod");
-		try {
-			Files.createDirectories(edenDir);
-		} catch (IOException e) {
-			LOGGER.warn("Boot attestation: could not create edenmod dir", e);
-			return false;
-		}
-		sweepOldAttestations(edenDir, version);
 
 		String hex;
 		try {
 			hex = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(jar)));
 		} catch (Exception e) {
 			LOGGER.warn("Boot attestation: failed to hash edenmod-{}.jar", version, e);
-			return true;
+			return BootAttestation.inconclusive(null, "could not read the jar: " + e);
 		}
+
+		Path edenDir = FabricLoader.getInstance().getGameDir().resolve("edenmod");
+		try {
+			Files.createDirectories(edenDir);
+		} catch (IOException e) {
+			LOGGER.warn("Boot attestation: could not create edenmod dir", e);
+			return BootAttestation.inconclusive(hex, "could not create the edenmod directory: " + e);
+		}
+		sweepOldAttestations(edenDir, version);
 
 		Path bundlePath = edenDir.resolve("edenmod-" + version + "-attestation.json");
 		if (!Files.isRegularFile(bundlePath)) {
-			// No cached bundle yet — must fetch from GitHub (network). Retry a few times
-			// so a transient connection error doesn't immediately show the tamper warning.
+			// No saved bundle yet — fetch from GitHub (network). Retry a few times, because a
+			// connection hiccup says nothing about the jar.
 			int maxAttempts = 3;
+			String lastReason = "unknown";
 			for (int attempt = 1; attempt <= maxAttempts; attempt++) {
-				if (fetchVerifyAndSaveBundle(bundlePath, hex, version)) {
-					return true;
+				try {
+					if (fetchVerifyAndSaveBundle(bundlePath, hex, version)) {
+						return BootAttestation.verified(hex);
+					}
+					return BootAttestation.tampered(hex, "GitHub has no valid attestation for this jar");
+				} catch (Unavailable e) {
+					lastReason = e.getMessage();
+					LOGGER.info("Boot attestation attempt {}/{} inconclusive: {}", attempt, maxAttempts, lastReason);
 				}
 				if (attempt < maxAttempts) {
-					LOGGER.info("Boot attestation attempt {}/{} failed — retrying in 5s", attempt, maxAttempts);
 					try {
 						Thread.sleep(5_000L);
 					} catch (InterruptedException ie) {
 						Thread.currentThread().interrupt();
-						bootAttestationFailureSha = hex;
-						return false;
+						return BootAttestation.verified(hex);
 					}
 				}
 			}
-			bootAttestationFailureSha = hex;
-			return false;
+			// Still no answer: GitHub or the network is out of reach. Not evidence against the jar,
+			// so it is reported as inconclusive rather than tampered. Nothing is saved, so the next
+			// launch tries again.
+			LOGGER.warn("Boot attestation INCONCLUSIVE for edenmod-{}.jar: {} — will retry next launch", version, lastReason);
+			return BootAttestation.inconclusive(hex, shorten(lastReason));
 		}
 
-		// Bundle already on disk — verify locally; intermediates loaded from cache or fetched once.
+		// Bundle already on disk — verify locally; the network is only touched if the signing
+		// certificate's issuer is not among the known GitHub Fulcio intermediates.
 		if (FulcioTrust.isRootExpired()) {
 			LOGGER.warn("Fulcio root expired — skipping boot attestation check");
-			return true;
+			return BootAttestation.verified(hex);
 		}
 		try {
 			JsonObject bundle = JsonParser.parseString(Files.readString(bundlePath, StandardCharsets.UTF_8)).getAsJsonObject();
-			X509Certificate[] chain = resolveIntermediates(edenDir, bundle);
-			verifySigstoreBundle(bundle, hex, version, chain);
+			verifyAnyBundle(List.of(bundle), hex, version, edenDir);
 			LOGGER.info("Boot attestation verified for edenmod-{}.jar (sha256={})", version, hex);
-			return true;
+			return BootAttestation.verified(hex);
+		} catch (Unavailable e) {
+			LOGGER.warn("Boot attestation INCONCLUSIVE for edenmod-{}.jar: {} — will retry next launch", version, e.getMessage());
+			return BootAttestation.inconclusive(hex, shorten(e.getMessage()));
 		} catch (Exception e) {
 			LOGGER.warn("Boot attestation FAILED for edenmod-{}.jar: {}", version, e.getMessage());
-			bootAttestationFailureSha = hex;
-			return false;
+			return BootAttestation.tampered(hex, shorten(e.getMessage()));
 		}
 	}
 
 	/**
-	 * Fetch the attestation bundle from GitHub by hash, verify it, and save it.
-	 * The only non-failure return is a passed verification or an expired Fulcio root.
-	 * Network errors, missing attestations, and verification failures all return false.
+	 * Fetch the attestation bundles from GitHub by hash, verify one, and save it.
+	 *
+	 * @return {@code true} when verified (or the Fulcio root has expired, which degrades the
+	 *     check to nothing); {@code false} when GitHub answered and the jar is not vouched for
+	 * @throws Unavailable when the question could not be answered at all (network, rate limit,
+	 *     GitHub outage) — the caller must not treat that as a verdict on the jar
 	 */
-	private boolean fetchVerifyAndSaveBundle(Path bundlePath, String hex, String version) {
+	boolean fetchVerifyAndSaveBundle(Path bundlePath, String hex, String version) throws Unavailable {
 		if (FulcioTrust.isRootExpired()) {
 			LOGGER.warn("Fulcio root expired — skipping attestation fetch for edenmod-{}.jar", version);
 			return true;
 		}
 		LOGGER.info("No attestation bundle for edenmod-{}.jar — fetching from GitHub (sha256={})...", version, hex);
-		JsonObject bundle;
-		try {
-			HttpResponse<String> resp = http.send(HttpRequest.newBuilder(URI.create(ATTESTATION_API + hex)).header("Accept", "application/vnd.github+json").header("X-GitHub-Api-Version", "2022-11-28").header("User-Agent", "EdenMod-updater").timeout(Duration.ofSeconds(15)).GET().build(), HttpResponse.BodyHandlers.ofString());
-			if (resp.statusCode() != HTTP_OK) {
-				LOGGER.warn("No GitHub attestation for edenmod-{}.jar (HTTP {}, sha256={}) — jar may not be an official release", version, resp.statusCode(), hex);
-				return false;
-			}
-			JsonObject body = JsonParser.parseString(resp.body()).getAsJsonObject();
-			JsonArray attestations = body.has("attestations") ? body.getAsJsonArray("attestations") : null;
-			if (attestations == null || attestations.isEmpty()) {
-				LOGGER.warn("No GitHub attestation found for edenmod-{}.jar (sha256={}) — jar may not be an official release", version, hex);
-				return false;
-			}
-			bundle = attestations.get(0).getAsJsonObject().getAsJsonObject("bundle");
-		} catch (InterruptedException e) {
-			Thread.currentThread().interrupt();
-			LOGGER.warn("Boot attestation fetch interrupted for edenmod-{}.jar — verification failed", version);
-			return false;
-		} catch (Exception e) {
-			LOGGER.warn("Boot attestation fetch failed for edenmod-{}.jar — verification failed: {}", version, e.getMessage());
+		List<JsonObject> bundles = fetchAttestationBundles(hex, version);
+		if (bundles.isEmpty()) {
+			LOGGER.warn("No GitHub attestation found for edenmod-{}.jar (sha256={}) — jar may not be an official release", version, hex);
 			return false;
 		}
 		try {
-			Path edenDir = bundlePath.getParent();
-			X509Certificate[] chain = resolveIntermediates(edenDir, bundle);
-			verifySigstoreBundle(bundle, hex, version, chain);
+			JsonObject verified = verifyAnyBundle(bundles, hex, version, bundlePath.getParent());
 			LOGGER.info("Boot attestation verified for edenmod-{}.jar (sha256={})", version, hex);
-			saveBundle(bundle, bundlePath);
+			saveBundle(verified, bundlePath);
 			return true;
-		} catch (Exception e) {
+		} catch (SecurityException e) {
 			LOGGER.warn("Boot attestation FAILED for edenmod-{}.jar: {}", version, e.getMessage());
 			return false;
 		}
+	}
+
+	/** The attestation could not be checked for a reason that says nothing about the jar. */
+	static final class Unavailable extends Exception {
+		Unavailable(String message) {
+			super(message);
+		}
+	}
+
+	/**
+	 * Asks GitHub for the attestations of a jar hash.
+	 *
+	 * @return the bundles, empty when GitHub has none for this hash (a definitive answer)
+	 * @throws Unavailable on network errors, rate limiting, GitHub 5xx or an unreadable reply
+	 */
+	List<JsonObject> fetchAttestationBundles(String hex, String version) throws Unavailable {
+		HttpResponse<String> resp;
+		try {
+			resp = http.send(HttpRequest.newBuilder(URI.create(endpoints.attestationApi() + hex)).header("Accept", "application/vnd.github+json").header("X-GitHub-Api-Version", "2022-11-28").header("User-Agent", "EdenMod-updater").timeout(Duration.ofSeconds(15)).GET().build(), HttpResponse.BodyHandlers.ofString());
+		} catch (InterruptedException e) {
+			Thread.currentThread().interrupt();
+			throw new Unavailable("interrupted");
+		} catch (IOException | RuntimeException e) {
+			throw new Unavailable("attestation fetch failed: " + e);
+		}
+		int code = resp.statusCode();
+		if (code == HTTP_NOT_FOUND) {
+			return List.of();
+		}
+		if (code != HTTP_OK) {
+			boolean transientStatus = code == HTTP_FORBIDDEN || code == HTTP_REQUEST_TIMEOUT || code == HTTP_TOO_MANY_REQUESTS || code >= HTTP_SERVER_ERROR;
+			if (transientStatus) {
+				throw new Unavailable("attestation API returned HTTP " + code + " for edenmod-" + version + ".jar");
+			}
+			LOGGER.warn("Attestation API returned HTTP {} for edenmod-{}.jar", code, version);
+			return List.of();
+		}
+		try {
+			JsonObject body = JsonParser.parseString(resp.body()).getAsJsonObject();
+			JsonArray attestations = body.has("attestations") ? body.getAsJsonArray("attestations") : null;
+			List<JsonObject> bundles = new ArrayList<>();
+			if (attestations != null) {
+				for (var el : attestations) {
+					JsonObject bundle = el.getAsJsonObject().getAsJsonObject("bundle");
+					if (bundle != null) {
+						bundles.add(bundle);
+					}
+				}
+			}
+			return bundles;
+		} catch (RuntimeException e) {
+			throw new Unavailable("unreadable attestation API reply: " + e);
+		}
+	}
+
+	/**
+	 * Verifies the first bundle that checks out.
+	 *
+	 * @return the verified bundle
+	 * @throws SecurityException when every bundle was checked and none vouches for the jar
+	 * @throws Unavailable when nothing verified and a check was cut short by the network
+	 */
+	JsonObject verifyAnyBundle(List<JsonObject> bundles, String hex, String version, Path edenDir) throws Unavailable {
+		Unavailable unavailable = null;
+		SecurityException rejected = null;
+		for (JsonObject bundle : bundles) {
+			try {
+				verifyBundle(bundle, hex, version, edenDir);
+				return bundle;
+			} catch (Unavailable e) {
+				unavailable = e;
+			} catch (SecurityException e) {
+				rejected = e;
+			}
+		}
+		if (unavailable != null) {
+			throw unavailable;
+		}
+		throw rejected != null ? rejected : new SecurityException("no attestation bundle to verify");
+	}
+
+	/**
+	 * Verifies one bundle. The certificates to chain the signer to the root come from, in order of cost: what this install
+	 * already knows (an earlier run's cache, the bundle itself), GitHub's current Fulcio trust bundle, and GitHub's TUF
+	 * repository, which keeps every intermediate GitHub has ever used. The last is what a release signed before a rotation
+	 * needs: its attestation is permanent and names the intermediate of its day. The network is only asked when the
+	 * cheaper source has not been enough, and what a verification needed is cached for the next run.
+	 */
+	private void verifyBundle(JsonObject bundle, String hex, String version, Path edenDir) throws Unavailable {
+		List<X509Certificate> pool = localIntermediates(edenDir, bundle);
+		Unavailable cutShort = null;
+		for (int step = 0; step <= 2; step++) {
+			if (step > 0) {
+				// A source that cannot be reached does not end the search: the next one may hold the certificate.
+				try {
+					if (step == 1) {
+						LOGGER.info("Signing certificate's issuer is not known here — asking {}", endpoints.trustBundle());
+						pool.addAll(fetchTrustBundleCerts());
+					} else {
+						LOGGER.info("Still not found — asking GitHub's TUF repository ({}) for the intermediate history", endpoints.tuf());
+						pool.addAll(fetchTrustedRootCerts());
+					}
+				} catch (Unavailable e) {
+					LOGGER.info("Could not ask: {}", e.getMessage());
+					cutShort = e;
+					continue;
+				}
+			}
+			try {
+				List<X509Certificate> chain = verifySigstoreBundle(bundle, hex, version, pool);
+				if (step > 0) {
+					cacheIntermediates(edenDir, chain);
+				}
+				return;
+			} catch (IssuerNotFoundException e) {
+				if (step == 2) {
+					// GitHub's TUF repository answered and has no such issuer: it holds every intermediate, so
+					// whether the trust bundle could be reached before it does not matter.
+					throw e;
+				}
+			} catch (SecurityException e) {
+				throw e;
+			} catch (Exception e) {
+				throw new SecurityException("malformed attestation bundle: " + e, e);
+			}
+		}
+		// Only the last source, the TUF repository, being out of reach gets here: the question stays open.
+		throw cutShort != null ? cutShort : new Unavailable("no source of Fulcio intermediates could be asked");
 	}
 
 	/** Remove attestation JSON files in {@code edenDir} that belong to older versions. */
@@ -395,179 +563,202 @@ public final class UpdateInstaller {
 
 	// ── Intermediate cert resolution ─────────────────────────────────────────
 
-	/**
-	 * Returns the GitHub Fulcio CA chain {@code [l2, l1, root]} needed to verify a bundle.
-	 *
-	 * <p>Sources, tried in order:
-	 * <ol>
-	 *   <li>Disk cache ({@code edenDir/fulcio_inter.b64} and {@code fulcio_inter2.b64}) —
-	 *       used if both files exist, are not expired, and cryptographically chain to the
-	 *       committed root.
-	 *   <li>Bundle's cert chain — extracted from {@code x509CertificateChain} if the bundle
-	 *       uses the v0.2 format (GitHub release-service attestations include the full chain).
-	 *   <li>GitHub's Fulcio trust bundle API ({@value #FULCIO_TRUST_BUNDLE_URL}) — fetched,
-	 *       verified against the committed root, and saved to disk for subsequent boots.
-	 * </ol>
-	 *
-	 * @throws SecurityException if no valid chain can be obtained from any source
-	 */
-	private X509Certificate[] resolveIntermediates(Path edenDir, JsonObject bundle) throws SecurityException {
-		// 1. Disk cache.
-		X509Certificate[] cached = tryLoadCachedIntermediates(edenDir);
-		if (cached != null) {
-			LOGGER.debug("Using cached Fulcio intermediate certs");
-			return cached;
+	/** Longest issuer chain we will follow below the root: leaf → l2 → l1 → root is 2. */
+	private static final int MAX_CHAIN_DEPTH = 4;
+	private static final String INTERMEDIATES_CACHE = "fulcio_intermediates.pem";
+	private static final int MAX_CACHED_INTERMEDIATES = 32;
+	private static final String TRUSTED_ROOT_TARGET = "trusted_root.json";
+	private static final int TUF_METADATA_MAX_BYTES = 1 << 20;
+	private static final int TRUSTED_ROOT_MAX_BYTES = 1 << 20;
+
+	/** The signing certificate could not be chained to the Fulcio root with the certs at hand. */
+	static final class IssuerNotFoundException extends SecurityException {
+		IssuerNotFoundException(String message) {
+			super(message);
 		}
-		// 2. Bundle cert chain (v0.2 format only).
-		if (bundle != null) {
-			X509Certificate[] fromBundle = tryExtractFromBundle(bundle);
-			if (fromBundle != null) {
-				LOGGER.debug("Extracted Fulcio intermediates from bundle cert chain");
-				saveCertToFile(fromBundle[0], edenDir.resolve("fulcio_inter2.b64"));
-				saveCertToFile(fromBundle[1], edenDir.resolve("fulcio_inter.b64"));
-				return fromBundle;
-			}
-		}
-		// 3. Network fetch from GitHub's Fulcio API — retry a few times for transient failures.
-		int maxAttempts = 3;
-		for (int attempt = 1; attempt <= maxAttempts; attempt++) {
-			X509Certificate[] fetched = tryFetchAndCacheIntermediates(edenDir);
-			if (fetched != null) {
-				return fetched;
-			}
-			if (attempt < maxAttempts) {
-				LOGGER.info("Fulcio intermediates fetch attempt {}/{} failed — retrying in 5s", attempt, maxAttempts);
-				try {
-					Thread.sleep(5_000L);
-				} catch (InterruptedException ie) {
-					Thread.currentThread().interrupt();
-					break;
-				}
-			}
-		}
-		throw new SecurityException("Fulcio intermediate certs unavailable — tried disk cache, bundle chain, and " + FULCIO_TRUST_BUNDLE_URL);
 	}
 
 	/**
-	 * Tries to load cached intermediates from {@code edenDir}. Returns {@code null} if
-	 * either file is missing, expired, or does not cryptographically chain to the committed root.
+	 * The Fulcio intermediates this install knows without asking the network: what an earlier verification cached, and
+	 * anything the bundle carries itself.
+	 *
+	 * <p>None of these is trusted on its own. The chain builder only uses a certificate whose signature chains up to the
+	 * committed root.
 	 */
-	private static X509Certificate[] tryLoadCachedIntermediates(Path edenDir) {
-		Path inter2Path = edenDir.resolve("fulcio_inter2.b64");
-		Path interPath = edenDir.resolve("fulcio_inter.b64");
-		if (!Files.isRegularFile(inter2Path) || !Files.isRegularFile(interPath)) {
-			return null;
-		}
+	private static List<X509Certificate> localIntermediates(Path edenDir, JsonObject bundle) {
+		List<X509Certificate> pool = new ArrayList<>();
 		try {
-			X509Certificate l2 = loadCertFromFile(inter2Path);
-			X509Certificate l1 = loadCertFromFile(interPath);
-			Date now = new Date();
-			l2.checkValidity(now);
-			l1.checkValidity(now);
-			l1.verify(FulcioTrust.ROOT.getPublicKey());
-			l2.verify(l1.getPublicKey());
-			return new X509Certificate[]{l2, l1, FulcioTrust.ROOT};
+			Path cache = edenDir.resolve(INTERMEDIATES_CACHE);
+			if (Files.isRegularFile(cache)) {
+				pool.addAll(parsePemCerts(Files.readString(cache, StandardCharsets.US_ASCII)));
+			}
 		} catch (Exception e) {
-			LOGGER.debug("Cached Fulcio intermediates invalid ({}), will re-fetch", e.getMessage());
-			return null;
+			LOGGER.debug("Cached Fulcio intermediates unreadable ({})", e.getMessage());
 		}
+		pool.addAll(certsInBundleChain(bundle));
+		return pool;
 	}
 
-	/**
-	 * Tries to extract intermediates from a v0.2 bundle's {@code x509CertificateChain}.
-	 * Returns {@code null} if the bundle is v0.3 format (leaf cert only) or the chain
-	 * does not validate against the committed root.
-	 */
-	private static X509Certificate[] tryExtractFromBundle(JsonObject bundle) {
+	/** Certificates after the leaf in a v0.2 bundle's {@code x509CertificateChain}; empty otherwise. */
+	private static List<X509Certificate> certsInBundleChain(JsonObject bundle) {
+		List<X509Certificate> out = new ArrayList<>();
 		try {
 			JsonObject verMat = bundle.getAsJsonObject("verificationMaterial");
 			if (verMat == null || !verMat.has("x509CertificateChain")) {
-				return null;
+				return out;
 			}
 			JsonArray certs = verMat.getAsJsonObject("x509CertificateChain").getAsJsonArray("certificates");
-			if (certs == null || certs.size() < 3) {
-				return null;
-			}
-			// v0.2 format: certs[0]=leaf, certs[1]=l2, certs[2]=l1 (possibly certs[3]=root).
 			CertificateFactory cf = CertificateFactory.getInstance("X.509");
-			X509Certificate l2 = parseRawBytes(certs.get(1).getAsJsonObject().get("rawBytes").getAsString(), cf);
-			X509Certificate l1 = parseRawBytes(certs.get(2).getAsJsonObject().get("rawBytes").getAsString(), cf);
-			l1.verify(FulcioTrust.ROOT.getPublicKey());
-			l2.verify(l1.getPublicKey());
-			l1.checkValidity();
-			l2.checkValidity();
-			return new X509Certificate[]{l2, l1, FulcioTrust.ROOT};
+			for (int i = 1; certs != null && i < certs.size(); i++) {
+				out.add(parseRawBytes(certs.get(i).getAsJsonObject().get("rawBytes").getAsString(), cf));
+			}
 		} catch (Exception e) {
-			return null;
+			LOGGER.debug("Bundle certificate chain unreadable ({})", e.getMessage());
+		}
+		return out;
+	}
+
+	/**
+	 * Fetches the certificates GitHub's Fulcio currently publishes (a single request).
+	 * The caller only ever uses the ones that chain to the committed root.
+	 *
+	 * @throws Unavailable when the list could not be had
+	 */
+	private List<X509Certificate> fetchTrustBundleCerts() throws Unavailable {
+		try {
+			HttpResponse<String> resp = http.send(HttpRequest.newBuilder(URI.create(endpoints.trustBundle())).header("Accept", "application/json").header("User-Agent", "EdenMod-updater").timeout(Duration.ofSeconds(15)).GET().build(), HttpResponse.BodyHandlers.ofString());
+			if (resp.statusCode() != HTTP_OK) {
+				throw new Unavailable("Fulcio trust bundle API returned HTTP " + resp.statusCode());
+			}
+			JsonArray chains = JsonParser.parseString(resp.body()).getAsJsonObject().getAsJsonArray("chains");
+			List<X509Certificate> out = new ArrayList<>();
+			CertificateFactory cf = CertificateFactory.getInstance("X.509");
+			if (chains != null) {
+				for (var chainEl : chains) {
+					JsonArray certs = chainEl.getAsJsonObject().getAsJsonArray("certificates");
+					for (int i = 0; certs != null && i < certs.size(); i++) {
+						try {
+							out.add(parsePemCert(certs.get(i).getAsString(), cf));
+						} catch (Exception e) {
+							LOGGER.debug("Skipping unparseable certificate in trust bundle: {}", e.getMessage());
+						}
+					}
+				}
+			}
+			return out;
+		} catch (InterruptedException e) {
+			Thread.currentThread().interrupt();
+			throw new Unavailable("interrupted");
+		} catch (IOException | RuntimeException | java.security.cert.CertificateException e) {
+			throw new Unavailable("Fulcio trust bundle fetch failed: " + e);
 		}
 	}
 
 	/**
-	 * Fetches the intermediate cert chain from GitHub's Fulcio trust bundle API, verifies
-	 * it against the committed root, caches it to disk, and returns {@code [l2, l1, root]}.
-	 * Returns {@code null} on any failure (network error, parse failure, chain mismatch).
+	 * Fetches every certificate in GitHub's trusted root, which lists all Fulcio intermediates GitHub has used (about 40 KB
+	 * in four small requests: timestamp, snapshot and targets metadata, then the trusted root itself).
+	 *
+	 * <p>The TUF signatures on that metadata are not checked, because nothing here depends on them: the file is only a
+	 * source of certificates, and a certificate is used only if its signature chains to the committed root. Its hash is
+	 * checked against the one the metadata names, which catches a truncated or mismatched download.
+	 *
+	 * @throws Unavailable when the repository cannot be read
 	 */
-	private X509Certificate[] tryFetchAndCacheIntermediates(Path edenDir) {
-		LOGGER.info("Fetching Fulcio intermediate certs from {}...", FULCIO_TRUST_BUNDLE_URL);
+	private List<X509Certificate> fetchTrustedRootCerts() throws Unavailable {
 		try {
-			HttpResponse<String> resp = http.send(HttpRequest.newBuilder(URI.create(FULCIO_TRUST_BUNDLE_URL)).header("Accept", "application/json").header("User-Agent", "EdenMod-updater").timeout(Duration.ofSeconds(15)).GET().build(), HttpResponse.BodyHandlers.ofString());
-			if (resp.statusCode() != HTTP_OK) {
-				LOGGER.warn("Fulcio trust bundle API returned HTTP {}", resp.statusCode());
-				return null;
+			int snapshot = tufMetaVersion(getText(endpoints.tuf() + "timestamp.json", TUF_METADATA_MAX_BYTES), "snapshot.json");
+			int targets = tufMetaVersion(getText(endpoints.tuf() + snapshot + ".snapshot.json", TUF_METADATA_MAX_BYTES), "targets.json");
+			String sha256 = tufTargetSha256(getText(endpoints.tuf() + targets + ".targets.json", TUF_METADATA_MAX_BYTES), TRUSTED_ROOT_TARGET);
+			String root = getText(endpoints.tuf() + "targets/" + sha256 + "." + TRUSTED_ROOT_TARGET, TRUSTED_ROOT_MAX_BYTES);
+			String actual = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(root.getBytes(StandardCharsets.UTF_8)));
+			if (!actual.equals(sha256)) {
+				throw new Unavailable("GitHub's trusted root does not match the hash its TUF metadata names");
 			}
-			JsonObject body = JsonParser.parseString(resp.body()).getAsJsonObject();
-			JsonArray chains = body.getAsJsonArray("chains");
-			if (chains == null || chains.isEmpty()) {
-				LOGGER.warn("No chains in Fulcio trust bundle response");
-				return null;
-			}
-			CertificateFactory cf = CertificateFactory.getInstance("X.509");
-			for (var chainEl : chains) {
-				JsonArray certs = chainEl.getAsJsonObject().getAsJsonArray("certificates");
-				if (certs == null || certs.size() < 2) {
-					continue;
-				}
-				try {
-					// certs[0]=l2, certs[1]=l1, (certs[2]=root, optional); PEM-encoded strings.
-					X509Certificate l2 = parsePemCert(certs.get(0).getAsString(), cf);
-					X509Certificate l1 = parsePemCert(certs.get(1).getAsString(), cf);
-					l1.verify(FulcioTrust.ROOT.getPublicKey());
-					l2.verify(l1.getPublicKey());
-					l1.checkValidity();
-					l2.checkValidity();
-					saveCertToFile(l2, edenDir.resolve("fulcio_inter2.b64"));
-					saveCertToFile(l1, edenDir.resolve("fulcio_inter.b64"));
-					LOGGER.info("Fulcio intermediates cached (l1 expires: {}, l2 expires: {})", l1.getNotAfter(), l2.getNotAfter());
-					return new X509Certificate[]{l2, l1, FulcioTrust.ROOT};
-				} catch (Exception e) {
-					LOGGER.debug("Fulcio chain candidate rejected: {}", e.getMessage());
-				}
-			}
-			LOGGER.warn("No valid Fulcio chain found in trust bundle that chains to committed root");
-			return null;
+			return trustedRootCerts(root);
 		} catch (InterruptedException e) {
 			Thread.currentThread().interrupt();
-			LOGGER.warn("Fulcio trust bundle fetch interrupted");
-			return null;
-		} catch (Exception e) {
-			LOGGER.warn("Fulcio trust bundle fetch failed: {}", e.getMessage());
-			return null;
+			throw new Unavailable("interrupted");
+		} catch (IOException | RuntimeException | java.security.GeneralSecurityException e) {
+			throw new Unavailable("GitHub TUF repository fetch failed: " + e);
 		}
 	}
 
-	private static X509Certificate loadCertFromFile(Path path) throws Exception {
-		String b64 = Files.readString(path, StandardCharsets.US_ASCII).trim();
-		byte[] der = Base64.getDecoder().decode(b64);
-		return (X509Certificate) CertificateFactory.getInstance("X.509").generateCertificate(new ByteArrayInputStream(der));
+	private String getText(String url, int maxBytes) throws IOException, InterruptedException, Unavailable {
+		HttpResponse<InputStream> resp = http.send(HttpRequest.newBuilder(URI.create(url)).header("User-Agent", "EdenMod-updater").timeout(Duration.ofSeconds(15)).GET().build(), HttpResponse.BodyHandlers.ofInputStream());
+		try (InputStream in = resp.body()) {
+			if (resp.statusCode() != HTTP_OK) {
+				throw new Unavailable(url + " returned HTTP " + resp.statusCode());
+			}
+			byte[] bytes = in.readNBytes(maxBytes + 1);
+			if (bytes.length > maxBytes) {
+				throw new Unavailable(url + " is larger than expected");
+			}
+			return new String(bytes, StandardCharsets.UTF_8);
+		}
 	}
 
-	private static void saveCertToFile(X509Certificate cert, Path path) {
+	/** The version of {@code file} that a TUF timestamp or snapshot metadata document points at. */
+	static int tufMetaVersion(String json, String file) {
+		return JsonParser.parseString(json).getAsJsonObject().getAsJsonObject("signed").getAsJsonObject("meta").getAsJsonObject(file).get("version").getAsInt();
+	}
+
+	/** The SHA-256 a TUF targets document gives for {@code target}. */
+	static String tufTargetSha256(String json, String target) {
+		String sha = JsonParser.parseString(json).getAsJsonObject().getAsJsonObject("signed").getAsJsonObject("targets").getAsJsonObject(target).getAsJsonObject("hashes").get("sha256").getAsString();
+		if (!sha.matches("[0-9a-f]{64}")) {
+			throw new IllegalArgumentException("not a SHA-256: " + sha);
+		}
+		return sha;
+	}
+
+	/** Every certificate of every certificate authority in a Sigstore trusted root. */
+	static List<X509Certificate> trustedRootCerts(String json) throws java.security.cert.CertificateException {
+		List<X509Certificate> out = new ArrayList<>();
+		CertificateFactory cf = CertificateFactory.getInstance("X.509");
+		JsonArray authorities = JsonParser.parseString(json).getAsJsonObject().getAsJsonArray("certificateAuthorities");
+		for (int i = 0; authorities != null && i < authorities.size(); i++) {
+			JsonObject chain = authorities.get(i).getAsJsonObject().getAsJsonObject("certChain");
+			JsonArray certs = chain == null ? null : chain.getAsJsonArray("certificates");
+			for (int j = 0; certs != null && j < certs.size(); j++) {
+				out.add((X509Certificate) cf.generateCertificate(new ByteArrayInputStream(Base64.getDecoder().decode(certs.get(j).getAsJsonObject().get("rawBytes").getAsString()))));
+			}
+		}
+		return out;
+	}
+
+	/** Remembers the intermediates a verification had to ask the network for, so the next one needs no request. */
+	private static void cacheIntermediates(Path edenDir, List<X509Certificate> chain) {
 		try {
-			String b64 = Base64.getEncoder().encodeToString(cert.getEncoded());
-			Files.writeString(path, b64 + "\n", StandardCharsets.US_ASCII, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
+			java.util.Set<X509Certificate> keep = new java.util.LinkedHashSet<>();
+			Path cache = edenDir.resolve(INTERMEDIATES_CACHE);
+			if (Files.isRegularFile(cache)) {
+				keep.addAll(parsePemCerts(Files.readString(cache, StandardCharsets.US_ASCII)));
+			}
+			keep.addAll(chain);
+			StringBuilder pem = new StringBuilder();
+			int n = 0;
+			for (X509Certificate cert : keep) {
+				if (n++ >= MAX_CACHED_INTERMEDIATES) {
+					break;
+				}
+				pem.append("-----BEGIN CERTIFICATE-----\n").append(Base64.getMimeEncoder(64, "\n".getBytes(StandardCharsets.US_ASCII)).encodeToString(cert.getEncoded())).append("\n-----END CERTIFICATE-----\n");
+			}
+			Files.writeString(cache, pem.toString(), StandardCharsets.US_ASCII, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
+			// The pre-1.6.9 cache held one fixed [l2, l1] pair that went stale on every rotation.
+			Files.deleteIfExists(edenDir.resolve("fulcio_inter.b64"));
+			Files.deleteIfExists(edenDir.resolve("fulcio_inter2.b64"));
 		} catch (Exception e) {
-			LOGGER.warn("Failed to cache Fulcio cert to {}: {}", path.getFileName(), e.getMessage());
+			LOGGER.debug("Could not cache Fulcio intermediates: {}", e.getMessage());
 		}
+	}
+
+	static List<X509Certificate> parsePemCerts(String pem) throws java.security.cert.CertificateException {
+		List<X509Certificate> out = new ArrayList<>();
+		CertificateFactory cf = CertificateFactory.getInstance("X.509");
+		for (var cert : cf.generateCertificates(new ByteArrayInputStream(pem.getBytes(StandardCharsets.US_ASCII)))) {
+			out.add((X509Certificate) cert);
+		}
+		return out;
 	}
 
 	private static X509Certificate parsePemCert(String pem, CertificateFactory cf) throws Exception {
@@ -580,7 +771,14 @@ public final class UpdateInstaller {
 
 	// ── Sigstore DSSE verification ────────────────────────────────────────────
 
-	static void verifySigstoreBundle(JsonObject bundle, String expectedSha256, String version, X509Certificate[] caChain) throws Exception {
+	/**
+	 * Verifies a bundle against the committed root, using {@code intermediates} as an
+	 * untrusted pool to build the chain from.
+	 *
+	 * @return the intermediates the leaf chains through, leaf-first, root excluded
+	 * @throws IssuerNotFoundException when the pool has no path from the leaf to the root
+	 */
+	static List<X509Certificate> verifySigstoreBundle(JsonObject bundle, String expectedSha256, String version, Collection<X509Certificate> intermediates) throws Exception {
 		JsonObject envelope = bundle.getAsJsonObject("dsseEnvelope");
 		if (envelope == null)
 			throw new IllegalArgumentException("bundle missing dsseEnvelope");
@@ -595,47 +793,24 @@ public final class UpdateInstaller {
 		// Extract the leaf cert from the bundle.
 		X509Certificate leaf = extractLeafCert(bundle);
 
-		// Walk the CA chain (l2 → l1 → root) to find which intermediate signed the leaf,
-		// then verify the sub-chain upward to the root.
-		//
-		// GitHub's Fulcio hierarchy has evolved: old attestations (e.g. 1.4.0) were signed
-		// by l1 directly; newer ones are signed by l2 (with l1 signing l2). Walking the
-		// chain handles both without requiring a mod update on intermediate CA rotation.
-		//
-		// We use direct verify() instead of PKIX CertPathValidator because PKIX compares
-		// X500Principal objects byte-for-byte (raw DER), and different ASN.1 string
-		// encodings of the same DN produce a false "name chaining" failure even when the
-		// chain is cryptographically valid.
-		int signerIdx = -1;
-		for (int i = 0; i < caChain.length - 1; i++) {
-			try {
-				leaf.verify(caChain[i].getPublicKey());
-				signerIdx = i;
-				break;
-			} catch (Exception ignored) {
-				// Not signed by this CA; try the next one.
-			}
-		}
-		if (signerIdx < 0)
-			throw new SecurityException("leaf cert not signed by any cert in the GitHub Fulcio chain");
-
-		// Validate at signing time — the 10-minute Fulcio leaf is always expired
-		// by the time the user downloads an update, so we can't use the current time.
+		// Validate at signing time — the Fulcio leaf is short-lived (10 minutes to a year,
+		// depending on the signer) and long expired by the time anyone verifies it, so the
+		// current time can't be used.
 		Date signingTime = leaf.getNotBefore();
 		leaf.checkValidity(signingTime);
-		for (int i = signerIdx; i < caChain.length; i++) {
-			caChain[i].checkValidity(signingTime);
-		}
 
-		// Verify the sub-chain: caChain[signerIdx] ← caChain[signerIdx+1] ← ... ← root.
-		for (int i = signerIdx; i < caChain.length - 1; i++) {
-			if (caChain[i].getBasicConstraints() < 0)
-				throw new SecurityException(caChain[i].getSubjectX500Principal() + " is not a CA");
-			boolean[] ku = caChain[i].getKeyUsage();
-			if (ku != null && !ku[5])
-				throw new SecurityException(caChain[i].getSubjectX500Principal() + " missing keyCertSign");
-			caChain[i].verify(caChain[i + 1].getPublicKey());
-		}
+		// Find the chain leaf → … → root among the pool. GitHub rotates its intermediates
+		// (l2 yearly, l1 on its own schedule) and signs leaves with either level, so the issuer
+		// is looked up by signature rather than assumed to be the newest certificate: an
+		// attestation made under an old intermediate has to keep verifying after the rotation.
+		//
+		// Direct verify() instead of PKIX CertPathValidator: PKIX compares X500Principal
+		// objects byte-for-byte (raw DER), and different ASN.1 string encodings of the same DN
+		// produce a false "name chaining" failure even when the chain is cryptographically valid.
+		List<X509Certificate> path = new ArrayList<>();
+		if (!extendChain(leaf, intermediates, signingTime, path, 0))
+			throw new IssuerNotFoundException("no chain from the signing cert (issuer " + leaf.getIssuerX500Principal() + ") to the GitHub Fulcio root");
+		FulcioTrust.ROOT.checkValidity(signingTime);
 
 		// Verify the leaf cert's identity claims.
 		verifyCertClaims(leaf);
@@ -645,6 +820,58 @@ public final class UpdateInstaller {
 
 		// Verify the in-toto subject hash matches the jar we downloaded.
 		verifySubjectHash(payloadBytes, expectedSha256, version);
+		return path;
+	}
+
+	/**
+	 * Depth-first search for an issuer chain from {@code cert} to the committed root through
+	 * {@code pool}, appending the intermediates it passes to {@code path}. Every link is a
+	 * checked signature, so the pool can be untrusted. Each intermediate must be a CA allowed
+	 * to sign certificates, and valid at {@code at}.
+	 */
+	private static boolean extendChain(X509Certificate cert, Collection<X509Certificate> pool, Date at, List<X509Certificate> path, int depth) {
+		if (isSignedBy(cert, FulcioTrust.ROOT)) {
+			return true;
+		}
+		if (depth >= MAX_CHAIN_DEPTH) {
+			return false;
+		}
+		for (X509Certificate ca : pool) {
+			if (ca.equals(cert) || path.contains(ca) || !isUsableCa(ca, at) || !isSignedBy(cert, ca)) {
+				continue;
+			}
+			path.add(ca);
+			if (extendChain(ca, pool, at, path, depth + 1)) {
+				return true;
+			}
+			path.remove(path.size() - 1);
+		}
+		return false;
+	}
+
+	private static boolean isSignedBy(X509Certificate cert, X509Certificate issuer) {
+		try {
+			cert.verify(issuer.getPublicKey());
+			return true;
+		} catch (Exception e) {
+			return false;
+		}
+	}
+
+	private static boolean isUsableCa(X509Certificate ca, Date at) {
+		if (ca.getBasicConstraints() < 0) {
+			return false;
+		}
+		boolean[] keyUsage = ca.getKeyUsage();
+		if (keyUsage != null && !keyUsage[5]) {
+			return false;
+		}
+		try {
+			ca.checkValidity(at);
+			return true;
+		} catch (Exception e) {
+			return false;
+		}
 	}
 
 	/** Extracts the signing leaf cert from a Sigstore bundle (both v0.2 and v0.3 formats). */

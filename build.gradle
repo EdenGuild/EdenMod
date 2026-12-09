@@ -248,11 +248,11 @@ compileJava.dependsOn spotlessApply
 
 // ── Fulcio cert management ────────────────────────────────────────────────────
 //
-// Only the root cert is committed (fulcio_root.b64 — Internal Services Root,
-// expires 2033-08-04). Intermediate certs (l1, l2) are fetched at runtime from
-// fulcio.githubapp.com/api/v2/trustBundle, verified against this root, and cached
-// in the user's edenmod/ directory. This avoids CI maintenance when intermediates
-// rotate (l2 rotates annually).
+// The trust anchor is fulcio_root.b64 (Internal Services Root, expires 2033-08-04). The
+// intermediates (l1, l2) are not committed: the mod fetches them from GitHub when it needs
+// them (fulcio.githubapp.com/api/v2/trustBundle for the current ones, GitHub's TUF repository
+// for the history that releases signed before a rotation need) and caches them in the user's
+// edenmod/ directory. Every certificate is only used if its signature chains to the root.
 //
 // Both tasks fetch directly from fulcio.githubapp.com — no gh CLI required.
 // The API returns PEM-encoded certs; tasks convert to base64 DER for storage.
