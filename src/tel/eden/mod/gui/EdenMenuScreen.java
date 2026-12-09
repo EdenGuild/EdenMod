@@ -115,12 +115,12 @@ public class EdenMenuScreen extends EdenScreen {
 		}
 
 		tel.eden.mod.update.UpdateInfo pendingUpdate = tel.eden.mod.EdenModClient.instance().updates().getPendingUpdate();
-		String updateText = pendingUpdate != null ? "Update Available: " + pendingUpdate.version() : "Up to date";
+		String updateText = pendingUpdate != null ? pendingUpdate.statusText(tel.eden.mod.update.UpdateChecker.runningMinecraft()) : "Up to date";
 
 		String text1 = "v" + currentVer;
 		String text2 = updateText;
 		guiGraphics.drawString(this.minecraft.font, text1, this.width - this.minecraft.font.width(text1) - BASE_META_MARGIN, BASE_META_MARGIN, 0xFFAAAAAA);
-		guiGraphics.drawString(this.minecraft.font, text2, this.width - this.minecraft.font.width(text2) - BASE_META_MARGIN, BASE_META_MARGIN + this.font.lineHeight + 1, pendingUpdate != null ? 0xFF55FF55 : 0xFFAAAAAA);
+		guiGraphics.drawString(this.minecraft.font, text2, this.width - this.minecraft.font.width(text2) - BASE_META_MARGIN, BASE_META_MARGIN + this.font.lineHeight + 1, pendingUpdate == null ? 0xFFAAAAAA : pendingUpdate.installableOn(tel.eden.mod.update.UpdateChecker.runningMinecraft()) ? 0xFF55FF55 : 0xFFFFAA00);
 	}
 
 	@Override

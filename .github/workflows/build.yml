@@ -86,7 +86,8 @@ jobs:
       - name: Build
         run: ./gradlew build $SKIP_SPOTLESS --no-daemon --stacktrace
 
-      # The remapped mod jar, excluding the -sources jar.
+      # The remapped mod jar, excluding the -sources jar. Its name, edenmod-<version>+<minecraft>.jar, carries everything
+      # the release job needs to know.
       - name: Stage release jar
         id: jar
         run: |
@@ -144,20 +145,29 @@ jobs:
         id: version
         if: github.ref == 'refs/heads/master'
         run: |
-          v=$(grep -E '^mod_version=' gradle.properties | cut -d= -f2 | tr -d '[:space:]')
-          mc=$(grep -E '^minecraft_version=' gradle.properties | cut -d= -f2 | tr -d '[:space:]')
-          echo "tag=v$v" >> "$GITHUB_OUTPUT"
-          echo "ver=$v" >> "$GITHUB_OUTPUT"
-          echo "mc=$mc" >> "$GITHUB_OUTPUT"
-          # Versions containing -alpha, -beta, or -rc (optionally followed by digits)
-          # are treated as pre-releases: the GitHub Release is marked pre-release and
-          # Modrinth gets the appropriate version-type instead of "release".
-          if echo "$v" | grep -qiE '\-(alpha|beta|rc)[0-9]*$'; then
-            echo "prerelease=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "prerelease=false" >> "$GITHUB_OUTPUT"
+          # The version is in the jar's name: edenmod-<mod version>[-<stage>.<n>]+<minecraft>.jar. The build refuses any
+          # version that is not in the standard format (and the local pre-release flag in CI), so this only has to take
+          # the name apart; the check below is a guard against a stray file, not a second set of version rules.
+          name=$(basename "${{ steps.jar.outputs.path }}")
+          full=${name#edenmod-}
+          full=${full%.jar}
+          if ! printf '%s' "$full" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc)\.[0-9]+)?\+[0-9]+\.[0-9]+(\.[0-9]+)?$'; then
+            echo "::error::The built jar is not named edenmod-<version>.jar with a standard version: $name"
+            exit 1
           fi
-          echo "Mod version: $v  MC: $mc  Pre-release: $(echo "$v" | grep -qiE '\-(alpha|beta|rc)' && echo yes || echo no)"
+          v=${full%%+*}
+          mc=${full#*+}
+          echo "tag=v$full" >> "$GITHUB_OUTPUT"
+          echo "ver=$full" >> "$GITHUB_OUTPUT"
+          echo "mod=$v" >> "$GITHUB_OUTPUT"
+          echo "mc=$mc" >> "$GITHUB_OUTPUT"
+          # alpha, beta and rc versions are pre-releases: the GitHub Release is marked pre-release and Modrinth gets the
+          # appropriate version-type instead of "release".
+          case "$v" in
+            *-*) echo "prerelease=true" >> "$GITHUB_OUTPUT" ;;
+            *) echo "prerelease=false" >> "$GITHUB_OUTPUT" ;;
+          esac
+          echo "Version: $full  Minecraft: $mc"
 
       - name: Check whether the release already exists
         id: release

@@ -4,7 +4,34 @@ plugins {
 	id 'com.diffplug.spotless' version '6.25.0'
 }
 
-version = project.mod_version
+// The version is the mod version followed by the Minecraft version it is built for, as many Fabric mods do: the same mod
+// version can then exist for several Minecraft versions without clashing. It names the jar, the Fabric mod version and the
+// release tag, and it is the only form the build accepts:
+//     1.7.0+26.4            1.6.9+1.21.11            a release
+//     1.7.0-beta.1+26.4     1.7.0-rc.2+26.4          a pre-release (-alpha.N, -beta.N or -rc.N)
+// Numbers have no leading zeros and at most nine digits. The Minecraft part is x.x or x.x.x, so a Minecraft snapshot or
+// pre-release cannot be built against. Keep this pattern the same text as VERSION_PATTERN in EdenVersion.java (EdenVersionTest
+// checks it). Semver orders by everything before the +; see EdenVersion.
+def VERSION_PATTERN = '^(0|[1-9][0-9]{0,8})\\.(0|[1-9][0-9]{0,8})\\.(0|[1-9][0-9]{0,8})(-(alpha|beta|rc)\\.(0|[1-9][0-9]{0,8}))?\\+((0|[1-9][0-9]{0,8})\\.(0|[1-9][0-9]{0,8})(\\.(0|[1-9][0-9]{0,8}))?)$'
+def fullVersion = "${project.mod_version}+${project.minecraft_version}".toString()
+// Local only, for working on a port before Minecraft is released: -PallowMinecraftPrerelease=true (or the same line in
+// ~/.gradle/gradle.properties) lets the Minecraft part be a Mojang pre-release, release candidate or snapshot, such as 26.4-pre-3,
+// 26.4-rc-1 or 1.21.11-pre1; everything else about the version stays strict. CI sets CI=true, and then the flag is an error, so a
+// jar built against an unreleased Minecraft can never be released.
+def MODSTYLE_MOD_PATTERN = '^(0|[1-9][0-9]{0,8})\\.(0|[1-9][0-9]{0,8})\\.(0|[1-9][0-9]{0,8})(-(alpha|beta|rc)\\.(0|[1-9][0-9]{0,8}))?$'
+def PRERELEASE_MINECRAFT_PATTERN = '^(0|[1-9][0-9]{0,8})\\.(0|[1-9][0-9]{0,8})(\\.(0|[1-9][0-9]{0,8}))?-(pre|rc|snapshot)-?[0-9]{1,3}$'
+boolean allowMinecraftPrerelease = findProperty('allowMinecraftPrerelease') == 'true'
+if (allowMinecraftPrerelease && System.getenv('CI')) {
+	throw new GradleException('allowMinecraftPrerelease is for local builds only and is refused when CI is set: a release must be built against a released Minecraft version.')
+}
+if (allowMinecraftPrerelease && project.minecraft_version.toString() ==~ PRERELEASE_MINECRAFT_PATTERN && project.mod_version.toString() ==~ MODSTYLE_MOD_PATTERN) {
+	logger.warn("EdenMod: building against Minecraft ${project.minecraft_version} (allowMinecraftPrerelease). This jar is not releasable.")
+} else if (!(fullVersion ==~ VERSION_PATTERN)) {
+	throw new GradleException("The version '${fullVersion}' (mod_version=${project.mod_version}, minecraft_version=${project.minecraft_version} in gradle.properties) " +
+		"is not in the standard format: <major>.<minor>.<patch>[-alpha|-beta|-rc.<n>]+<minecraft x.x or x.x.x>, for example 1.7.0+26.4 or 1.7.0-beta.1+26.4. " +
+		"Numbers have no leading zeros. (To build against a Minecraft pre-release locally, add -PallowMinecraftPrerelease=true; CI never allows it.)")
+}
+version = fullVersion
 group = project.maven_group
 
 base {

@@ -561,7 +561,7 @@ public final class EdenModClient implements ClientModInitializer {
 			// Connect if applicable; the backend reports link/membership standing via
 			// authOk (handleAuthStatus), which drives any "please link" prompt.
 			evaluateGating(client);
-			updates.checkForUpdateOnce();
+			updates.checkForUpdate();
 			if (onWynncraft) {
 				guildRewards.ensureFresh(playerName());
 			}

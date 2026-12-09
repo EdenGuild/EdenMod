@@ -120,6 +120,20 @@ public final class DiscordChatFormatter {
 		return line;
 	}
 
+	/**
+	 * "EdenMod x.y.z is out, but for Minecraft 26.4 (this is 1.21.11): it can't be installed here  [Link]". There is no download
+	 * action: the release would not run on this game.
+	 */
+	public static Component updateForOtherMinecraft(String version, String supportedMinecraft, String runningMinecraft, String pageUrl) {
+		String here = runningMinecraft == null ? "this version" : runningMinecraft;
+		MutableComponent line = Component.empty().append(prefix(SHIELD)).append(Component.literal("EdenMod " + version + " is out, but only for Minecraft " + supportedMinecraft + " (you are on " + here + "), so it can't be installed here.  ").withStyle(ChatFormatting.GOLD));
+		if (pageUrl != null && !pageUrl.isEmpty()) {
+			Style link = Style.EMPTY.withColor(ChatFormatting.AQUA).withUnderlined(true).withClickEvent(new ClickEvent.OpenUrl(URI.create(pageUrl))).withHoverEvent(new HoverEvent.ShowText(Component.literal("Open the release on GitHub")));
+			line.append(Component.literal("[Link]").setStyle(link));
+		}
+		return line;
+	}
+
 	/** "The promotion cycle has concluded! [Print] [View]" for in-game guild members only. */
 	public static Component cycleConcluded(String cycleCode) {
 		String arg = (cycleCode != null && !cycleCode.isBlank()) ? " " + cycleCode.trim() : "";

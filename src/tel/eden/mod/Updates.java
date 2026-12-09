@@ -20,12 +20,14 @@ import tel.eden.mod.update.UpdateInstaller;
  */
 public final class Updates {
 	private final EdenModClient mod;
-	// GitHub update check: run once per game session; the prompt offers a one-click
-	// download (applied on game close) and a link to the release page.
+	// GitHub update check: run on joining a world, at most once every RECHECK_INTERVAL_MS; the prompt
+	// offers a one-click download (applied on game close) and a link to the release page.
+	private static final long RECHECK_INTERVAL_MS = 6L * 60 * 60 * 1000;
 	private final UpdateChecker updateChecker = new UpdateChecker();
 	private final UpdateInstaller updateInstaller = new UpdateInstaller();
 	private volatile UpdateInfo pendingUpdate;
-	private volatile boolean updateChecked;
+	private volatile long lastUpdateCheckAt;
+	private final java.util.concurrent.atomic.AtomicBoolean updateCheckRunning = new java.util.concurrent.atomic.AtomicBoolean();
 	private volatile boolean updateStaged;
 	private volatile boolean pendingUpdateNotification;
 	// Set when the Fulcio root cert has actually expired; updates fall back to hash-only
@@ -50,6 +52,15 @@ public final class Updates {
 		return pendingUpdate;
 	}
 
+	/** The chat line for an update: an install prompt, or just a note when the release is for another Minecraft version. */
+	private static Component updateNotice(UpdateInfo update) {
+		String running = UpdateChecker.runningMinecraft();
+		if (update.installableOn(running)) {
+			return DiscordChatFormatter.updateAvailable(update.version(), update.pageUrl());
+		}
+		return DiscordChatFormatter.updateForOtherMinecraft(update.version(), update.minecraft(), running, update.pageUrl());
+	}
+
 	LiteralArgumentBuilder<FabricClientCommandSource> buildUpdateCommand() {
 		return ClientCommandManager.literal("update").executes(ctx -> {
 			updatePrompt(ctx.getSource());
@@ -66,7 +77,7 @@ public final class Updates {
 			pendingUpdateNotification = false;
 			UpdateInfo update = pendingUpdate;
 			if (update != null) {
-				mod.display(() -> DiscordChatFormatter.updateAvailable(update.version(), update.pageUrl()));
+				mod.display(() -> updateNotice(update));
 			}
 		}
 		if (pendingFulcioCertExpiredWarning && client.player != null) {
@@ -95,29 +106,42 @@ public final class Updates {
 		bootVerify.start();
 	}
 
-	/** Check GitHub for a newer release once per session; prompt in chat if found. */
-	void checkForUpdateOnce() {
-		if (updateChecked) {
+	/**
+	 * On joining a world: remind the player in chat of a known update, and check GitHub for a newer release unless that was
+	 * done less than {@value #RECHECK_INTERVAL_MS} ms ago. So a player who relogs gets the notice every time, and one who
+	 * stays logged in for days is checked again on their next login, not only on the first of the game session.
+	 */
+	void checkForUpdate() {
+		if (pendingUpdate != null && !updateStaged) {
+			pendingUpdateNotification = true;
+		}
+		long now = System.currentTimeMillis();
+		if (now - lastUpdateCheckAt < RECHECK_INTERVAL_MS || !updateCheckRunning.compareAndSet(false, true)) {
 			return;
 		}
-		updateChecked = true;
+		lastUpdateCheckAt = now;
 		Thread thread = new Thread(() -> {
-			// Cert expiry is local — check it first, before any network call.
-			long certDaysLeft = UpdateChecker.fulcioCertDaysLeft();
-			boolean certExpired = certDaysLeft < 0;
-			if (certExpired) {
-				pendingFulcioCertExpiredWarning = true;
-			}
-			updateChecker.check().ifPresent(update -> {
-				pendingUpdate = update;
-				pendingUpdateNotification = true;
-				// Warn if the cert is about to expire but not yet expired — this update
-				// will carry a fresh cert, so nudging the player to update now preserves
-				// full Sigstore verification for the next update cycle.
-				if (!certExpired && certDaysLeft < 90) {
-					pendingFulcioCertExpiringSoonWarning = true;
+			try {
+				// Cert expiry is local — check it first, before any network call.
+				long certDaysLeft = UpdateChecker.fulcioCertDaysLeft();
+				boolean certExpired = certDaysLeft < 0;
+				if (certExpired) {
+					pendingFulcioCertExpiredWarning = true;
 				}
-			});
+				// A failed check looks the same as "nothing newer", so an update already known is kept.
+				updateChecker.check().ifPresent(update -> {
+					pendingUpdate = update;
+					pendingUpdateNotification = !updateStaged;
+					// Warn if the cert is about to expire but not yet expired — this update
+					// will carry a fresh cert, so nudging the player to update now preserves
+					// full Sigstore verification for the next update cycle.
+					if (!certExpired && certDaysLeft < 90 && update.installableOn(UpdateChecker.runningMinecraft())) {
+						pendingFulcioCertExpiringSoonWarning = true;
+					}
+				});
+			} finally {
+				updateCheckRunning.set(false);
+			}
 		}, "edenmod-update-check");
 		thread.setDaemon(true);
 		thread.start();
@@ -127,7 +151,7 @@ public final class Updates {
 	private void updatePrompt(FabricClientCommandSource source) {
 		UpdateInfo cached = pendingUpdate;
 		if (cached != null) {
-			source.sendFeedback(DiscordChatFormatter.updateAvailable(cached.version(), cached.pageUrl()));
+			source.sendFeedback(updateNotice(cached));
 			return;
 		}
 		source.sendFeedback(DiscordChatFormatter.systemLine("Checking for updates...", ChatFormatting.GREEN));
@@ -135,7 +159,7 @@ public final class Updates {
 			UpdateInfo update = updateChecker.check().orElse(null);
 			if (update != null) {
 				pendingUpdate = update;
-				mod.display(() -> DiscordChatFormatter.updateAvailable(update.version(), update.pageUrl()));
+				mod.display(() -> updateNotice(update));
 			} else {
 				String current = UpdateChecker.currentVersion();
 				mod.display(() -> DiscordChatFormatter.systemLine("EdenMod is up to date" + (current == null ? "" : " (" + current + ")") + ".", ChatFormatting.GREEN));
@@ -150,6 +174,10 @@ public final class Updates {
 		UpdateInfo info = pendingUpdate;
 		if (info == null) {
 			source.sendFeedback(DiscordChatFormatter.systemLine("No update available. Run /eden update to check.", ChatFormatting.GOLD));
+			return;
+		}
+		if (!info.installableOn(UpdateChecker.runningMinecraft())) {
+			source.sendFeedback(DiscordChatFormatter.systemLine("EdenMod " + info.version() + " is for Minecraft " + info.minecraft() + " - since it is incompatible, it will not be installed.", ChatFormatting.GOLD));
 			return;
 		}
 		if (updateStaged) {

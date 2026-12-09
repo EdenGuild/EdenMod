@@ -33,8 +33,7 @@
     "LivingEntityRendererMixin",
     "MinecraftMixin",
     "OptionsMixin",
-    "PlayerTabOverlayAccessor",
-    "TitleScreenMixin"
+    "PlayerTabOverlayAccessor"
   ],
   "injectors": {
     "defaultRequire": 1
