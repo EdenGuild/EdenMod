@@ -13,18 +13,18 @@ public final class UiSounds {
 	}
 
 	public static SimpleSoundInstance forUI(Holder<SoundEvent> sound, float pitch, float volume) {
-		return UiSounds.forUI(sound, pitch, volume);
+		return SimpleSoundInstance.forUI(sound, pitch, volume);
 	}
 
 	public static SimpleSoundInstance forUI(SoundEvent sound, float pitch, float volume) {
-		return UiSounds.forUI(Holder.direct(sound), pitch, volume);
+		return SimpleSoundInstance.forUI(Holder.direct(sound), pitch, volume);
 	}
 
 	public static SimpleSoundInstance forUI(Holder<SoundEvent> sound, float pitch) {
-		return UiSounds.forUI(sound, pitch, DEFAULT_VOLUME);
+		return SimpleSoundInstance.forUI(sound, pitch, DEFAULT_VOLUME);
 	}
 
 	public static SimpleSoundInstance forUI(SoundEvent sound, float pitch) {
-		return UiSounds.forUI(Holder.direct(sound), pitch, DEFAULT_VOLUME);
+		return SimpleSoundInstance.forUI(Holder.direct(sound), pitch, DEFAULT_VOLUME);
 	}
 }

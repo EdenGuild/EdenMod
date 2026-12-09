@@ -4,7 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.HoverEvent;
@@ -27,7 +27,7 @@ public final class InlineChatImages {
 
 	/** The lines that hold the first image linked in {@code body}; empty if it links none. */
 	static List<Component> rowsFor(Component body) {
-		Optional<Style> link = body.visit((style, text) -> isImageLink(style) ? Optional.of(style) : Optional.empty(), Style.EMPTY);
+		Optional<Style> link = body.visitUnbounded((style, text) -> isImageLink(style) ? Optional.of(style) : Optional.empty(), Style.EMPTY);
 		if (link.isEmpty()) {
 			return List.of();
 		}
@@ -45,7 +45,7 @@ public final class InlineChatImages {
 	}
 
 	/** Draw {@code line}'s slice of an image, if it is one of ours. {@code textY} is where chat draws the line's text. */
-	public static void renderRow(GuiGraphics graphics, int textY, float opacity, FormattedCharSequence line) {
+	public static void renderRow(GuiGraphicsExtractor graphics, int textY, float opacity, FormattedCharSequence line) {
 		int[] row = {-1};
 		String[] url = {null};
 		line.accept((index, style, codepoint) -> {

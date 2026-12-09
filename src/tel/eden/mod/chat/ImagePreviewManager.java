@@ -12,7 +12,6 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedDeque;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.renderer.pipeline.RenderPipelines;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.ARGB;
 import tel.eden.mod.EdenLogger;
@@ -247,13 +246,13 @@ public class ImagePreviewManager {
 	 * Draw line {@code row} of {@code rows} of an image shown inside chat. The whole image is fitted
 	 * into {@code rows} lines by {@code maxWidth} and never enlarged.
 	 */
-	static void renderSlice(GuiGraphics guiGraphics, String url, int row, int rows, int x, int top, int lineHeight, int maxWidth, float opacity) {
+	static void renderSlice(GuiGraphicsExtractor guiGraphics, String url, int row, int rows, int x, int top, int lineHeight, int maxWidth, float opacity) {
 		PreviewState state = prepareTexture(url);
 		int color = ARGB.white(opacity);
 		Identifier[] locs = textures.get(url);
 		if (state != PreviewState.LOADED || locs == null) {
 			if (row == 0) {
-				guiGraphics.drawString(Minecraft.getInstance().font, state == PreviewState.ERROR ? "Failed to load image" : "Loading image...", x, top + 1, color);
+				guiGraphics.text(Minecraft.getInstance().font, state == PreviewState.ERROR ? "Failed to load image" : "Loading image...", x, top + 1, color);
 			}
 			return;
 		}
@@ -265,7 +264,7 @@ public class ImagePreviewManager {
 		int sliceTop = row * lineHeight;
 		int sliceHeight = Math.min(lineHeight, height - sliceTop);
 		if (sliceHeight > 0) {
-			guiGraphics.blit(RenderPipelines.GUI_TEXTURED, locs[currentFrameIndex(url, locs.length)], x, top, 0.0f, sliceTop, width, sliceHeight, width, height, color);
+			guiGraphics.blit(GuiPipeline.TEXTURED, locs[currentFrameIndex(url, locs.length)], x, top, 0.0f, sliceTop, width, sliceHeight, width, height, color);
 		}
 	}
 
@@ -333,7 +332,7 @@ public class ImagePreviewManager {
 		Identifier[] locs = textures.remove(url);
 		if (locs != null) {
 			for (Identifier loc : locs) {
-				Minecraft.getInstance().getTextureManager().release(loc);
+				DynamicTextures.release(loc);
 			}
 		}
 	}
@@ -354,7 +353,7 @@ public class ImagePreviewManager {
 		for (Identifier[] locs : textures.values()) {
 			if (locs != null) {
 				for (Identifier loc : locs) {
-					mc.getTextureManager().release(loc);
+					DynamicTextures.release(loc);
 				}
 			}
 		}

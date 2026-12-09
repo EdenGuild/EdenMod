@@ -269,7 +269,7 @@ public final class TerritoryManageMapScreen extends Screen implements EdenBackdr
 		return false;
 	}
 
-	/** Arm fallback to find & open {@code targetName} via the guild container menu if {@code /gu territory} fails. */
+	/** Arm fallback to find & open {@code targetName} via the guild container menu if {@code /guild territory} fails. */
 	static void armExternalManageFallback(String targetName, boolean immediate) {
 		if (targetName == null || targetName.isBlank()) {
 			return;
@@ -325,7 +325,7 @@ public final class TerritoryManageMapScreen extends Screen implements EdenBackdr
 		if (now >= pendingExtTriggerAtMs && !pendingExtSentMenuOpen) {
 			pendingExtSentMenuOpen = true;
 			if (!isWarActive()) {
-				mc.getConnection().sendCommand("gu manage");
+				mc.getConnection().sendCommand("guild manage");
 			} else if (mc.gameMode != null && mc.player.inventoryMenu != null) {
 				mc.gameMode.handleContainerInput(mc.player.inventoryMenu.containerId, COMPASS_INVENTORY_SLOT, 0, ContainerInput.PICKUP, mc.player);
 			}
@@ -1675,7 +1675,7 @@ public final class TerritoryManageMapScreen extends Screen implements EdenBackdr
 			if (conn != null && !isWarActive()) {
 				String safeName = TerritoryMapData.sanitizeText(TerritoryManagementSession.cleanHoverName(name), 96);
 				if (!safeName.isEmpty()) {
-					conn.sendCommand("gu territory " + safeName);
+					conn.sendCommand("guild territory " + safeName);
 					pendingCommandFallbackName = name;
 					pendingCommandFallbackTick = tickCounter + COMMAND_FALLBACK_DELAY_TICKS;
 					return;

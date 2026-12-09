@@ -229,7 +229,7 @@ public final class EdenModClient implements ClientModInitializer {
 	// selection screen). False while in queue, on the title screen, or AFK-queued.
 	// Set by welcome-message detection and a periodic tab-list check; cleared on disconnect.
 	private volatile boolean inGameWorld = false;
-	// /class selection has a Wynncraft tab list too, but commands such as /gu log are
+	// /class selection has a Wynncraft tab list too, but commands such as /guild log are
 	// unavailable until the selected class has entered an actual game world.
 	volatile boolean enteredWynnGameWorld;
 	// Tick counters for the periodic tab check and presence heartbeat.
@@ -241,7 +241,7 @@ public final class EdenModClient implements ClientModInitializer {
 	private static final int STORAGE_CHECK_INTERVAL_TICKS = 10; // 0.5 s at 20 tps
 	// Paused pending Wynncraft moderator confirmation of what's allowed for
 	// unattended background menu reads — GuildLogSync.tick()'s autonomous periodic
-	// pass opens /gu man and /gu log invisibly with no player action behind it.
+	// pass opens /guild manage and /guild log invisibly with no player action behind it.
 	// GiftProgressScreen-protected reads (the pre-gift baseline and post-gift
 	// confirmation, both Chief-triggered and screen-blocked for their whole
 	// duration) are a separate mechanism and are unaffected by this flag. Also

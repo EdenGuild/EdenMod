@@ -101,10 +101,7 @@ public final class TerritoryMapTexture {
 			pending.close();
 		}
 		if (state == State.READY) {
-			Minecraft mc = Minecraft.getInstance();
-			if (mc != null) {
-				mc.getTextureManager().release(DYNAMIC_ID);
-			}
+			DynamicTextures.release(DYNAMIC_ID);
 		}
 		if (state != State.FAILED) {
 			state = State.IDLE;

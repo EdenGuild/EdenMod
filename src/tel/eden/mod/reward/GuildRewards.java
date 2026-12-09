@@ -59,7 +59,7 @@ import tel.eden.mod.net.TlsPolicy;
  * Gifts guild reward items (aspects/tomes/emeralds) to members by driving the
  * in-game guild-manage menu, and dumps all emeralds to a member. Chief/Owner only.
  *
- * <p>Automated as: open {@code /gu man}, click slot 0 for member management, read the
+ * <p>Automated as: open {@code /guild manage}, click slot 0 for member management, read the
  * rewards summary at slot 27, find the member's item (paging via slot 28), then
  * swap-hotbar it onto reward slot 0 (aspect) / 1 (tome) / 2 (emerald) once per unit.
  * Container interaction runs on the client thread; orchestration runs on a dedicated
@@ -1160,9 +1160,9 @@ public final class GuildRewards {
 	private static final String MENU_OPEN_FAILED = "Couldn't open the guild manage menu — the server didn't open it. Try again (this happens in a teleporter or on a slow connection).";
 
 	/**
-	 * Open {@code /gu man} and step into member management. True only if the member
+	 * Open {@code /guild manage} and step into member management. True only if the member
 	 * submenu itself is confirmed open — not just that some container is (the top-level
-	 * {@code /gu man} menu counts too, and is smaller, so a slot 27 read there spills
+	 * {@code /guild manage} menu counts too, and is smaller, so a slot 27 read there spills
 	 * into the Chief's own inventory instead of the real "Guild Rewards" item). Both
 	 * waits are capped at {@link #MENU_OPEN_TIMEOUT_MS}: on a degraded connection this
 	 * fails fast rather than eventually succeeding too slowly to trust, so a slow
@@ -1172,7 +1172,7 @@ public final class GuildRewards {
 		Minecraft mc = Minecraft.getInstance();
 		onClientRun(() -> {
 			if (mc.getConnection() != null && backgroundSession.begin("guild rewards", title -> title.contains("Manage") || title.contains("Members"), 27)) {
-				mc.getConnection().sendCommand("gu man");
+				mc.getConnection().sendCommand("guild manage");
 			}
 		});
 		long t0 = System.currentTimeMillis();
@@ -1213,7 +1213,7 @@ public final class GuildRewards {
 	 * Close and reopen the guild-manage menu (back on page 0), for use mid-session when
 	 * paging or a swap goes unacknowledged — the same symptom a scroll desync or a
 	 * server-side hiccup produces. Waits for the close to actually take before sending
-	 * {@code /gu man} again, rather than racing the two.
+	 * {@code /guild manage} again, rather than racing the two.
 	 */
 	private boolean recoverSession() {
 		LOGGER.info("Guild rewards menu desynced — reopening");
@@ -1412,7 +1412,7 @@ public final class GuildRewards {
 						reconcileAndSendConfirmedDeductions(attempted, type, batchSince, settlesPending);
 						return;
 					}
-					// Close before querying /gu log. The query owns the same server-side
+					// Close before querying /guild log. The query owns the same server-side
 					// container channel, and the delayed ticker keeps arriving after close.
 					onClientRun(this::closeMenu);
 					progress("Confirming with the Guild Log...", done, targets.size());

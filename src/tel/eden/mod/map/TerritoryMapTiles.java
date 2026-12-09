@@ -126,12 +126,8 @@ public final class TerritoryMapTiles {
 			PENDING_IMAGES.clear();
 			IN_FLIGHT_MD5.clear();
 		}
-		Minecraft mc = Minecraft.getInstance();
-		if (mc != null && !UPLOADED_TILES.isEmpty()) {
-			var tm = mc.getTextureManager();
-			for (Identifier id : UPLOADED_TILES.values()) {
-				tm.release(id);
-			}
+		for (Identifier id : UPLOADED_TILES.values()) {
+			DynamicTextures.release(id);
 		}
 		UPLOADED_TILES.clear();
 	}
@@ -155,7 +151,6 @@ public final class TerritoryMapTiles {
 		}
 		Identifier id = Identifier.parse("edenmod:territory_map_tile_" + spec.md5());
 		try {
-			var tm = mc.getTextureManager();
 			DynamicTextures.register(id, "edenmod:territory_map_tile_" + spec.md5(), pending, true);
 			UPLOADED_TILES.put(spec.md5(), id);
 			while (UPLOADED_TILES.size() > MAX_GPU_TILES) {
@@ -165,7 +160,7 @@ public final class TerritoryMapTiles {
 				}
 				Identifier oldest = it.next().getValue();
 				it.remove();
-				tm.release(oldest);
+				DynamicTextures.release(oldest);
 			}
 			return id;
 		} catch (Throwable t) {

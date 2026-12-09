@@ -11,7 +11,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.ItemLore;
 import tel.eden.mod.chat.ChatText;
 
-/** Extracts stable status fields from the 27-slot root {@code /gu man} menu. */
+/** Extracts stable status fields from the 27-slot root {@code /guild manage} menu. */
 public final class GuildManageMenuParser {
 	private static final int SEASON_STATUS_SLOT = 11;
 	private static final int WEEKLY_OBJECTIVES_SLOT = 13;

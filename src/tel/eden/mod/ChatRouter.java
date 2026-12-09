@@ -143,7 +143,7 @@ public final class ChatRouter {
 			}
 		}
 		// Entering a Wynncraft game world always sends this greeting. Use it for
-		// immediate active-state detection and to keep /gu log out of class selection.
+		// immediate active-state detection and to keep /guild log out of class selection.
 		if (mod.onWynncraft && message.getString().contains("Welcome to Wynncraft!")) {
 			mod.enteredWynnGameWorld = true;
 			// /class returns to a new world without a Fabric connection-JOIN event. Treat

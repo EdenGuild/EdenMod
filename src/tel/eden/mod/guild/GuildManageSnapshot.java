@@ -1,7 +1,7 @@
 package tel.eden.mod.guild;
 
 /**
- * Stable guild-status values exposed by the root {@code /gu man} menu.
+ * Stable guild-status values exposed by the root {@code /guild manage} menu.
  *
  * @param seasonEndsIn the raw displayed countdown (e.g. {@code "5 hours"}), not a
  *     resolved timestamp — Wynncraft's own text only updates hourly-ish, so using it
