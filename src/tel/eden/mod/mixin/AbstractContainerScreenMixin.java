@@ -107,6 +107,8 @@ public abstract class AbstractContainerScreenMixin {
 	private String edenmod$lastScannedTerritory = null;
 	@Unique
 	private String edenmod$lastScannedTitle = null;
+	@Unique
+	private final java.util.Map<String, Integer> edenmod$upgradeBaseline = new java.util.HashMap<>();
 
 	@Unique
 	private List<TerritoryContainerScanner.UpgradeSlotInfo> edenmod$getUpgrades(AbstractContainerMenu menu, String territory) {
@@ -115,6 +117,7 @@ public abstract class AbstractContainerScreenMixin {
 		boolean sameContext = java.util.Objects.equals(territory, edenmod$lastScannedTerritory) && java.util.Objects.equals(currentTitle, edenmod$lastScannedTitle);
 		if (!sameContext) {
 			edenmod$cachedUpgrades = null;
+			edenmod$upgradeBaseline.clear();
 		}
 		if (edenmod$cachedUpgrades == null || edenmod$cachedUpgrades.isEmpty() || edenmod$upgradesDirty || now - edenmod$lastUpgradeScanTime >= 100L || menu.slots.size() != edenmod$lastMenuSlotCount) {
 			List<TerritoryContainerScanner.UpgradeSlotInfo> scanned = TerritoryContainerScanner.scanUpgradeMenu(menu);
@@ -138,6 +141,18 @@ public abstract class AbstractContainerScreenMixin {
 			edenmod$lastScannedTerritory = territory;
 			edenmod$lastScannedTitle = currentTitle;
 			if (territory != null && edenmod$cachedUpgrades != null && !edenmod$cachedUpgrades.isEmpty()) {
+				if (edenmod$upgradeBaseline.isEmpty()) {
+					for (TerritoryContainerScanner.UpgradeSlotInfo up : edenmod$cachedUpgrades) {
+						edenmod$upgradeBaseline.put(up.upgradeName(), up.currentLevel());
+					}
+				} else {
+					for (TerritoryContainerScanner.UpgradeSlotInfo up : edenmod$cachedUpgrades) {
+						Integer prev = edenmod$upgradeBaseline.put(up.upgradeName(), up.currentLevel());
+						if (prev != null && prev != up.currentLevel()) {
+							tel.eden.mod.map.TerritoryManagementSession.recordUpgradeChange(territory, up.upgradeName(), prev, up.currentLevel());
+						}
+					}
+				}
 				TerritoryGuideController.recordScannedUpgrades(territory, edenmod$cachedUpgrades);
 			}
 		}
@@ -308,7 +323,7 @@ public abstract class AbstractContainerScreenMixin {
 			edenmod$skipBtnVisible = false;
 			EdenModClient edenMod = EdenModClient.instance();
 			BridgeConfig config = edenMod != null ? edenMod.config() : null;
-			if (edenMod != null && !edenMod.isObserver() && config != null && config.presetsEnabled() && mc != null && mc.font != null) {
+			if (edenMod != null && !edenMod.isObserver() && config != null && (config.presetsEnabled() || config.customTerritoryManagementScreen) && mc != null && mc.font != null) {
 				String title = edenmod$title();
 				AbstractContainerMenu menu = getMenu();
 				if (!edenmod$checkAllowedEcoContainer(title, menu)) {
@@ -320,6 +335,9 @@ public abstract class AbstractContainerScreenMixin {
 				boolean isSelectScreen = title.contains("Select Territories");
 
 				if (isTerritoryMap || isLoadoutsMenu || isSelectScreen) {
+					if (!config.presetsEnabled()) {
+						return;
+					}
 					TerritoryContainerScanner.ScanResult scan = (isTerritoryMap || isSelectScreen) ? edenmod$getTerritoryScan(menu) : TerritoryContainerScanner.ScanResult.EMPTY;
 					TerritoryGuideController.GuideStep step = TerritoryGuideController.evaluate(scan.currentLoadouts(), scan.selectedTerritories(), title, isSelectScreen);
 					TerritoryMenuPanel.renderHudBar((Screen) (Object) this, graphics, mouseX, mouseY, step);
@@ -388,7 +406,15 @@ public abstract class AbstractContainerScreenMixin {
 					return;
 				}
 
-				if (!TerritoryGuideController.hasActivePreset()) {
+				// Track local upgrade level changes even when no preset is active so TerritoryManageMapScreen updates immediately.
+				if (config.customTerritoryManagementScreen && (title.contains("Upgrades") || title.contains("Guild Tower") || title.contains("Bonus") || title.contains("Bonuses"))) {
+					String upgradeTerr = TerritoryContainerScanner.parseTerritoryFromUpgradeTitle(title);
+					if (upgradeTerr != null && TerritoryGuideController.isKnownTerritory(upgradeTerr)) {
+						edenmod$getUpgrades(menu, upgradeTerr);
+					}
+				}
+
+				if (!config.presetsEnabled() || !TerritoryGuideController.hasActivePreset()) {
 					return;
 				}
 				TerritoryPreset preset = TerritoryGuideController.activePreset();

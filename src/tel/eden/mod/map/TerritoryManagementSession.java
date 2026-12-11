@@ -200,7 +200,6 @@ public final class TerritoryManagementSession {
 	private int currentPage = 0;
 	private int requestedPage = -1;
 	private int pageBeforeRequest = -1;
-	private int pendingRefreshPage = -1;
 	private boolean initialLoadFinished = false;
 	private int loadedItemsOnPage = 0;
 	private long lastItemLoadedTick = Long.MAX_VALUE;
@@ -285,35 +284,73 @@ public final class TerritoryManagementSession {
 		return !selectionMode && (pendingManageKey != null || requestedPage != -1 || rewindingToPageZero);
 	}
 
-	public Map<Integer, ManagedTerritory> snapshotByAbsSlot() {
-		return Map.copyOf(byAbsSlot);
+	static final long RECENT_CHANGE_TTL_MS = 30_000L;
+
+	private record PendingUpgradeChange(int fromLevel, int toLevel, long updatedAtMs) {
 	}
 
-	/** Seed cached territory entries so reopening avoids an empty flash or full multi-page scan. */
-	public void seedFromCache(Map<Integer, ManagedTerritory> cachedByAbsSlot, int targetRefreshPage) {
-		if (selectionMode || cachedByAbsSlot == null || cachedByAbsSlot.isEmpty()) {
+	private static final Map<String, Map<String, PendingUpgradeChange>> RECENT_UPGRADE_CHANGES = new HashMap<>();
+
+	/** Record an optimistic local upgrade level change so reopening Territories shows it before rescan finishes. */
+	public static void recordUpgradeChange(String territory, String upgradeName, int fromLevel, int toLevel) {
+		recordUpgradeChange(territory, upgradeName, fromLevel, toLevel, System.currentTimeMillis());
+	}
+
+	static void recordUpgradeChange(String territory, String upgradeName, int fromLevel, int toLevel, long now) {
+		String key = normalizeKey(territory);
+		if (key.isEmpty() || upgradeName == null || upgradeName.isBlank()) {
 			return;
 		}
-		byAbsSlot.clear();
-		byKey.clear();
-		int maxPage = 0;
-		for (Map.Entry<Integer, ManagedTerritory> entry : cachedByAbsSlot.entrySet()) {
-			ManagedTerritory t = entry.getValue();
-			if (entry.getKey() == null || t == null) {
-				continue;
+		String canonical = TerritoryContainerScanner.canonicalUpgradeName(upgradeName);
+		String upKey = canonical != null && !canonical.isBlank() ? canonical : upgradeName.trim();
+		Map<String, PendingUpgradeChange> map = RECENT_UPGRADE_CHANGES.computeIfAbsent(key, ignored -> new HashMap<>());
+		PendingUpgradeChange existing = map.get(upKey);
+		int origin = existing != null && now - existing.updatedAtMs() <= RECENT_CHANGE_TTL_MS ? existing.fromLevel() : Math.max(0, fromLevel);
+		map.put(upKey, new PendingUpgradeChange(origin, Math.max(0, toLevel), now));
+	}
+
+	public static void clearRecentUpgradeChanges() {
+		RECENT_UPGRADE_CHANGES.clear();
+	}
+
+	/** Apply recent local upgrade edits onto a parsed territory, dropping entries once expired or superseded by server truth. */
+	static ManagedTerritory applyRecentUpgradeChanges(ManagedTerritory base, long now) {
+		if (base == null) {
+			return null;
+		}
+		Map<String, PendingUpgradeChange> pending = RECENT_UPGRADE_CHANGES.get(base.canonicalKey());
+		if (pending == null || pending.isEmpty()) {
+			return base;
+		}
+		for (java.util.Iterator<Map.Entry<String, PendingUpgradeChange>> it = pending.entrySet().iterator(); it.hasNext();) {
+			Map.Entry<String, PendingUpgradeChange> entry = it.next();
+			PendingUpgradeChange change = entry.getValue();
+			int serverLevel = base.upgrades().getOrDefault(entry.getKey(), 0);
+			if (now - change.updatedAtMs() > RECENT_CHANGE_TTL_MS || serverLevel != change.fromLevel()) {
+				it.remove();
 			}
-			byAbsSlot.put(entry.getKey(), t);
-			byKey.put(t.canonicalKey(), t);
-			maxPage = Math.max(maxPage, pageOfAbsoluteSlot(t.absSlot()));
 		}
-		if (byAbsSlot.isEmpty()) {
-			return;
+		if (pending.isEmpty()) {
+			RECENT_UPGRADE_CHANGES.remove(base.canonicalKey());
+			return base;
 		}
-		maxPageLoaded = maxPage;
-		hasReachedPageZero = true;
-		initialLoadFinished = true;
-		pendingRefreshPage = targetRefreshPage > 0 ? targetRefreshPage : -1;
-		dataVersion++;
+		Map<String, Integer> merged = new LinkedHashMap<>(base.upgrades());
+		for (Map.Entry<String, PendingUpgradeChange> entry : pending.entrySet()) {
+			int lvl = entry.getValue().toLevel();
+			if (lvl > 0) {
+				merged.put(entry.getKey(), lvl);
+			} else {
+				merged.remove(entry.getKey());
+			}
+		}
+		TerritoryLoadout loadout = buildLoadout(merged);
+		String defenceTier = !merged.isEmpty() ? computeDefenseDifficulty(merged) : base.defenceTier();
+		boolean doubleEmeralds = computeDoubleEmeralds(base.generators(), merged);
+		boolean doubleResource = computeDoubleResource(base.generators(), merged);
+		List<Integer> defenseColors = computeDefenseColors(defenceTier, merged);
+		List<Integer> productionColors = computeProductionColors(merged);
+		List<Integer> seekingColors = computeSeekingColors(merged);
+		return new ManagedTerritory(base.absSlot(), base.name(), base.shortName(), base.canonicalKey(), base.hq(), base.selected(), defenceTier, base.treasuryBonusPct(), doubleEmeralds, doubleResource, base.materialResources(), defenseColors, productionColors, seekingColors, base.treasuryColors(), base.generators(), base.storage(), Collections.unmodifiableMap(merged), base.alerts(), base.rawLore(), loadout, base.stack());
 	}
 
 	public Collection<ManagedTerritory> territories() {
@@ -435,26 +472,6 @@ public final class TerritoryManagementSession {
 
 	private void onNextPageFlagUpdated(boolean next) {
 		this.hasNextPage = next;
-		if (!next && !rewindingToPageZero) {
-			if (pendingRefreshPage > currentPage) {
-				pendingRefreshPage = -1;
-			}
-			// If the guild shrank below cached pages, drop stale entries beyond the last live page.
-			int minStaleSlot = (currentPage + 1) * ITEMS_PER_PAGE;
-			if (maxPageLoaded > currentPage) {
-				maxPageLoaded = currentPage;
-				for (java.util.Iterator<Map.Entry<Integer, ManagedTerritory>> it = byAbsSlot.entrySet().iterator(); it.hasNext();) {
-					Map.Entry<Integer, ManagedTerritory> entry = it.next();
-					if (entry.getKey() >= minStaleSlot) {
-						it.remove();
-						if (byKey.get(entry.getValue().canonicalKey()) == entry.getValue()) {
-							byKey.remove(entry.getValue().canonicalKey());
-						}
-					}
-				}
-				dataVersion++;
-			}
-		}
 		if (next && !rewindingToPageZero && currentPage >= maxPageLoaded) {
 			initialLoadFinished = false;
 			long delay = selectionMode ? SELECTION_POLL_DELAY_TICKS : NORMAL_POLL_DELAY_TICKS;
@@ -511,6 +528,7 @@ public final class TerritoryManagementSession {
 					}
 				}
 			} else if (parsed != null) {
+				parsed = applyRecentUpgradeChanges(parsed, System.currentTimeMillis());
 				ManagedTerritory prevAtSlot = byAbsSlot.put(absSlot, parsed);
 				if (prevAtSlot != null && !prevAtSlot.canonicalKey().equals(parsed.canonicalKey()) && byKey.get(prevAtSlot.canonicalKey()) == prevAtSlot) {
 					byKey.remove(prevAtSlot.canonicalKey());
@@ -528,9 +546,6 @@ public final class TerritoryManagementSession {
 			lastItemLoadedTick = Long.MAX_VALUE;
 			if (!rewindingToPageZero && hasReceivedServerData) {
 				maxPageLoaded = Math.max(maxPageLoaded, currentPage);
-				if (currentPage == pendingRefreshPage) {
-					pendingRefreshPage = -1;
-				}
 				// Only ever finish here: paging back to an earlier page is not a new scan.
 				if (hasReachedPageZero && !hasNextPage) {
 					initialLoadFinished = true;
@@ -549,7 +564,6 @@ public final class TerritoryManagementSession {
 		lastClickTick = Long.MAX_VALUE;
 		requestedPage = -1;
 		pageBeforeRequest = -1;
-		pendingRefreshPage = -1;
 		loadedItemsOnPage = 0;
 		lastItemLoadedTick = Long.MAX_VALUE;
 		nextRequestTick = 0L;
@@ -585,7 +599,6 @@ public final class TerritoryManagementSession {
 			tryStepAction(clicker);
 			return;
 		}
-		pendingRefreshPage = -1;
 		pendingManageKey = target.canonicalKey();
 		pendingManageTick = currentTick;
 		int targetPage = pageOfAbsoluteSlot(target.absSlot());
@@ -610,9 +623,6 @@ public final class TerritoryManagementSession {
 				currentPage = pageBeforeRequest;
 			} else if (hasReceivedServerData && !rewindingToPageZero) {
 				maxPageLoaded = Math.max(maxPageLoaded, currentPage);
-				if (currentPage == pendingRefreshPage) {
-					pendingRefreshPage = -1;
-				}
 				if (hasReachedPageZero && !hasNextPage) {
 					initialLoadFinished = true;
 				}
@@ -650,21 +660,6 @@ public final class TerritoryManagementSession {
 		// Execute pending user action first so clicks never wait behind background polling.
 		if (tryStepAction(clicker)) {
 			return;
-		}
-		if (pendingRefreshPage > 0 && hasReceivedServerData && !rewindingToPageZero) {
-			if (currentPage == pendingRefreshPage) {
-				if (loadedItemsOnPage == 0) {
-					pendingRefreshPage = -1;
-				}
-				return;
-			}
-			if (currentPage < pendingRefreshPage && !hasNextPage) {
-				pendingRefreshPage = -1;
-			} else if (tickCount >= nextRequestTick && requestedPage == -1) {
-				requestedPage = pendingRefreshPage;
-				stepPageTowardTarget(clicker);
-				return;
-			}
 		}
 		if (tickCount < nextRequestTick || initialLoadFinished || !hasReceivedServerData) {
 			return;
@@ -924,18 +919,7 @@ public final class TerritoryManagementSession {
 			}
 		}
 
-		int dmg = upgrades.getOrDefault("Damage", 0);
-		int atk = upgrades.getOrDefault("Attack", 0);
-		int hp = upgrades.getOrDefault("Health", 0);
-		int def = upgrades.getOrDefault("Defence", 0);
-		Map<String, Integer> bonuses = new LinkedHashMap<>();
-		for (Map.Entry<String, Integer> e : upgrades.entrySet()) {
-			String k = e.getKey();
-			if (!k.equals("Damage") && !k.equals("Attack") && !k.equals("Health") && !k.equals("Defence")) {
-				bonuses.put(k, e.getValue());
-			}
-		}
-		TerritoryLoadout loadout = new TerritoryLoadout(dmg, atk, hp, def, bonuses);
+		TerritoryLoadout loadout = buildLoadout(upgrades);
 		String defenceTier = !upgrades.isEmpty() || explicitDefence == null ? computeDefenseDifficulty(upgrades) : explicitDefence;
 
 		boolean doubleEmeralds = computeDoubleEmeralds(generators, upgrades);
@@ -947,6 +931,21 @@ public final class TerritoryManagementSession {
 		List<Integer> treasuryColors = List.of(computeTreasuryColor(treasuryPct));
 
 		return new ManagedTerritory(absSlot, name, shortName(name), normalizeKey(name), hq, selected, defenceTier, treasuryPct, doubleEmeralds, doubleResource, materialResources, defenseColors, productionColors, seekingColors, treasuryColors, Collections.unmodifiableMap(generators), Collections.unmodifiableMap(storage), Collections.unmodifiableMap(upgrades), Collections.unmodifiableList(alerts), Collections.unmodifiableList(strippedLore), loadout, stack);
+	}
+
+	private static TerritoryLoadout buildLoadout(Map<String, Integer> upgrades) {
+		int dmg = upgrades.getOrDefault("Damage", 0);
+		int atk = upgrades.getOrDefault("Attack", 0);
+		int hp = upgrades.getOrDefault("Health", 0);
+		int def = upgrades.getOrDefault("Defence", 0);
+		Map<String, Integer> bonuses = new LinkedHashMap<>();
+		for (Map.Entry<String, Integer> e : upgrades.entrySet()) {
+			String k = e.getKey();
+			if (!k.equals("Damage") && !k.equals("Attack") && !k.equals("Health") && !k.equals("Defence")) {
+				bonuses.put(k, e.getValue());
+			}
+		}
+		return new TerritoryLoadout(dmg, atk, hp, def, bonuses);
 	}
 
 	/** Exact Wynntils {@code TerritoryItem.getDefenseDifficulty} formula. */

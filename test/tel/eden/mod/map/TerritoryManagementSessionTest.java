@@ -573,37 +573,38 @@ class TerritoryManagementSessionTest {
 	}
 
 	@Test
-	void testSeedFromCacheAndTargetedRefreshPage() {
-		ManagedTerritory p0 = TerritoryManagementSession.parseTerritoryItem(0, "Ragni (HQ)", VIEW_LORE, false, null);
-		ManagedTerritory p1 = TerritoryManagementSession.parseTerritoryItem(35, "Detlas", VIEW_LORE, false, null);
-		TerritoryManagementSession session = new TerritoryManagementSession("Eden: Territories");
-		session.seedFromCache(Map.of(0, p0, 35, p1), 1);
+	void testRecentUpgradeChangesCacheOverlaysFinalizesAndExpires() {
+		TerritoryManagementSession.clearRecentUpgradeChanges();
+		long t0 = 10_000L;
+		ManagedTerritory base = TerritoryManagementSession.parseTerritoryItem(0, "Detlas", List.of("- Efficient Resources [Lv. 3]", "Left-Click to view territory"), false, null);
+		assertEquals(3, base.loadout().bonus("Efficient Resources"));
 
-		assertTrue(session.isInitialLoadFinished());
-		assertNotNull(session.byKey("Ragni"));
-		assertNotNull(session.byKey("Detlas"));
+		// Optimistic upgrade 3 -> 4 immediately updates upgrades, loadout, and productionColors.
+		TerritoryManagementSession.recordUpgradeChange("Detlas", "Efficient Resources", 3, 4, t0);
+		ManagedTerritory patched = TerritoryManagementSession.applyRecentUpgradeChanges(base, t0 + 1_000L);
+		assertEquals(4, patched.upgrades().get("Efficient Resources"));
+		assertEquals(4, patched.loadout().bonus("Efficient Resources"));
 
-		// Simulates returning on page 0 -> should page to page 1 to refresh the edited territory.
-		session.setNavigationForTesting(false, true, ApplyState.NONE);
-		List<Integer> clicked = new ArrayList<>();
-		session.tick(5L, clicked::add);
-		assertEquals(List.of(TerritoryManagementSession.SLOT_NEXT_PAGE), clicked);
+		// Once server scan catches up with Lv. 4 (or a guildmate changes it to Lv. 5), the pending entry finalizes and is cleared.
+		ManagedTerritory serverSynced = TerritoryManagementSession.parseTerritoryItem(0, "Detlas", List.of("- Efficient Resources [Lv. 4]", "Left-Click to view territory"), false, null);
+		ManagedTerritory finalized = TerritoryManagementSession.applyRecentUpgradeChanges(serverSynced, t0 + 2_000L);
+		assertEquals(4, finalized.loadout().bonus("Efficient Resources"));
+		// After finalization, an older Lv. 3 snapshot is no longer overridden.
+		assertEquals(3, TerritoryManagementSession.applyRecentUpgradeChanges(base, t0 + 2_500L).loadout().bonus("Efficient Resources"));
 
-		// Once page 1 finishes loading, no more extra page clicks occur.
-		session.ingestSlotForTesting(TerritoryManagementSession.relativeSlot(1, 35), "Detlas", VIEW_LORE, false);
-		for (int i = 0; i < 34; i++) {
-			session.ingestSlotForTesting(TerritoryManagementSession.relativeSlot(1, 36 + i), null, List.of(), false);
-		}
-		clicked.clear();
-		session.tick(20L, clicked::add);
-		assertTrue(clicked.isEmpty());
+		// Concurrent guildmate edit (Lv. 5 while we recorded 3 -> 4) also supersedes our pending 4 instead of downgrading.
+		TerritoryManagementSession.recordUpgradeChange("Detlas", "Efficient Resources", 3, 4, t0);
+		ManagedTerritory guildmateEdited = TerritoryManagementSession.parseTerritoryItem(0, "Detlas", List.of("- Efficient Resources [Lv. 5]", "Left-Click to view territory"), false, null);
+		assertEquals(5, TerritoryManagementSession.applyRecentUpgradeChanges(guildmateEdited, t0 + 1_000L).loadout().bonus("Efficient Resources"));
 
-		// Shrinking below a cached page boundary prunes stale territories from removed pages.
-		TerritoryManagementSession shrunk = new TerritoryManagementSession("Eden: Territories");
-		shrunk.seedFromCache(Map.of(0, p0, 35, p1), -1);
-		shrunk.setNavigationForTesting(false, false, ApplyState.NONE);
-		assertNotNull(shrunk.byKey("Ragni"));
-		assertNull(shrunk.byKey("Detlas"));
+		// Expired entries (> TTL) and explicit clearRecentUpgradeChanges revert to server truth.
+		TerritoryManagementSession.recordUpgradeChange("Detlas", "Efficient Resources", 3, 5, t0);
+		assertEquals(5, TerritoryManagementSession.applyRecentUpgradeChanges(base, t0 + 1_000L).loadout().bonus("Efficient Resources"));
+		assertEquals(3, TerritoryManagementSession.applyRecentUpgradeChanges(base, t0 + TerritoryManagementSession.RECENT_CHANGE_TTL_MS + 1L).loadout().bonus("Efficient Resources"));
+
+		TerritoryManagementSession.recordUpgradeChange("Detlas", "Efficient Resources", 3, 5, t0);
+		TerritoryManagementSession.clearRecentUpgradeChanges();
+		assertEquals(3, TerritoryManagementSession.applyRecentUpgradeChanges(base, t0 + 1_000L).loadout().bonus("Efficient Resources"));
 	}
 
 	@Test

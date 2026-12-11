@@ -60,7 +60,6 @@ public final class TerritoryManageMapScreen extends Screen implements EdenBackdr
 	private static final long COMMAND_FALLBACK_DELAY_TICKS = 12L;
 	private static final long BACK_REDIRECT_TIMEOUT_MS = 4_000L;
 	private static final long SESSION_NULL_GRACE_MS = 2_500L;
-	private static final long MANAGE_CACHE_TTL_MS = 60_000L;
 	private static final long EXT_MANAGE_DELAY_MS = 750L;
 	private static final long EXT_MANAGE_TIMEOUT_MS = 6_000L;
 	private static final int COMPASS_INVENTORY_SLOT = 43;
@@ -115,10 +114,6 @@ public final class TerritoryManageMapScreen extends Screen implements EdenBackdr
 	private static long backRedirectDeadlineMs = 0L;
 	private static int backRedirectLastContainerId = -1;
 	private static String lastKnownHqKey = null;
-	private static String cachedManageTitle = null;
-	private static long cachedManageSavedAtMs = 0L;
-	private static Map<Integer, ManagedTerritory> cachedManageByAbsSlot = Map.of();
-	private static int lastEditedTerritoryPage = -1;
 
 	// Pending fallback when opening a territory's Manage menu from TerritoryMapScreen
 	private static String pendingExtTarget = null;
@@ -139,17 +134,10 @@ public final class TerritoryManageMapScreen extends Screen implements EdenBackdr
 		showAttacks = true;
 		lastShiftClickMs = 0L;
 		lastKnownHqKey = null;
-		clearManageCache();
+		TerritoryManagementSession.clearRecentUpgradeChanges();
 		clearShiftBypassState();
 		clearBackRedirectState();
 		clearExternalManageFallback();
-	}
-
-	private static void clearManageCache() {
-		cachedManageTitle = null;
-		cachedManageSavedAtMs = 0L;
-		cachedManageByAbsSlot = Map.of();
-		lastEditedTerritoryPage = -1;
 	}
 
 	private static void clearShiftBypassState() {
@@ -553,10 +541,6 @@ public final class TerritoryManageMapScreen extends Screen implements EdenBackdr
 		this.strippedTitle = stripped != null ? stripped.trim() : raw;
 		this.mod = mod;
 		this.session = new TerritoryManagementSession(this.strippedTitle);
-		if (!this.session.isSelectionMode() && !cachedManageByAbsSlot.isEmpty() && this.strippedTitle.equals(cachedManageTitle) && System.currentTimeMillis() - cachedManageSavedAtMs <= MANAGE_CACHE_TTL_MS) {
-			this.session.seedFromCache(cachedManageByAbsSlot, lastEditedTerritoryPage);
-		}
-		lastEditedTerritoryPage = -1;
 		if (menu != null && hasAnyContainerItem(menu.getItems())) {
 			this.session.onContainerContent(menu.getItems());
 		}
@@ -1780,21 +1764,13 @@ public final class TerritoryManageMapScreen extends Screen implements EdenBackdr
 	}
 
 	private void forceRefresh() {
-		clearManageCache();
+		TerritoryManagementSession.clearRecentUpgradeChanges();
 		pendingCommandFallbackName = null;
 		pendingCommandFallbackTick = Long.MAX_VALUE;
 		session.requestForceRefresh(menu != null ? menu.getItems() : null);
 		TerritoryMapService.requestRefresh(true);
 		cachedDataVersion = -1;
 		cachedGuideVersion = -1;
-	}
-
-	private void saveManageCacheIfReady() {
-		if (!session.isSelectionMode() && session.isInitialLoadFinished() && !session.territories().isEmpty()) {
-			cachedManageTitle = strippedTitle;
-			cachedManageSavedAtMs = System.currentTimeMillis();
-			cachedManageByAbsSlot = session.snapshotByAbsSlot();
-		}
 	}
 
 	private void activateTerritory(RenderPair hit) {
@@ -1804,8 +1780,6 @@ public final class TerritoryManageMapScreen extends Screen implements EdenBackdr
 		TerritoryMapScreen.playClickSound();
 		String name = hit.managed().name();
 		if (!session.isSelectionMode()) {
-			saveManageCacheIfReady();
-			lastEditedTerritoryPage = TerritoryManagementSession.pageOfAbsoluteSlot(hit.managed().absSlot());
 			TerritoryGuideController.setLastSelectedTerritory(name);
 			Minecraft mc = this.minecraft != null ? this.minecraft : Minecraft.getInstance();
 			var conn = mc != null ? mc.getConnection() : null;
@@ -2123,12 +2097,8 @@ public final class TerritoryManageMapScreen extends Screen implements EdenBackdr
 	@Override
 	public void removed() {
 		super.removed();
-		saveManageCacheIfReady();
 		TerritoryMapScreen.syncMovementKeyHolds();
 		TerritoryMenuPanel.closeDropdown();
-		if (session.isSelectionMode() && appliedConfirmed) {
-			clearManageCache();
-		}
 		if (session.isSelectionMode() && !appliedConfirmed) {
 			TerritoryGuideController.clearPendingBatch();
 		}
