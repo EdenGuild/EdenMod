@@ -68,7 +68,10 @@ public final class TerritoryTowerEstimator {
 	private record Pick(double error, int[] upgrades, int[] bonuses) {
 	}
 
-	private record AbsReading(double upkeep, double minUpkeep, double maxUpkeep, double sigma) {
+	private record AbsReading(double upkeep, double minUpkeep, double maxUpkeep, double sigma, AbsReading alt) {
+		AbsReading(double upkeep, double minUpkeep, double maxUpkeep, double sigma) {
+			this(upkeep, minUpkeep, maxUpkeep, sigma, null);
+		}
 	}
 
 	private record DeltaReading(double upkeep, double sigma, double dt) {
@@ -275,7 +278,10 @@ public final class TerritoryTowerEstimator {
 				if (r == null || stalled(r)) {
 					continue;
 				}
-				absReadings.add(measure(r, o.phase(), 0.35, p.rate(), p.known()[mi]));
+				double produced = p.rate() * Math.floor(o.phase() / p.rate() + 1e-6);
+				AbsReading primary = measureAtChunks(r, o.phase(), 0.35, produced, p.known()[mi]);
+				AbsReading alt = (r.generation() > 0 && o.phase() + p.rate() < 60.0) ? measureAtChunks(r, o.phase(), 0.35, produced + p.rate(), p.known()[mi]) : null;
+				absReadings.add(new AbsReading(primary.upkeep(), primary.minUpkeep(), primary.maxUpkeep(), primary.sigma(), alt));
 			}
 			List<DeltaReading> deltaReadings = deltasByMat.get(mi);
 			List<AbsReading> keptAbs = absReadings;
@@ -292,7 +298,9 @@ public final class TerritoryTowerEstimator {
 				double maxCost = UPGRADE_COST[UPGRADE_COST.length - 1] + bonusCosts[bonusCosts.length - 1] + p.known()[mi];
 				keptAbs = new ArrayList<>(absReadings.size());
 				for (AbsReading a : absReadings) {
-					if (a.upkeep() <= maxCost + 3.0 * a.sigma() && readingDiff(deltaMean, a.minUpkeep(), a.maxUpkeep()) <= 3.0 * Math.hypot(a.sigma(), deltaSigma)) {
+					double minU = a.alt() != null ? a.alt().minUpkeep() : a.upkeep();
+					double diff = a.alt() != null ? Math.min(readingDiff(deltaMean, a.minUpkeep(), a.maxUpkeep()), readingDiff(deltaMean, a.alt().minUpkeep(), a.alt().maxUpkeep())) : readingDiff(deltaMean, a.minUpkeep(), a.maxUpkeep());
+					if (minU <= maxCost + 3.0 * a.sigma() && diff <= 3.0 * Math.hypot(a.sigma(), deltaSigma)) {
 						keptAbs.add(a);
 					}
 				}
@@ -300,10 +308,10 @@ public final class TerritoryTowerEstimator {
 
 			double[] errors = new double[UPGRADE_COST.length * bonusCosts.length];
 			for (AbsReading a : keptAbs) {
-				accumulateCostError(errors, a.minUpkeep(), a.maxUpkeep(), a.sigma(), p.known()[mi], bonusCosts);
+				accumulateCostError(errors, a, p.known()[mi], bonusCosts);
 			}
 			for (DeltaReading d : deltaReadings) {
-				accumulateCostError(errors, d.upkeep(), d.upkeep(), d.sigma(), p.known()[mi], bonusCosts);
+				accumulateCostError(errors, new AbsReading(d.upkeep(), d.upkeep(), d.upkeep(), d.sigma()), p.known()[mi], bonusCosts);
 			}
 			int reads = keptAbs.size() + deltaReadings.size();
 			measured += reads;
@@ -313,9 +321,9 @@ public final class TerritoryTowerEstimator {
 			Map<Integer, Option> byScore = new HashMap<>();
 			for (int u = 0; u < UPGRADE_COST.length; u++) {
 				for (int b = 0; b < bonusCosts.length; b++) {
-					// On HIGH/VERY_HIGH territories, prefer Aura > 0 on exact/near-exact collisions;
+					// On HIGH/VERY_HIGH territories, prefer Aura > 0 on exact/near-exact collisions (favoring lower bonus on ties);
 					// otherwise break ties toward no bonus (and lower bonus level on equal upkeep+score).
-					double tie = (mi == 3 && score[0] >= 31) ? (b == 0 ? 0.05 : 0.0) : (b > 0 ? 0.1 + 0.01 * b : 0.0);
+					double tie = (mi == 3 && score[0] >= 31) ? (b == 0 ? 0.06 : 0.005 * b) : (b > 0 ? 0.1 + 0.01 * b : 0.0);
 					double error = errors[u * bonusCosts.length + b] + tie;
 					int contribution = u + bonusScore(mi, b);
 					Option kept = byScore.get(contribution);
@@ -579,9 +587,8 @@ public final class TerritoryTowerEstimator {
 		return r.limit() > 0 && r.stored() >= r.limit();
 	}
 
-	private static AbsReading measure(MapResource r, double phase, double phaseError, int rate, int known) {
+	private static AbsReading measureAtChunks(MapResource r, double phase, double phaseError, double produced, int known) {
 		double left = 60.0 - phase;
-		double produced = rate * Math.floor(phase / rate + 1e-6);
 		double prodExact = (r.generation() * produced) / 3600.0;
 		double prodFloor = Math.floor(prodExact + 1e-6);
 		boolean isFlooredZero = r.stored() <= prodFloor;
@@ -594,6 +601,11 @@ public final class TerritoryTowerEstimator {
 		double d = 0.02 * Math.abs(upkeep - known);
 		double sigma = Math.sqrt(a * a + b * b + c * c + d * d) + 25.0;
 		return new AbsReading(upkeep, minUpkeep, maxUpkeep, sigma);
+	}
+
+	private static AbsReading measure(MapResource r, double phase, double phaseError, int rate, int known) {
+		double produced = rate * Math.floor(phase / rate + 1e-6);
+		return measureAtChunks(r, phase, phaseError, produced, known);
 	}
 
 	private static double readingDiff(double predicted, double minUpkeep, double maxUpkeep) {
@@ -619,12 +631,17 @@ public final class TerritoryTowerEstimator {
 		return new DeltaReading(upkeep, sigma, dt);
 	}
 
-	private static void accumulateCostError(double[] errors, double minUpkeep, double maxUpkeep, double sigma, int known, int[] bonusCosts) {
+	private static void accumulateCostError(double[] errors, AbsReading item, int known, int[] bonusCosts) {
 		for (int u = 0; u < UPGRADE_COST.length; u++) {
 			for (int b = 0; b < bonusCosts.length; b++) {
 				double predicted = UPGRADE_COST[u] + bonusCosts[b] + known;
-				double diff = readingDiff(predicted, minUpkeep, maxUpkeep) / sigma;
-				errors[u * bonusCosts.length + b] += diff * diff;
+				double diff = readingDiff(predicted, item.minUpkeep(), item.maxUpkeep()) / item.sigma();
+				double err = diff * diff;
+				if (item.alt() != null) {
+					double altDiff = readingDiff(predicted, item.alt().minUpkeep(), item.alt().maxUpkeep()) / item.alt().sigma();
+					err = Math.min(err, altDiff * altDiff + 0.35);
+				}
+				errors[u * bonusCosts.length + b] += err;
 			}
 		}
 	}

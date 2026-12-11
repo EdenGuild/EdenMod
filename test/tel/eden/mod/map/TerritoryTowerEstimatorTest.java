@@ -278,4 +278,51 @@ class TerritoryTowerEstimatorTest {
 		assertEquals(1, est.auraLv());
 		assertEquals(1, est.volleyLv());
 	}
+
+	@Test
+	void asyncPlusOneChunkFallbackResolvesTrollsChallengeCollision() {
+		Map<ResourceType, MapResource> s24 = new EnumMap<>(ResourceType.class);
+		s24.put(ResourceType.EMERALD, new MapResource(9000, 9720, 64, 3000));
+		s24.put(ResourceType.ORE, new MapResource(3600, 3888, 35, 300));
+		s24.put(ResourceType.WOOD, new MapResource(3600, 0, 5, 300));
+		s24.put(ResourceType.FISH, new MapResource(3600, 0, 2, 300));
+		s24.put(ResourceType.CROP, new MapResource(3600, 0, 10, 300));
+
+		Map<ResourceType, MapResource> s36 = new EnumMap<>(ResourceType.class);
+		s36.put(ResourceType.EMERALD, new MapResource(9000, 9720, 97, 3000));
+		s36.put(ResourceType.ORE, new MapResource(3600, 3888, 42, 300));
+		s36.put(ResourceType.WOOD, new MapResource(3600, 0, 4, 300));
+		s36.put(ResourceType.FISH, new MapResource(3600, 0, 2, 300));
+		s36.put(ResourceType.CROP, new MapResource(3600, 0, 7, 300));
+
+		MapTerritory t = new MapTerritory("Troll's Challenge", GUILD, 100L, false, 0, 0, 10, 10, s36, List.of(), "MEDIUM", "MEDIUM", List.of());
+		TowerEstimate est = TerritoryTowerEstimator.estimateTower(t, Map.of("Troll's Challenge", t), List.of(new TowerObservation(24.0, 1_024_000L, s24), new TowerObservation(36.0, 1_080_000L, s36)));
+		assertTrue(est.estimated());
+		assertEquals(2, est.dmgLv());
+		assertEquals(2, est.atkLv());
+		assertEquals(3, est.hpLv());
+		assertEquals(2, est.defLv());
+		assertEquals(1, est.auraLv());
+		assertEquals(1, est.volleyLv());
+	}
+
+	@Test
+	void scaledHighTierAuraTieBreakerResolvesAldoreiWaterfallsCollision() {
+		Map<ResourceType, MapResource> r = new EnumMap<>(ResourceType.class);
+		r.put(ResourceType.EMERALD, new MapResource(9000, 10259, 863, 3000));
+		r.put(ResourceType.ORE, new MapResource(3600, 0, 48, 1200));
+		r.put(ResourceType.WOOD, new MapResource(3600, 0, 36, 1200));
+		r.put(ResourceType.FISH, new MapResource(3600, 0, 36, 1200));
+		r.put(ResourceType.CROP, new MapResource(3600, 41039, 98, 1200));
+		MapTerritory t = new MapTerritory("Aldorei Cliffside Waterfalls", GUILD, 100L, false, 0, 0, 10, 10, r, List.of(), "MEDIUM", "HIGH", List.of());
+
+		TowerEstimate est = TerritoryTowerEstimator.estimateTower(t, Map.of("Aldorei Cliffside Waterfalls", t), List.of(new TowerObservation(6.0, r)));
+		assertTrue(est.estimated());
+		assertEquals(5, est.dmgLv());
+		assertEquals(4, est.atkLv());
+		assertEquals(5, est.hpLv());
+		assertEquals(5, est.defLv());
+		assertEquals(1, est.auraLv());
+		assertEquals(3, est.volleyLv());
+	}
 }
