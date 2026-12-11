@@ -41,6 +41,8 @@ import tel.eden.mod.map.TerritoryMapData.MapTerritory;
 import tel.eden.mod.map.TerritoryMapData.ResourceType;
 import tel.eden.mod.map.TerritoryMapData.TerritoryMapSnapshot;
 import tel.eden.mod.mixin.BossHealthOverlayAccessor;
+import tel.eden.mod.war.AttackTimerMenu;
+import tel.eden.mod.war.AttackTimerMenu.ActiveAttack;
 import tel.eden.mod.war.WarDPS;
 import tel.eden.mod.war.eco.TerritoryContainerScanner;
 import tel.eden.mod.war.eco.TerritoryGuideController;
@@ -58,6 +60,7 @@ public final class TerritoryManageMapScreen extends Screen implements EdenBackdr
 	private static final long COMMAND_FALLBACK_DELAY_TICKS = 12L;
 	private static final long BACK_REDIRECT_TIMEOUT_MS = 4_000L;
 	private static final long SESSION_NULL_GRACE_MS = 2_500L;
+	private static final long MANAGE_CACHE_TTL_MS = 60_000L;
 	private static final long EXT_MANAGE_DELAY_MS = 750L;
 	private static final long EXT_MANAGE_TIMEOUT_MS = 6_000L;
 	private static final int COMPASS_INVENTORY_SLOT = 43;
@@ -103,12 +106,19 @@ public final class TerritoryManageMapScreen extends Screen implements EdenBackdr
 	private static boolean showOutputPanel = true;
 	private static boolean outputCollapsed = false;
 	private static boolean presetBarCollapsed = false;
+	private static boolean showAttacks = true;
 	private static long lastShiftClickMs = 0L;
+	private static boolean shiftBypassSessionActive = false;
+	private static long shiftBypassClosedAtMs = 0L;
 	private static boolean customScreenSessionActive = false;
 	private static long sessionClosedAtMs = 0L;
 	private static long backRedirectDeadlineMs = 0L;
 	private static int backRedirectLastContainerId = -1;
 	private static String lastKnownHqKey = null;
+	private static String cachedManageTitle = null;
+	private static long cachedManageSavedAtMs = 0L;
+	private static Map<Integer, ManagedTerritory> cachedManageByAbsSlot = Map.of();
+	private static int lastEditedTerritoryPage = -1;
 
 	// Pending fallback when opening a territory's Manage menu from TerritoryMapScreen
 	private static String pendingExtTarget = null;
@@ -126,10 +136,25 @@ public final class TerritoryManageMapScreen extends Screen implements EdenBackdr
 		infoMode = InfoMode.DEFENSE;
 		showOutputPanel = true;
 		outputCollapsed = false;
+		showAttacks = true;
 		lastShiftClickMs = 0L;
 		lastKnownHqKey = null;
+		clearManageCache();
+		clearShiftBypassState();
 		clearBackRedirectState();
 		clearExternalManageFallback();
+	}
+
+	private static void clearManageCache() {
+		cachedManageTitle = null;
+		cachedManageSavedAtMs = 0L;
+		cachedManageByAbsSlot = Map.of();
+		lastEditedTerritoryPage = -1;
+	}
+
+	private static void clearShiftBypassState() {
+		shiftBypassSessionActive = false;
+		shiftBypassClosedAtMs = 0L;
 	}
 
 	private static void clearBackRedirectState() {
@@ -170,13 +195,33 @@ public final class TerritoryManageMapScreen extends Screen implements EdenBackdr
 
 	/** Preserve the session across brief null-screen packet transitions while expiring stale sessions. */
 	public static void onScreenChanged(Screen incoming) {
-		long now = System.currentTimeMillis();
-		if (incoming instanceof TerritoryManageMapScreen) {
-			customScreenSessionActive = true;
+		onScreenTransition(incoming instanceof TerritoryManageMapScreen, incoming instanceof AbstractContainerScreen<?>, incoming == null, System.currentTimeMillis());
+	}
+
+	static void onScreenTransition(boolean isManageScreen, boolean isContainerScreen, boolean isNullScreen, long now) {
+		if (shiftBypassSessionActive) {
+			if (isContainerScreen) {
+				if (shiftBypassClosedAtMs > 0L && now - shiftBypassClosedAtMs > SESSION_NULL_GRACE_MS) {
+					clearShiftBypassState();
+				} else {
+					shiftBypassClosedAtMs = 0L;
+				}
+			} else if (isNullScreen) {
+				if (shiftBypassClosedAtMs == 0L) {
+					shiftBypassClosedAtMs = now;
+				}
+			} else {
+				clearShiftBypassState();
+			}
+		}
+		if (isManageScreen) {
+			if (pendingExtTarget == null) {
+				customScreenSessionActive = true;
+			}
 			sessionClosedAtMs = 0L;
 			return;
 		}
-		if (incoming instanceof AbstractContainerScreen<?>) {
+		if (isContainerScreen) {
 			if (sessionClosedAtMs > 0L && now - sessionClosedAtMs > SESSION_NULL_GRACE_MS && now > backRedirectDeadlineMs) {
 				clearBackRedirectState();
 			} else {
@@ -184,7 +229,7 @@ public final class TerritoryManageMapScreen extends Screen implements EdenBackdr
 			}
 			return;
 		}
-		if (incoming == null) {
+		if (isNullScreen) {
 			if (customScreenSessionActive && sessionClosedAtMs == 0L) {
 				sessionClosedAtMs = now;
 			}
@@ -274,6 +319,7 @@ public final class TerritoryManageMapScreen extends Screen implements EdenBackdr
 		if (targetName == null || targetName.isBlank()) {
 			return;
 		}
+		clearBackRedirectState();
 		long now = System.currentTimeMillis();
 		pendingExtTarget = targetName;
 		pendingExtTriggerAtMs = now + (immediate ? 0L : EXT_MANAGE_DELAY_MS);
@@ -382,14 +428,40 @@ public final class TerritoryManageMapScreen extends Screen implements EdenBackdr
 		if (!TerritoryManagementSession.isManagementTitle(raw)) {
 			return null;
 		}
-		if (consumeShiftBypass(mc)) {
+		long now = System.currentTimeMillis();
+		if (shouldBypassManagementScreen(consumeShiftBypass(mc), now)) {
 			return null;
 		}
-		customScreenSessionActive = true;
+		customScreenSessionActive = pendingExtTarget == null;
 		sessionClosedAtMs = 0L;
 		backRedirectDeadlineMs = 0L;
 		backRedirectLastContainerId = -1;
 		return new TerritoryManageMapScreen(cs.getMenu(), title, mod);
+	}
+
+	static boolean shouldBypassManagementScreen(boolean shiftBypassTriggered, long now) {
+		if (shiftBypassSessionActive) {
+			if (shiftBypassClosedAtMs > 0L && now - shiftBypassClosedAtMs > SESSION_NULL_GRACE_MS) {
+				clearShiftBypassState();
+			} else {
+				return true;
+			}
+		}
+		if (shiftBypassTriggered) {
+			shiftBypassSessionActive = true;
+			shiftBypassClosedAtMs = 0L;
+			clearBackRedirectState();
+			return true;
+		}
+		return false;
+	}
+
+	static boolean isBackRedirectArmedForTesting() {
+		return customScreenSessionActive || backRedirectDeadlineMs > 0L;
+	}
+
+	static boolean isShiftBypassActiveForTesting() {
+		return shiftBypassSessionActive;
 	}
 
 	private static boolean consumeShiftBypass(Minecraft mc) {
@@ -416,6 +488,8 @@ public final class TerritoryManageMapScreen extends Screen implements EdenBackdr
 	private List<ManagedEdge> cachedEdges = List.of();
 	private Map<String, ConnectionType> cachedConnections = Map.of();
 	private Map<String, Integer> cachedHqDistances = Map.of();
+	private Map<String, Integer> cachedUnconstrainedHqDistances = Map.of();
+	private Map<String, ActiveAttack> attacksByKey = Map.of();
 
 	private int cachedGuideVersion = -1;
 	private TerritoryPreset cachedGuidePreset = null;
@@ -479,6 +553,10 @@ public final class TerritoryManageMapScreen extends Screen implements EdenBackdr
 		this.strippedTitle = stripped != null ? stripped.trim() : raw;
 		this.mod = mod;
 		this.session = new TerritoryManagementSession(this.strippedTitle);
+		if (!this.session.isSelectionMode() && !cachedManageByAbsSlot.isEmpty() && this.strippedTitle.equals(cachedManageTitle) && System.currentTimeMillis() - cachedManageSavedAtMs <= MANAGE_CACHE_TTL_MS) {
+			this.session.seedFromCache(cachedManageByAbsSlot, lastEditedTerritoryPage);
+		}
+		lastEditedTerritoryPage = -1;
 		if (menu != null && hasAnyContainerItem(menu.getItems())) {
 			this.session.onContainerContent(menu.getItems());
 		}
@@ -521,6 +599,7 @@ public final class TerritoryManageMapScreen extends Screen implements EdenBackdr
 	private void tryConsumeExternalManageTarget(String target) {
 		if (session.byKey(target) != null) {
 			clearExternalManageFallback();
+			clearBackRedirectState();
 			session.requestTerritoryClick(target, this::clickSlot);
 		} else if (session.isInitialLoadFinished()) {
 			clearExternalManageFallback();
@@ -533,6 +612,7 @@ public final class TerritoryManageMapScreen extends Screen implements EdenBackdr
 		TerritoryMapTexture.getOrRequest();
 		TerritoryMapScreen.syncMovementKeyHolds();
 		syncSnapshot();
+		refreshAttacks();
 
 		if (this.searchBox == null) {
 			this.searchBox = new EditBox(this.font, mapLeft() + 10, mapTop() + 10, 120, 14, Component.literal("Search territories"));
@@ -550,6 +630,7 @@ public final class TerritoryManageMapScreen extends Screen implements EdenBackdr
 		super.tick();
 		tickCounter++;
 		syncSnapshot();
+		refreshAttacks();
 		session.tick(tickCounter, this::clickSlot);
 		ensureRenderCache();
 		tryInitialCamera();
@@ -571,6 +652,32 @@ public final class TerritoryManageMapScreen extends Screen implements EdenBackdr
 			TerritoryMapScreen.syncMovementKeyHolds();
 		}
 		TerritoryMapService.noteMapUsed();
+	}
+
+	private void refreshAttacks() {
+		boolean includeWarBoard = mod != null && mod.isFullMember();
+		List<ActiveAttack> list = AttackTimerMenu.activeAttackOverlays(includeWarBoard);
+		if (list.isEmpty()) {
+			attacksByKey = Map.of();
+			return;
+		}
+		Map<String, ActiveAttack> map = new HashMap<>(list.size() * 2);
+		for (ActiveAttack atk : list) {
+			map.put(TerritoryManagementSession.normalizeKey(atk.territory()), atk);
+		}
+		attacksByKey = Map.copyOf(map);
+	}
+
+	private MapTerritory findAttackPoly(ActiveAttack atk) {
+		if (atk == null) {
+			return null;
+		}
+		String norm = TerritoryManagementSession.normalizeKey(atk.territory());
+		MapTerritory direct = polyByKey.get(norm);
+		if (direct != null) {
+			return direct;
+		}
+		return polyByKey.get(atk.territory().trim().toLowerCase(Locale.ROOT));
 	}
 
 	private void syncSnapshot() {
@@ -635,6 +742,7 @@ public final class TerritoryManageMapScreen extends Screen implements EdenBackdr
 		cachedEdges = List.copyOf(edges);
 		cachedConnections = TerritoryManagementSession.computeConnections(session.territories(), snapshot, finished);
 		cachedHqDistances = TerritoryManagementSession.computeHqDistances(session.territories(), snapshot);
+		cachedUnconstrainedHqDistances = TerritoryManagementSession.computeUnconstrainedHqDistances(session.territories(), snapshot);
 	}
 
 	private void refreshGuideStep() {
@@ -956,6 +1064,23 @@ public final class TerritoryManageMapScreen extends Screen implements EdenBackdr
 			g.drawString(this.font, hName, Math.round(hx - this.font.width(hName) / 2f), Math.round(hy), 0xFFFFFFFF, true);
 		}
 
+		// Active attack overlays (toggleable via toolbar Attacks button)
+		if (showAttacks && !attacksByKey.isEmpty() && snapshot != null) {
+			for (ActiveAttack atk : attacksByKey.values()) {
+				MapTerritory poly = findAttackPoly(atk);
+				if (poly == null || poly.minX() > viewRight || poly.maxX() < viewLeft || poly.minZ() > viewBottom || poly.maxZ() < viewTop) {
+					continue;
+				}
+				int x1 = Math.round((poly.minX() - camX) * camScale);
+				int y1 = Math.round((poly.minZ() - camZ) * camScale);
+				int x2 = Math.round((poly.maxX() - camX) * camScale);
+				int y2 = Math.round((poly.maxZ() - camZ) * camScale);
+				TerritoryMapScreen.drawRectOutline(g, x1, y1, x2, y2, 2, TerritoryMapScreen.ATTACK_RED);
+				String attackLabel = atk.timeText().isEmpty() ? "\u2694 Active" : "\u2694 " + atk.timeText();
+				g.drawString(this.font, attackLabel, (x1 + x2 - this.font.width(attackLabel)) / 2, Math.max(mt + 4, y1 - 11), TerritoryMapScreen.ATTACK_RED, true);
+			}
+		}
+
 		TerritoryMapScreen.drawPlayerCursor(g, camX, camZ, camScale, ml, mt, mr, mb);
 
 		uiClickTargets.clear();
@@ -1180,6 +1305,7 @@ public final class TerritoryManageMapScreen extends Screen implements EdenBackdr
 		int modesW = modeDefW + 2 + modeProdW + 2 + modeTresW + 2 + modeSeekW;
 		int outW = this.font.width("Output") + 12;
 		int routesW = this.font.width("Routes") + 12;
+		int attacksW = this.font.width("Attacks") + 12;
 		int hqW = this.font.width("HQ") + 12;
 		int fitW = this.font.width("Fit") + 12;
 		int refreshW = this.font.width("Refresh") + 12;
@@ -1187,7 +1313,7 @@ public final class TerritoryManageMapScreen extends Screen implements EdenBackdr
 		int presetCollapseW = (showPresetsToggle && presetsOn) ? 14 : 0;
 		int actionW = this.font.width(actionLabel) + 12;
 
-		int fixedW = 4 + backW + 4 + 5 + alertsW + 4 + modesW + 5 + outW + 4 + routesW + 4 + hqW + 4 + fitW + 4 + refreshW + 4 + (showPresetsToggle ? presetsW + 4 : 0) + (presetCollapseW > 0 ? presetCollapseW + 2 : 0) + actionW + 4;
+		int fixedW = 4 + backW + 4 + 5 + alertsW + 4 + modesW + 5 + outW + 4 + routesW + 4 + attacksW + 4 + hqW + 4 + fitW + 4 + refreshW + 4 + (showPresetsToggle ? presetsW + 4 : 0) + (presetCollapseW > 0 ? presetCollapseW + 2 : 0) + actionW + 4;
 		int maxToolbarW = Math.max(260, mapWidth() - TerritoryMapScreen.TOOLBAR_PAD * 2);
 		int searchW = Math.max(54, Math.min(130, maxToolbarW - fixedW));
 		int totalW = Math.min(maxToolbarW, fixedW + searchW);
@@ -1231,6 +1357,7 @@ public final class TerritoryManageMapScreen extends Screen implements EdenBackdr
 
 		bx = addButton(g, bx, by, outW, 18, "Output", showOutputPanel, TerritoryMapScreen.BRAND_GREEN, mouseX, mouseY, "Toggle Guild Output", "O", (btn, s, c) -> showOutputPanel = !showOutputPanel) - 1;
 		bx = addButton(g, bx, by, routesW, 18, "Routes", showRoutes, TerritoryMapScreen.BRAND_GREEN, mouseX, mouseY, "Toggle Trade Routes", "T", (btn, s, c) -> showRoutes = !showRoutes) - 1;
+		bx = addButton(g, bx, by, attacksW, 18, "Attacks", showAttacks, TerritoryMapScreen.ATTACK_RED, mouseX, mouseY, "Toggle Active Attacks", null, (btn, s, c) -> showAttacks = !showAttacks) - 1;
 		bx = addButton(g, bx, by, hqW, 18, "HQ", false, TerritoryManagementSession.COLOR_HQ, mouseX, mouseY, "Center on HQ", "H", (btn, s, c) -> {
 			userMovedCamera = true;
 			centerOnHq(true);
@@ -1504,8 +1631,9 @@ public final class TerritoryManageMapScreen extends Screen implements EdenBackdr
 		}
 
 		Integer hqHops = cachedHqDistances.get(terr.canonicalKey());
+		Integer fastHops = hqHops == null ? cachedUnconstrainedHqDistances.get(terr.canonicalKey()) : null;
 		String travelPrefix = "Travel: ";
-		String travelVal = TerritoryManagementSession.formatTravelTime(hqHops);
+		String travelVal = TerritoryManagementSession.formatTravelTime(hqHops, fastHops);
 		int travelCol = hqHops == null ? TerritoryManagementSession.COLOR_DISCONNECTED : (hqHops == 0 ? TerritoryManagementSession.COLOR_HQ : 0xFF55FFFF);
 		g.drawString(this.font, travelPrefix, left + 7, ry, TerritoryManagementSession.COLOR_GRAY, false);
 		g.drawString(this.font, travelVal, left + 7 + this.font.width(travelPrefix), ry, travelCol, false);
@@ -1652,12 +1780,21 @@ public final class TerritoryManageMapScreen extends Screen implements EdenBackdr
 	}
 
 	private void forceRefresh() {
+		clearManageCache();
 		pendingCommandFallbackName = null;
 		pendingCommandFallbackTick = Long.MAX_VALUE;
 		session.requestForceRefresh(menu != null ? menu.getItems() : null);
 		TerritoryMapService.requestRefresh(true);
 		cachedDataVersion = -1;
 		cachedGuideVersion = -1;
+	}
+
+	private void saveManageCacheIfReady() {
+		if (!session.isSelectionMode() && session.isInitialLoadFinished() && !session.territories().isEmpty()) {
+			cachedManageTitle = strippedTitle;
+			cachedManageSavedAtMs = System.currentTimeMillis();
+			cachedManageByAbsSlot = session.snapshotByAbsSlot();
+		}
 	}
 
 	private void activateTerritory(RenderPair hit) {
@@ -1667,6 +1804,8 @@ public final class TerritoryManageMapScreen extends Screen implements EdenBackdr
 		TerritoryMapScreen.playClickSound();
 		String name = hit.managed().name();
 		if (!session.isSelectionMode()) {
+			saveManageCacheIfReady();
+			lastEditedTerritoryPage = TerritoryManagementSession.pageOfAbsoluteSlot(hit.managed().absSlot());
 			TerritoryGuideController.setLastSelectedTerritory(name);
 			Minecraft mc = this.minecraft != null ? this.minecraft : Minecraft.getInstance();
 			var conn = mc != null ? mc.getConnection() : null;
@@ -1984,8 +2123,12 @@ public final class TerritoryManageMapScreen extends Screen implements EdenBackdr
 	@Override
 	public void removed() {
 		super.removed();
+		saveManageCacheIfReady();
 		TerritoryMapScreen.syncMovementKeyHolds();
 		TerritoryMenuPanel.closeDropdown();
+		if (session.isSelectionMode() && appliedConfirmed) {
+			clearManageCache();
+		}
 		if (session.isSelectionMode() && !appliedConfirmed) {
 			TerritoryGuideController.clearPendingBatch();
 		}

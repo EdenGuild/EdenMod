@@ -571,4 +571,81 @@ class TerritoryManagementSessionTest {
 		assertTrue(TerritoryManageMapScreen.matchesTerritoryFilter(withAlert, "det", true));
 		assertFalse(TerritoryManageMapScreen.matchesTerritoryFilter(withAlert, "rag", true));
 	}
+
+	@Test
+	void testSeedFromCacheAndTargetedRefreshPage() {
+		ManagedTerritory p0 = TerritoryManagementSession.parseTerritoryItem(0, "Ragni (HQ)", VIEW_LORE, false, null);
+		ManagedTerritory p1 = TerritoryManagementSession.parseTerritoryItem(35, "Detlas", VIEW_LORE, false, null);
+		TerritoryManagementSession session = new TerritoryManagementSession("Eden: Territories");
+		session.seedFromCache(Map.of(0, p0, 35, p1), 1);
+
+		assertTrue(session.isInitialLoadFinished());
+		assertNotNull(session.byKey("Ragni"));
+		assertNotNull(session.byKey("Detlas"));
+
+		// Simulates returning on page 0 -> should page to page 1 to refresh the edited territory.
+		session.setNavigationForTesting(false, true, ApplyState.NONE);
+		List<Integer> clicked = new ArrayList<>();
+		session.tick(5L, clicked::add);
+		assertEquals(List.of(TerritoryManagementSession.SLOT_NEXT_PAGE), clicked);
+
+		// Once page 1 finishes loading, no more extra page clicks occur.
+		session.ingestSlotForTesting(TerritoryManagementSession.relativeSlot(1, 35), "Detlas", VIEW_LORE, false);
+		for (int i = 0; i < 34; i++) {
+			session.ingestSlotForTesting(TerritoryManagementSession.relativeSlot(1, 36 + i), null, List.of(), false);
+		}
+		clicked.clear();
+		session.tick(20L, clicked::add);
+		assertTrue(clicked.isEmpty());
+
+		// Shrinking below a cached page boundary prunes stale territories from removed pages.
+		TerritoryManagementSession shrunk = new TerritoryManagementSession("Eden: Territories");
+		shrunk.seedFromCache(Map.of(0, p0, 35, p1), -1);
+		shrunk.setNavigationForTesting(false, false, ApplyState.NONE);
+		assertNotNull(shrunk.byKey("Ragni"));
+		assertNull(shrunk.byKey("Detlas"));
+	}
+
+	@Test
+	void testUnconstrainedTravelTimeAndDisconnectedFormat() {
+		ManagedTerritory hq = TerritoryManagementSession.parseTerritoryItem(0, "Ragni (HQ)", VIEW_LORE, false, null);
+		ManagedTerritory disconnected = TerritoryManagementSession.parseTerritoryItem(1, "Detlas", VIEW_LORE, false, null);
+		Map<String, Set<String>> tradeAdj = Map.of("ragni", Set.of("emerald trail"), "emerald trail", Set.of("ragni", "detlas"), "detlas", Set.of("emerald trail"));
+
+		Map<String, Integer> ownedDist = TerritoryManagementSession.computeHqDistances(List.of(hq, disconnected), tradeAdj, true);
+		Map<String, Integer> fastDist = TerritoryManagementSession.computeHqDistances(List.of(hq, disconnected), tradeAdj, false);
+
+		assertNull(ownedDist.get("detlas"));
+		assertEquals(2, fastDist.get("detlas"));
+		assertEquals("No route (2:00)", TerritoryManagementSession.formatTravelTime(ownedDist.get("detlas"), fastDist.get("detlas")));
+		assertEquals("No route", TerritoryManagementSession.formatTravelTime(null, null));
+		assertEquals("0:00", TerritoryManagementSession.formatTravelTime(ownedDist.get("ragni"), fastDist.get("ragni")));
+	}
+
+	@Test
+	void testPersistentShiftBypassAndExternalManageClearsBackRedirect() {
+		TerritoryManageMapScreen.resetSavedState();
+		assertFalse(TerritoryManageMapScreen.shouldBypassManagementScreen(false, 1_000L));
+
+		// Shift-click activates persistent bypass across vanilla container transitions & brief null gaps.
+		assertTrue(TerritoryManageMapScreen.shouldBypassManagementScreen(true, 2_000L));
+		TerritoryManageMapScreen.onScreenTransition(false, true, false, 2_100L); // Loadouts menu
+		TerritoryManageMapScreen.onScreenTransition(false, false, true, 2_200L); // brief close packet
+		TerritoryManageMapScreen.onScreenTransition(false, true, false, 2_300L); // Territories reopened
+		assertTrue(TerritoryManageMapScreen.shouldBypassManagementScreen(false, 2_400L));
+
+		// Closing the menu past the grace window (or opening a non-container screen) ends the bypass session.
+		TerritoryManageMapScreen.onScreenTransition(false, false, true, 3_000L);
+		assertFalse(TerritoryManageMapScreen.shouldBypassManagementScreen(false, 6_000L));
+		assertFalse(TerritoryManageMapScreen.isShiftBypassActiveForTesting());
+
+		// Opening from main Territory Map clears back-redirect state so Back won't boomerang.
+		TerritoryManageMapScreen.onScreenTransition(true, false, false, 7_000L);
+		assertTrue(TerritoryManageMapScreen.isBackRedirectArmedForTesting());
+		TerritoryManageMapScreen.armExternalManageFallback("Detlas", false);
+		assertFalse(TerritoryManageMapScreen.isBackRedirectArmedForTesting());
+		TerritoryManageMapScreen.onScreenTransition(true, false, false, 7_100L);
+		assertFalse(TerritoryManageMapScreen.isBackRedirectArmedForTesting());
+		TerritoryManageMapScreen.resetSavedState();
+	}
 }

@@ -200,6 +200,7 @@ public final class TerritoryManagementSession {
 	private int currentPage = 0;
 	private int requestedPage = -1;
 	private int pageBeforeRequest = -1;
+	private int pendingRefreshPage = -1;
 	private boolean initialLoadFinished = false;
 	private int loadedItemsOnPage = 0;
 	private long lastItemLoadedTick = Long.MAX_VALUE;
@@ -282,6 +283,37 @@ public final class TerritoryManagementSession {
 
 	public boolean hasPendingManageAction() {
 		return !selectionMode && (pendingManageKey != null || requestedPage != -1 || rewindingToPageZero);
+	}
+
+	public Map<Integer, ManagedTerritory> snapshotByAbsSlot() {
+		return Map.copyOf(byAbsSlot);
+	}
+
+	/** Seed cached territory entries so reopening avoids an empty flash or full multi-page scan. */
+	public void seedFromCache(Map<Integer, ManagedTerritory> cachedByAbsSlot, int targetRefreshPage) {
+		if (selectionMode || cachedByAbsSlot == null || cachedByAbsSlot.isEmpty()) {
+			return;
+		}
+		byAbsSlot.clear();
+		byKey.clear();
+		int maxPage = 0;
+		for (Map.Entry<Integer, ManagedTerritory> entry : cachedByAbsSlot.entrySet()) {
+			ManagedTerritory t = entry.getValue();
+			if (entry.getKey() == null || t == null) {
+				continue;
+			}
+			byAbsSlot.put(entry.getKey(), t);
+			byKey.put(t.canonicalKey(), t);
+			maxPage = Math.max(maxPage, pageOfAbsoluteSlot(t.absSlot()));
+		}
+		if (byAbsSlot.isEmpty()) {
+			return;
+		}
+		maxPageLoaded = maxPage;
+		hasReachedPageZero = true;
+		initialLoadFinished = true;
+		pendingRefreshPage = targetRefreshPage > 0 ? targetRefreshPage : -1;
+		dataVersion++;
 	}
 
 	public Collection<ManagedTerritory> territories() {
@@ -403,6 +435,26 @@ public final class TerritoryManagementSession {
 
 	private void onNextPageFlagUpdated(boolean next) {
 		this.hasNextPage = next;
+		if (!next && !rewindingToPageZero) {
+			if (pendingRefreshPage > currentPage) {
+				pendingRefreshPage = -1;
+			}
+			// If the guild shrank below cached pages, drop stale entries beyond the last live page.
+			int minStaleSlot = (currentPage + 1) * ITEMS_PER_PAGE;
+			if (maxPageLoaded > currentPage) {
+				maxPageLoaded = currentPage;
+				for (java.util.Iterator<Map.Entry<Integer, ManagedTerritory>> it = byAbsSlot.entrySet().iterator(); it.hasNext();) {
+					Map.Entry<Integer, ManagedTerritory> entry = it.next();
+					if (entry.getKey() >= minStaleSlot) {
+						it.remove();
+						if (byKey.get(entry.getValue().canonicalKey()) == entry.getValue()) {
+							byKey.remove(entry.getValue().canonicalKey());
+						}
+					}
+				}
+				dataVersion++;
+			}
+		}
 		if (next && !rewindingToPageZero && currentPage >= maxPageLoaded) {
 			initialLoadFinished = false;
 			long delay = selectionMode ? SELECTION_POLL_DELAY_TICKS : NORMAL_POLL_DELAY_TICKS;
@@ -476,6 +528,9 @@ public final class TerritoryManagementSession {
 			lastItemLoadedTick = Long.MAX_VALUE;
 			if (!rewindingToPageZero && hasReceivedServerData) {
 				maxPageLoaded = Math.max(maxPageLoaded, currentPage);
+				if (currentPage == pendingRefreshPage) {
+					pendingRefreshPage = -1;
+				}
 				// Only ever finish here: paging back to an earlier page is not a new scan.
 				if (hasReachedPageZero && !hasNextPage) {
 					initialLoadFinished = true;
@@ -494,6 +549,7 @@ public final class TerritoryManagementSession {
 		lastClickTick = Long.MAX_VALUE;
 		requestedPage = -1;
 		pageBeforeRequest = -1;
+		pendingRefreshPage = -1;
 		loadedItemsOnPage = 0;
 		lastItemLoadedTick = Long.MAX_VALUE;
 		nextRequestTick = 0L;
@@ -529,6 +585,7 @@ public final class TerritoryManagementSession {
 			tryStepAction(clicker);
 			return;
 		}
+		pendingRefreshPage = -1;
 		pendingManageKey = target.canonicalKey();
 		pendingManageTick = currentTick;
 		int targetPage = pageOfAbsoluteSlot(target.absSlot());
@@ -553,6 +610,9 @@ public final class TerritoryManagementSession {
 				currentPage = pageBeforeRequest;
 			} else if (hasReceivedServerData && !rewindingToPageZero) {
 				maxPageLoaded = Math.max(maxPageLoaded, currentPage);
+				if (currentPage == pendingRefreshPage) {
+					pendingRefreshPage = -1;
+				}
 				if (hasReachedPageZero && !hasNextPage) {
 					initialLoadFinished = true;
 				}
@@ -590,6 +650,21 @@ public final class TerritoryManagementSession {
 		// Execute pending user action first so clicks never wait behind background polling.
 		if (tryStepAction(clicker)) {
 			return;
+		}
+		if (pendingRefreshPage > 0 && hasReceivedServerData && !rewindingToPageZero) {
+			if (currentPage == pendingRefreshPage) {
+				if (loadedItemsOnPage == 0) {
+					pendingRefreshPage = -1;
+				}
+				return;
+			}
+			if (currentPage < pendingRefreshPage && !hasNextPage) {
+				pendingRefreshPage = -1;
+			} else if (tickCount >= nextRequestTick && requestedPage == -1) {
+				requestedPage = pendingRefreshPage;
+				stepPageTowardTarget(clicker);
+				return;
+			}
 		}
 		if (tickCount < nextRequestTick || initialLoadFinished || !hasReceivedServerData) {
 			return;
@@ -1174,10 +1249,22 @@ public final class TerritoryManagementSession {
 		if (managed == null || managed.isEmpty()) {
 			return Map.of();
 		}
-		return computeHqDistances(managed, buildTradeAdjacency(snapshot));
+		return computeHqDistances(managed, buildTradeAdjacency(snapshot), true);
+	}
+
+	/** Compute shortest hop count from HQ across all trade routes regardless of ownership. */
+	public static Map<String, Integer> computeUnconstrainedHqDistances(Collection<ManagedTerritory> managed, TerritoryMapSnapshot snapshot) {
+		if (managed == null || managed.isEmpty()) {
+			return Map.of();
+		}
+		return computeHqDistances(managed, buildTradeAdjacency(snapshot), false);
 	}
 
 	static Map<String, Integer> computeHqDistances(Collection<ManagedTerritory> managed, Map<String, Set<String>> tradeAdj) {
+		return computeHqDistances(managed, tradeAdj, true);
+	}
+
+	static Map<String, Integer> computeHqDistances(Collection<ManagedTerritory> managed, Map<String, Set<String>> tradeAdj, boolean constrainToManaged) {
 		Map<String, ManagedTerritory> byKeyMap = new HashMap<>();
 		ManagedTerritory hq = null;
 		for (ManagedTerritory t : managed) {
@@ -1197,7 +1284,7 @@ public final class TerritoryManagementSession {
 			String cur = queue.poll();
 			int nextDist = dist.get(cur) + 1;
 			for (String next : tradeAdj.getOrDefault(cur, Set.of())) {
-				if (!byKeyMap.containsKey(next) || dist.containsKey(next)) {
+				if ((constrainToManaged && !byKeyMap.containsKey(next)) || dist.containsKey(next)) {
 					continue;
 				}
 				dist.put(next, nextDist);
@@ -1208,10 +1295,17 @@ public final class TerritoryManagementSession {
 	}
 
 	public static String formatTravelTime(Integer hops) {
-		if (hops == null || hops < 0) {
-			return "No route";
+		return formatTravelTime(hops, null);
+	}
+
+	public static String formatTravelTime(Integer ownedHops, Integer unconstrainedHops) {
+		if (ownedHops != null && ownedHops >= 0) {
+			return ownedHops + ":00";
 		}
-		return hops + ":00";
+		if (unconstrainedHops != null && unconstrainedHops >= 0) {
+			return "No route (" + unconstrainedHops + ":00)";
+		}
+		return "No route";
 	}
 
 	static Map<String, ConnectionType> computeConnections(Collection<ManagedTerritory> managed, Map<String, Set<String>> tradeAdj) {

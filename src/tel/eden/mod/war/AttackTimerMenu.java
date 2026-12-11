@@ -153,7 +153,7 @@ public final class AttackTimerMenu {
 	private static final List<String> cancelledAttacks = new ArrayList<>();
 	private static List<Upcoming> cachedAttacks = List.of();
 
-	private record Upcoming(String time, String territory) {
+	record Upcoming(String time, String territory) {
 	}
 
 	/** A drawn head's screen rectangle and the names it represents (for hover tooltips). */
@@ -184,9 +184,25 @@ public final class AttackTimerMenu {
 
 	/** Active attacks enriched with scraped/chat defense, queuer, and who's-going info. */
 	public static List<ActiveAttack> activeAttackOverlays() {
+		return activeAttackOverlays(true);
+	}
+
+	/**
+	 * Active attacks for overlays. When {@code includeWarBoard} is false (e.g. Travelers),
+	 * only local scoreboard/chat timers are returned without Eden's war-board or guild-chat intel.
+	 */
+	public static List<ActiveAttack> activeAttackOverlays(boolean includeWarBoard) {
+		return activeAttackOverlays(includeWarBoard, currentAttacks());
+	}
+
+	static List<ActiveAttack> activeAttackOverlays(boolean includeWarBoard, List<Upcoming> attacks) {
 		List<ActiveAttack> out = new ArrayList<>();
-		for (Upcoming attack : currentAttacks()) {
+		for (Upcoming attack : attacks) {
 			String territory = attack.territory();
+			if (!includeWarBoard) {
+				out.add(new ActiveAttack(territory, attack.time(), "", null, List.of()));
+				continue;
+			}
 			String defense = plainDefense(territory);
 			WarQueuer queuer = queuers.get(territory);
 			List<WarGoer> goers = List.copyOf(going.getOrDefault(territory, List.of()));

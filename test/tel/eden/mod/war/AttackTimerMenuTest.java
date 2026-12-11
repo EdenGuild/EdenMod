@@ -171,4 +171,24 @@ class AttackTimerMenuTest {
 		assertNull(AttackTimerMenu.queuerForTesting("Detlas"));
 		assertNull(AttackTimerMenu.goingForTesting("Detlas"));
 	}
+
+	@Test
+	void activeAttackOverlaysExcludesWarBoardForTravelers() {
+		WarGoer goer = new WarGoer("Carol", "00000000-0000-0000-0000-00000000000c", false);
+		AttackTimerMenu.updateBoard(List.of(new WarBoardEntry("Detlas", "High", false, ALICE, List.of(goer))));
+		AttackTimerMenu.onWarChat("The war for Detlas will start in 3 minutes.", System.currentTimeMillis());
+
+		List<AttackTimerMenu.Upcoming> live = List.of(new AttackTimerMenu.Upcoming("3:00", "Detlas"));
+		List<AttackTimerMenu.ActiveAttack> memberOverlays = AttackTimerMenu.activeAttackOverlays(true, live);
+		assertEquals(1, memberOverlays.size());
+		assertEquals(ALICE, memberOverlays.get(0).queuer());
+		assertEquals(List.of(goer), memberOverlays.get(0).going());
+		assertEquals("High", memberOverlays.get(0).defense());
+
+		List<AttackTimerMenu.ActiveAttack> travelerOverlays = AttackTimerMenu.activeAttackOverlays(false, live);
+		assertEquals(1, travelerOverlays.size());
+		assertNull(travelerOverlays.get(0).queuer());
+		assertEquals(List.of(), travelerOverlays.get(0).going());
+		assertEquals("", travelerOverlays.get(0).defense());
+	}
 }
