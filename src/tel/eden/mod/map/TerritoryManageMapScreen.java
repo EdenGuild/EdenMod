@@ -114,6 +114,7 @@ public final class TerritoryManageMapScreen extends Screen implements EdenBackdr
 	private static long backRedirectDeadlineMs = 0L;
 	private static int backRedirectLastContainerId = -1;
 	private static String lastKnownHqKey = null;
+	private static String lastKnownGuildPrefix = null;
 
 	// Pending fallback when opening a territory's Manage menu from TerritoryMapScreen
 	private static String pendingExtTarget = null;
@@ -127,6 +128,10 @@ public final class TerritoryManageMapScreen extends Screen implements EdenBackdr
 		lastShiftClickMs = System.currentTimeMillis();
 	}
 
+	public static String lastKnownGuildPrefix() {
+		return lastKnownGuildPrefix;
+	}
+
 	public static void resetSavedState() {
 		infoMode = InfoMode.DEFENSE;
 		showOutputPanel = true;
@@ -134,6 +139,7 @@ public final class TerritoryManageMapScreen extends Screen implements EdenBackdr
 		showAttacks = true;
 		lastShiftClickMs = 0L;
 		lastKnownHqKey = null;
+		lastKnownGuildPrefix = null;
 		TerritoryManagementSession.clearRecentUpgradeChanges();
 		clearShiftBypassState();
 		clearBackRedirectState();
@@ -670,15 +676,19 @@ public final class TerritoryManageMapScreen extends Screen implements EdenBackdr
 	}
 
 	private MapTerritory findAttackPoly(ActiveAttack atk) {
-		if (atk == null) {
+		return atk != null ? findPolyByName(atk.territory()) : null;
+	}
+
+	private MapTerritory findPolyByName(String name) {
+		if (name == null || name.isBlank()) {
 			return null;
 		}
-		String norm = TerritoryManagementSession.normalizeKey(atk.territory());
+		String norm = TerritoryManagementSession.normalizeKey(name);
 		MapTerritory direct = polyByKey.get(norm);
 		if (direct != null) {
 			return direct;
 		}
-		return polyByKey.get(atk.territory().trim().toLowerCase(Locale.ROOT));
+		return polyByKey.get(name.trim().toLowerCase(Locale.ROOT));
 	}
 
 	private void syncSnapshot() {
@@ -725,6 +735,23 @@ public final class TerritoryManageMapScreen extends Screen implements EdenBackdr
 			}
 		}
 		cachedPairs = List.copyOf(pairs);
+		String fallbackPrefix = null;
+		String hqPrefix = null;
+		for (RenderPair p : pairs) {
+			if (p.poly().guild() != null && p.poly().guild().prefix() != null && !p.poly().guild().prefix().isBlank()) {
+				String prefix = p.poly().guild().prefix();
+				if (fallbackPrefix == null) {
+					fallbackPrefix = prefix;
+				}
+				if (p.managed().hq()) {
+					hqPrefix = prefix;
+					break;
+				}
+			}
+		}
+		if (hqPrefix != null || fallbackPrefix != null) {
+			lastKnownGuildPrefix = hqPrefix != null ? hqPrefix : fallbackPrefix;
+		}
 
 		List<ManagedEdge> edges = new ArrayList<>();
 		for (RenderPair p : pairs) {
@@ -1072,21 +1099,85 @@ public final class TerritoryManageMapScreen extends Screen implements EdenBackdr
 			g.drawString(this.font, hName, Math.round(hx - this.font.width(hName) / 2f), Math.round(hy), 0xFFFFFFFF, true);
 		}
 
+		Map<String, String> capturedByKey = TerritoryManagementSession.recentCaptures(now);
+		MapTerritory hoveredUnownedOverlay = null;
+		int hoveredOverlayColor = 0xFFFFFFFF;
+		boolean canHoverOverlay = hoveredDrawPair == null && isInsideMapViewport(mouseX, mouseY) && !isMouseOverChrome(mouseX, mouseY, showPresetBar);
+		double hoverWorldX = canHoverOverlay ? (camX + mouseX / camScale) : 0.0;
+		double hoverWorldZ = canHoverOverlay ? (camZ + mouseY / camScale) : 0.0;
+
 		// Active attack overlays (toggleable via toolbar Attacks button)
 		if (showAttacks && !attacksByKey.isEmpty() && snapshot != null) {
 			for (ActiveAttack atk : attacksByKey.values()) {
+				String atkKey = TerritoryManagementSession.normalizeKey(atk.territory());
+				boolean unowned = session.byKey(atkKey) == null;
+				if (unowned && capturedByKey.containsKey(atkKey)) {
+					continue;
+				}
 				MapTerritory poly = findAttackPoly(atk);
 				if (poly == null || poly.minX() > viewRight || poly.maxX() < viewLeft || poly.minZ() > viewBottom || poly.maxZ() < viewTop) {
 					continue;
 				}
-				int x1 = Math.round((poly.minX() - camX) * camScale);
-				int y1 = Math.round((poly.minZ() - camZ) * camScale);
-				int x2 = Math.round((poly.maxX() - camX) * camScale);
-				int y2 = Math.round((poly.maxZ() - camZ) * camScale);
+				float sx = (poly.minX() - camX) * camScale;
+				float sy = (poly.minZ() - camZ) * camScale;
+				float sw = (poly.maxX() - poly.minX()) * camScale;
+				float sh = (poly.maxZ() - poly.minZ()) * camScale;
+				int x1 = Math.round(sx);
+				int y1 = Math.round(sy);
+				int x2 = Math.round(sx + sw);
+				int y2 = Math.round(sy + sh);
+				if (unowned) {
+					g.fill(x1, y1, x2, y2, TerritoryMapData.argb(TerritoryMapScreen.ATTACK_RED, 45));
+					drawUnownedPolyContent(g, poly, sx, sy, sw, sh, 0xFFFFAAAA, showResIcons);
+					if (canHoverOverlay && hoverWorldX >= poly.minX() && hoverWorldX <= poly.maxX() && hoverWorldZ >= poly.minZ() && hoverWorldZ <= poly.maxZ()) {
+						hoveredUnownedOverlay = poly;
+						hoveredOverlayColor = 0xFFFFCCCC;
+					}
+				}
 				TerritoryMapScreen.drawRectOutline(g, x1, y1, x2, y2, 2, TerritoryMapScreen.ATTACK_RED);
 				String attackLabel = atk.timeText().isEmpty() ? "\u2694 Active" : "\u2694 " + atk.timeText();
 				g.drawString(this.font, attackLabel, (x1 + x2 - this.font.width(attackLabel)) / 2, Math.max(mt + 4, y1 - 11), TerritoryMapScreen.ATTACK_RED, true);
 			}
+		}
+
+		// Optimistically captured territories (awaiting Guild Manage server refresh)
+		if (!capturedByKey.isEmpty() && snapshot != null) {
+			for (Map.Entry<String, String> cap : capturedByKey.entrySet()) {
+				if (session.byKey(cap.getKey()) != null) {
+					continue;
+				}
+				MapTerritory poly = polyByKey.get(cap.getKey());
+				if (poly == null) {
+					poly = findPolyByName(cap.getValue());
+				}
+				if (poly == null || poly.minX() > viewRight || poly.maxX() < viewLeft || poly.minZ() > viewBottom || poly.maxZ() < viewTop) {
+					continue;
+				}
+				float sx = (poly.minX() - camX) * camScale;
+				float sy = (poly.minZ() - camZ) * camScale;
+				float sw = (poly.maxX() - poly.minX()) * camScale;
+				float sh = (poly.maxZ() - poly.minZ()) * camScale;
+				int x1 = Math.round(sx);
+				int y1 = Math.round(sy);
+				int x2 = Math.round(sx + sw);
+				int y2 = Math.round(sy + sh);
+				g.fill(x1, y1, x2, y2, TerritoryMapData.argb(TerritoryManagementSession.COLOR_CONNECTED, 65));
+				drawUnownedPolyContent(g, poly, sx, sy, sw, sh, 0xFF55FF55, showResIcons);
+				TerritoryMapScreen.drawRectOutline(g, x1, y1, x2, y2, 2, TerritoryManagementSession.COLOR_SELECTED);
+				String capLabel = "Captured";
+				g.drawString(this.font, capLabel, (x1 + x2 - this.font.width(capLabel)) / 2, Math.max(mt + 4, y1 - 11), TerritoryManagementSession.COLOR_SELECTED, true);
+				if (canHoverOverlay && hoverWorldX >= poly.minX() && hoverWorldX <= poly.maxX() && hoverWorldZ >= poly.minZ() && hoverWorldZ <= poly.maxZ()) {
+					hoveredUnownedOverlay = poly;
+					hoveredOverlayColor = 0xFFCCFFCC;
+				}
+			}
+		}
+
+		if (hoveredUnownedOverlay != null) {
+			float hx = (hoveredUnownedOverlay.minX() - camX) * camScale + ((hoveredUnownedOverlay.maxX() - hoveredUnownedOverlay.minX()) * camScale) / 2f;
+			float hy = (hoveredUnownedOverlay.minZ() - camZ) * camScale + 2f;
+			String hName = hoveredUnownedOverlay.name();
+			g.drawString(this.font, hName, Math.round(hx - this.font.width(hName) / 2f), Math.round(hy), hoveredOverlayColor, true);
 		}
 
 		TerritoryMapScreen.drawPlayerCursor(g, camX, camZ, camScale, ml, mt, mr, mb);
@@ -1235,34 +1326,74 @@ public final class TerritoryManageMapScreen extends Screen implements EdenBackdr
 			List<ResourceType> mat = terr.materialResources();
 			boolean dblRes = terr.doubleResource();
 			boolean dblEm = terr.doubleEmeralds();
-			int iconCount = (mat.size() <= 2 && dblRes ? mat.size() * 2 : mat.size()) + (dblEm ? 1 : 0);
-			if (iconCount > 0) {
-				float iconYOffset = (sel || pending || terr.hq()) ? 7f : 4f;
-				float bottomLimit = cdMs > 0L ? sy + sh - 11f : sy + sh - 2f;
-				int iconSize = TerritoryManagementSession.fitResourceIconSize(iconCount, sw - 4f, bottomLimit - (cy + iconYOffset));
-				if (iconSize > 0) {
-					int gap = iconSize >= 8 ? 2 : 1;
-					int rowW = iconCount * iconSize + Math.max(0, iconCount - 1) * gap;
-					int iy = Math.round(cy + iconYOffset);
-					float ix = cx - rowW / 2f;
-					int copies = (mat.size() <= 2 && dblRes) ? 2 : 1;
-					for (int i = 0; i < mat.size(); i++) {
-						ResourceType rt = mat.get(i);
-						for (int c = 0; c < copies; c++) {
-							g.blit(RenderPipelines.GUI_TEXTURED, rt.icon(), Math.round(ix), iy, 0f, 0f, iconSize, iconSize, iconSize, iconSize);
-							ix += iconSize + gap;
-						}
-					}
-					if (dblEm) {
-						g.blit(RenderPipelines.GUI_TEXTURED, ResourceType.EMERALD.icon(), Math.round(ix), iy, 0f, 0f, iconSize, iconSize, iconSize, iconSize);
-					}
+			int cap = mat.size() <= 2 && dblRes ? 2 : 1;
+			List<ResourceType> icons = new ArrayList<>(mat.size() * cap + (dblEm ? 1 : 0));
+			for (ResourceType rt : mat) {
+				for (int c = 0; c < cap; c++) {
+					icons.add(rt);
 				}
 			}
+			if (dblEm) {
+				icons.add(ResourceType.EMERALD);
+			}
+			float iconYOffset = (sel || pending || terr.hq()) ? 7f : 4f;
+			float bottomLimit = cdMs > 0L ? sy + sh - 11f : sy + sh - 2f;
+			drawResourceIconRow(g, icons, cx, cy, sw, iconYOffset, bottomLimit);
 		}
 
 		if (cdMs > 0L && sw >= 24f && sh >= 14f) {
 			String cd = TerritoryMapData.formatCountdown(cdMs);
 			g.drawString(this.font, cd, Math.round(cx - this.font.width(cd) / 2f), Math.round(sy + sh - 10f), 0xFFFFF4D6, true);
+		}
+	}
+
+	private void drawUnownedPolyContent(GuiGraphics g, MapTerritory poly, float sx, float sy, float sw, float sh, int nameColor, boolean showResIcons) {
+		float cx = sx + sw / 2f;
+		float cy = sy + sh / 2f;
+		if (sw >= 8f && sh >= 8f) {
+			String shortName = TerritoryManagementSession.shortName(poly.name());
+			if (!shortName.isEmpty()) {
+				int w = this.font.width(shortName);
+				g.drawString(this.font, shortName, Math.round(cx - w / 2f), Math.round(cy - 4f), nameColor, true);
+			}
+		}
+		if (showResIcons && sh >= 16f) {
+			drawPolyProductionIcons(g, poly, cx, cy, sw, sh, 4f, sy + sh - 2f);
+		}
+	}
+
+	private static void drawPolyProductionIcons(GuiGraphics g, MapTerritory poly, float cx, float cy, float sw, float sh, float iconYOffset, float bottomLimit) {
+		List<ResourceType> icons = new ArrayList<>();
+		for (ResourceType rt : ResourceType.values()) {
+			if (rt != ResourceType.EMERALD) {
+				int lvl = TerritoryMapData.productionLevel(poly, rt);
+				for (int i = 0; i < lvl; i++) {
+					icons.add(rt);
+				}
+			}
+		}
+		if (TerritoryMapData.productionLevel(poly, ResourceType.EMERALD) > 0) {
+			icons.add(ResourceType.EMERALD);
+		}
+		drawResourceIconRow(g, icons, cx, cy, sw, iconYOffset, bottomLimit);
+	}
+
+	private static void drawResourceIconRow(GuiGraphics g, List<ResourceType> icons, float cx, float cy, float sw, float iconYOffset, float bottomLimit) {
+		int iconCount = icons.size();
+		if (iconCount <= 0) {
+			return;
+		}
+		int iconSize = TerritoryManagementSession.fitResourceIconSize(iconCount, sw - 4f, bottomLimit - (cy + iconYOffset));
+		if (iconSize <= 0) {
+			return;
+		}
+		int gap = iconSize >= 8 ? 2 : 1;
+		int rowW = iconCount * iconSize + Math.max(0, iconCount - 1) * gap;
+		int iy = Math.round(cy + iconYOffset);
+		float ix = cx - rowW / 2f;
+		for (ResourceType rt : icons) {
+			g.blit(RenderPipelines.GUI_TEXTURED, rt.icon(), Math.round(ix), iy, 0f, 0f, iconSize, iconSize, iconSize, iconSize);
+			ix += iconSize + gap;
 		}
 	}
 
@@ -1844,16 +1975,55 @@ public final class TerritoryManageMapScreen extends Screen implements EdenBackdr
 		session.requestTerritoryClick(name, this::clickSlot);
 	}
 
+	private MapTerritory findCapturedPolyAtScreen(double screenX, double screenY) {
+		if (session.isSelectionMode() || snapshot == null || !isInsideMapViewport(screenX, screenY) || isMouseOverChrome(screenX, screenY, arePresetsActive() && !presetBarCollapsed)) {
+			return null;
+		}
+		Map<String, String> captured = TerritoryManagementSession.recentCaptures(System.currentTimeMillis());
+		if (captured.isEmpty()) {
+			return null;
+		}
+		double wx = camX + screenX / camScale;
+		double wz = camZ + screenY / camScale;
+		for (Map.Entry<String, String> entry : captured.entrySet()) {
+			if (session.byKey(entry.getKey()) != null) {
+				continue;
+			}
+			MapTerritory p = polyByKey.get(entry.getKey());
+			if (p == null) {
+				p = findPolyByName(entry.getValue());
+			}
+			if (p != null && wx >= p.minX() && wx <= p.maxX() && wz >= p.minZ() && wz <= p.maxZ()) {
+				return p;
+			}
+		}
+		return null;
+	}
+
+	private void activateCapturedTerritory(MapTerritory poly) {
+		if (poly == null || session.isSelectionMode() || pendingCommandFallbackName != null || session.hasPendingManageAction()) {
+			return;
+		}
+		TerritoryMapScreen.playClickSound();
+		String name = poly.name();
+		TerritoryGuideController.setLastSelectedTerritory(name);
+		Minecraft mc = this.minecraft != null ? this.minecraft : Minecraft.getInstance();
+		var conn = mc != null ? mc.getConnection() : null;
+		if (conn != null && !isWarActive()) {
+			String safeName = TerritoryMapData.sanitizeText(TerritoryManagementSession.cleanHoverName(name), 96);
+			if (!safeName.isEmpty()) {
+				conn.sendCommand("gu territory " + safeName);
+			}
+		}
+	}
+
 	@Override
 	public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
 		double mx = event.x();
 		double my = event.y();
 
 		if (arePresetsActive() && !presetBarCollapsed) {
-			if (!TerritoryMenuPanel.handleDockedMouseClick(this, presetBarX, presetBarY, presetBarW, mx, my, event.button(), session.currentLoadouts(), this::focusGuideTargets, () -> {
-				presetBarCollapsed = true;
-				TerritoryMenuPanel.closeDropdown();
-			}, this::togglePresets)) {
+			if (!TerritoryMenuPanel.handleDockedMouseClick(this, presetBarX, presetBarY, presetBarW, mx, my, event.button(), session.currentLoadouts(), this::focusGuideTargets)) {
 				cachedGuideVersion = -1;
 				return true;
 			}
@@ -1889,6 +2059,11 @@ public final class TerritoryManageMapScreen extends Screen implements EdenBackdr
 			RenderPair hit = findPairAtScreen(mx, my);
 			if (hit != null) {
 				activateTerritory(hit);
+				return true;
+			}
+			MapTerritory capHit = findCapturedPolyAtScreen(mx, my);
+			if (capHit != null) {
+				activateCapturedTerritory(capHit);
 				return true;
 			}
 		}
@@ -1935,6 +2110,11 @@ public final class TerritoryManageMapScreen extends Screen implements EdenBackdr
 				RenderPair hit = findPairAtScreen(event.x(), event.y());
 				if (hit != null) {
 					activateTerritory(hit);
+				} else {
+					MapTerritory capHit = findCapturedPolyAtScreen(event.x(), event.y());
+					if (capHit != null) {
+						activateCapturedTerritory(capHit);
+					}
 				}
 			}
 			return true;

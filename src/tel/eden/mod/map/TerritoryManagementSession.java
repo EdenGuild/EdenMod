@@ -25,9 +25,11 @@ import net.minecraft.network.chat.TextColor;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.ItemLore;
+import tel.eden.mod.chat.ChatText;
 import tel.eden.mod.map.TerritoryMapData.MapTerritory;
 import tel.eden.mod.map.TerritoryMapData.ResourceType;
 import tel.eden.mod.map.TerritoryMapData.TerritoryMapSnapshot;
+import tel.eden.mod.war.WarDPS;
 import tel.eden.mod.war.eco.TerritoryContainerScanner;
 import tel.eden.mod.war.eco.TerritoryGuideController;
 import tel.eden.mod.war.eco.TerritoryPreset.TerritoryLoadout;
@@ -93,6 +95,8 @@ public final class TerritoryManagementSession {
 	private static final Pattern STYLED_ALERT_PATTERN = Pattern.compile("^§c(?:§[0-9a-flmnor])*\\s*-\\s*(?:§[0-9a-flmnor])*\\s*(.+?)\\s*$");
 	private static final Pattern ALERT_LINE_PATTERN = Pattern.compile("^\\s*-\\s+(.+?)\\s*$");
 	private static final Pattern DEFENCE_LINE_PATTERN = Pattern.compile("^\\s*Territory\\s+Defences?:\\s*(Very\\s+Low|Low|Medium|High|Very\\s+High)\\s*$", Pattern.CASE_INSENSITIVE);
+	private static final Pattern PERSONAL_CAPTURE_PATTERN = Pattern.compile("^You have taken control of\\s+(.+?)(?:\\s+from\\s+\\[[^\\]]+\\])?[!.]*$", Pattern.CASE_INSENSITIVE);
+	private static final Pattern GUILD_CAPTURE_PATTERN = Pattern.compile("^\\[([A-Za-z0-9]{2,5})\\]\\s+(?:has taken control of|(?:has )?captured the territory)\\s+(.+?)[!.]*$", Pattern.CASE_INSENSITIVE);
 
 	public enum InfoMode {
 		DEFENSE("Defense Level"), PRODUCTION("Production Upgrades"), TREASURY("Treasury Bonus"), SEEKING("Seekings");
@@ -285,12 +289,17 @@ public final class TerritoryManagementSession {
 	}
 
 	static final long RECENT_CHANGE_TTL_MS = 30_000L;
+	static final long RECENT_CAPTURE_TTL_MS = 120_000L;
 
 	private record PendingUpgradeChange(int fromLevel, int toLevel, long updatedAtMs) {
 	}
 
+	private record RecentCapture(String name, long capturedAtMs) {
+	}
+
 	private static final Map<String, Map<String, PendingUpgradeChange>> RECENT_UPGRADE_CHANGES = new HashMap<>();
 	private static final Map<String, Map<String, Integer>> LAST_SERVER_UPGRADES = new HashMap<>();
+	private static final Map<String, RecentCapture> RECENT_CAPTURES = new LinkedHashMap<>();
 	private static TerritoryLoadout pendingAppliedLoadout = null;
 
 	/** Record an optimistic local upgrade level change so reopening Territories shows it before rescan finishes. */
@@ -390,7 +399,72 @@ public final class TerritoryManagementSession {
 	public static void clearRecentUpgradeChanges() {
 		RECENT_UPGRADE_CHANGES.clear();
 		LAST_SERVER_UPGRADES.clear();
+		RECENT_CAPTURES.clear();
 		pendingAppliedLoadout = null;
+	}
+
+	public static void clearRecentCaptures() {
+		RECENT_CAPTURES.clear();
+	}
+
+	/** Track optimistic captures/losses from Wynncraft war announcement lines on the client thread. */
+	public static void onChatCapture(String rawLine, String ownGuildTag, boolean isEdenMember) {
+		onChatCapture(rawLine, ownGuildTag, isEdenMember, System.currentTimeMillis());
+	}
+
+	static void onChatCapture(String rawLine, String ownGuildTag, boolean isEdenMember, long now) {
+		if (rawLine == null || rawLine.isBlank()) {
+			return;
+		}
+		String clean = ChatText.normalize(WarDPS.clean(rawLine)).trim();
+		if (clean.isEmpty() || clean.startsWith("[Guild") || clean.startsWith("[GUILD") || clean.startsWith("[Allies") || clean.startsWith("[ALLIES") || clean.startsWith("[Party") || clean.startsWith("[PARTY")) {
+			return;
+		}
+		Matcher personal = PERSONAL_CAPTURE_PATTERN.matcher(clean);
+		if (personal.matches()) {
+			recordCapture(personal.group(1), now);
+			return;
+		}
+		Matcher guild = GUILD_CAPTURE_PATTERN.matcher(clean);
+		if (!guild.matches()) {
+			return;
+		}
+		String tag = guild.group(1).trim();
+		String terr = cleanHoverName(guild.group(2));
+		String key = normalizeKey(terr);
+		if (key.isEmpty()) {
+			return;
+		}
+		boolean ours = (ownGuildTag != null && !ownGuildTag.isBlank() && tag.equalsIgnoreCase(ownGuildTag.trim())) || (isEdenMember && (tag.equalsIgnoreCase("EDN") || tag.equalsIgnoreCase("EDEN")));
+		if (ours) {
+			recordCapture(terr, now);
+		} else {
+			RECENT_CAPTURES.remove(key);
+		}
+	}
+
+	private static void recordCapture(String rawTerritory, long now) {
+		String clean = cleanHoverName(rawTerritory);
+		String key = normalizeKey(clean);
+		if (!key.isEmpty()) {
+			RECENT_CAPTURES.put(key, new RecentCapture(TerritoryGuideController.canonicalTerritoryName(clean), now));
+		}
+	}
+
+	/** Active optimistic captures mapped as {@code canonicalKey -> displayName}, pruning expired entries. */
+	public static Map<String, String> recentCaptures(long now) {
+		if (RECENT_CAPTURES.isEmpty()) {
+			return Map.of();
+		}
+		RECENT_CAPTURES.values().removeIf(c -> now - c.capturedAtMs() > RECENT_CAPTURE_TTL_MS);
+		if (RECENT_CAPTURES.isEmpty()) {
+			return Map.of();
+		}
+		Map<String, String> out = new LinkedHashMap<>(RECENT_CAPTURES.size());
+		for (Map.Entry<String, RecentCapture> e : RECENT_CAPTURES.entrySet()) {
+			out.put(e.getKey(), e.getValue().name());
+		}
+		return Collections.unmodifiableMap(out);
 	}
 
 	/** Apply recent local upgrade edits onto a parsed territory, dropping entries once expired or superseded by server truth. */

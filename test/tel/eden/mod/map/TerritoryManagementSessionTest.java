@@ -709,4 +709,32 @@ class TerritoryManagementSessionTest {
 
 		TerritoryManagementSession.clearRecentUpgradeChanges();
 	}
+
+	@Test
+	void testOptimisticCaptureTrackingFromWarChat() {
+		TerritoryManagementSession.clearRecentCaptures();
+		long t0 = 50_000L;
+
+		// Personal capture win -> optimistically tracked even without ownGuildTag.
+		TerritoryManagementSession.onChatCapture("You have taken control of Detlas from [ANO]!", null, false, t0);
+		assertEquals(Map.of("detlas", "Detlas"), TerritoryManagementSession.recentCaptures(t0 + 1_000L));
+
+		// Own guild announcements (EDN/EDEN for members, matching ownGuildTag for travelers).
+		TerritoryManagementSession.onChatCapture("[EDN] has taken control of Cinfras!", null, true, t0 + 2_000L);
+		TerritoryManagementSession.onChatCapture("[AVO] captured the territory Ragni.", "AVO", false, t0 + 3_000L);
+		assertEquals("Cinfras", TerritoryManagementSession.recentCaptures(t0 + 4_000L).get("cinfras"));
+		assertEquals("Ragni", TerritoryManagementSession.recentCaptures(t0 + 4_000L).get("ragni"));
+
+		// Guild/Party chat messages must be ignored even if spoofed.
+		TerritoryManagementSession.onChatCapture("[Guild] player: [EDN] has taken control of Troms!", "EDN", true, t0 + 5_000L);
+		assertFalse(TerritoryManagementSession.recentCaptures(t0 + 5_100L).containsKey("troms"));
+
+		// Opposing guild capturing our optimistically captured territory removes it immediately.
+		TerritoryManagementSession.onChatCapture("[ANO] has taken control of Detlas!", "EDN", true, t0 + 6_000L);
+		assertFalse(TerritoryManagementSession.recentCaptures(t0 + 6_100L).containsKey("detlas"));
+
+		// Entries expire cleanly after RECENT_CAPTURE_TTL_MS.
+		assertTrue(TerritoryManagementSession.recentCaptures(t0 + TerritoryManagementSession.RECENT_CAPTURE_TTL_MS + 10_000L).isEmpty());
+		TerritoryManagementSession.clearRecentCaptures();
+	}
 }

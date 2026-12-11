@@ -118,11 +118,7 @@ public final class TerritoryMenuPanel {
 
 		// Instruction label (clickable in docked map bar when a target territory can be focused)
 		int textX = showSkip ? (btnSkipX + btnSkipW + 6) : (btnUnselX + btnUnselW + 6);
-		int btnDisableW = 24;
-		int btnDisableX = barX + barWidth - 4 - btnDisableW;
-		int btnCollapseW = 16;
-		int btnCollapseX = btnDisableX - 2 - btnCollapseW;
-		int textRight = edenStyle ? (btnCollapseX - 4) : (barX + barWidth - 4);
+		int textRight = barX + barWidth - 4;
 		int textMaxW = textRight - textX;
 		if (textMaxW > 12) {
 			boolean focusHovered = canFocusTarget && !dropdownOpen && mouseX >= textX - 3 && mouseX < textRight && mouseY >= barY + 2 && mouseY < barY + BAR_HEIGHT - 2;
@@ -143,10 +139,6 @@ public final class TerritoryMenuPanel {
 			if (canFocusTarget && textMaxW > tagW + 12) {
 				graphics.drawString(font, focusTag, textRight - tagW - 3, barY + 8, focusHovered ? 0xFF55FF55 : 0xFF46C67E);
 			}
-		}
-		if (edenStyle) {
-			renderButton(graphics, font, btnCollapseX, btnY, btnCollapseW, btnH, "\u25B2", mouseX, mouseY, true, false);
-			renderButton(graphics, font, btnDisableX, btnY, btnDisableW, btnH, "Off", mouseX, mouseY, true, false);
 		}
 
 		if (dropdownOpen) {
@@ -255,18 +247,18 @@ public final class TerritoryMenuPanel {
 			return true;
 		}
 		int barWidth = Math.min(screen.width - 20, 640);
-		return handleMouseClickAt(screen, (screen.width - barWidth) / 2, 4, barWidth, mouseX, mouseY, button, fallbackLoadouts, null, null, null);
+		return handleMouseClickAt(screen, (screen.width - barWidth) / 2, 4, barWidth, mouseX, mouseY, button, fallbackLoadouts, null);
 	}
 
 	/** Click handler for the docked preset bar inside Eden's Territory Management Screen. */
-	public static boolean handleDockedMouseClick(Screen screen, int barX, int barY, int barWidth, double mouseX, double mouseY, int button, Map<String, TerritoryPreset.TerritoryLoadout> fallbackLoadouts, Runnable onFocusTarget, Runnable onCollapse, Runnable onDisable) {
+	public static boolean handleDockedMouseClick(Screen screen, int barX, int barY, int barWidth, double mouseX, double mouseY, int button, Map<String, TerritoryPreset.TerritoryLoadout> fallbackLoadouts, Runnable onFocusTarget) {
 		if (screen == null) {
 			return true;
 		}
-		return handleMouseClickAt(screen, barX, barY, barWidth, mouseX, mouseY, button, fallbackLoadouts, onFocusTarget, onCollapse, onDisable);
+		return handleMouseClickAt(screen, barX, barY, barWidth, mouseX, mouseY, button, fallbackLoadouts, onFocusTarget);
 	}
 
-	private static boolean handleMouseClickAt(Screen screen, int barX, int barY, int barWidth, double mouseX, double mouseY, int button, Map<String, TerritoryPreset.TerritoryLoadout> fallbackLoadouts, Runnable onFocusTarget, Runnable onCollapse, Runnable onDisable) {
+	private static boolean handleMouseClickAt(Screen screen, int barX, int barY, int barWidth, double mouseX, double mouseY, int button, Map<String, TerritoryPreset.TerritoryLoadout> fallbackLoadouts, Runnable onFocusTarget) {
 		EdenModClient mod = EdenModClient.instance();
 		BridgeConfig config = mod != null ? mod.config() : null;
 		if (mod == null || mod.isObserver() || config == null || !config.presetsEnabled() || (button != 0 && button != 1)) {
@@ -494,27 +486,9 @@ public final class TerritoryMenuPanel {
 			return false;
 		}
 
-		int btnDisableW = 24;
-		int btnDisableX = barX + barWidth - 4 - btnDisableW;
-		int btnCollapseW = 16;
-		int btnCollapseX = btnDisableX - 2 - btnCollapseW;
-
-		if (onDisable != null && mouseX >= btnDisableX && mouseX < btnDisableX + btnDisableW && mouseY >= btnY && mouseY < btnY + btnH) {
-			dropdownOpen = false;
-			onDisable.run();
-			return false;
-		}
-
-		if (onCollapse != null && mouseX >= btnCollapseX && mouseX < btnCollapseX + btnCollapseW && mouseY >= btnY && mouseY < btnY + btnH) {
-			dropdownOpen = false;
-			onCollapse.run();
-			return false;
-		}
-
 		// Clickable instruction / [Locate] area pans map to target territory
 		int textX = showSkip ? (btnSkipX + btnSkipW + 6) : (btnUnselX + btnUnselW + 6);
-		int textRight = (onDisable != null || onCollapse != null) ? (btnCollapseX - 4) : (barX + barWidth - 4);
-		if (onFocusTarget != null && mouseX >= textX - 3 && mouseX < textRight && mouseY >= btnY && mouseY < btnY + btnH) {
+		if (onFocusTarget != null && mouseX >= textX - 3 && mouseX < barX + barWidth - 4 && mouseY >= btnY && mouseY < btnY + btnH) {
 			onFocusTarget.run();
 			return false;
 		}
