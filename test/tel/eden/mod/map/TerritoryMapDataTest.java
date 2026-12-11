@@ -290,4 +290,60 @@ class TerritoryMapDataTest {
 		assertTrue(TerritoryMapData.computeBestRouteHops(snap, "uuid-other", "Other").isEmpty());
 		assertTrue(TerritoryMapData.computeBestRouteHops(snap, "", "").isEmpty());
 	}
+
+	@Test
+	void computesBestRouteQueueCostWithTaxAndExclusions() {
+		assertEquals(0, TerritoryMapData.baseAttackCost(0));
+		assertEquals(200, TerritoryMapData.baseAttackCost(1));
+		assertEquals(800, TerritoryMapData.baseAttackCost(2));
+		assertEquals(2_000, TerritoryMapData.baseAttackCost(3));
+		assertEquals(4_000, TerritoryMapData.baseAttackCost(4));
+		assertEquals(4_000, TerritoryMapData.baseAttackCost(10));
+
+		TerritoryMapData.MapGuild eden = new TerritoryMapData.MapGuild("uuid-eden", "Eden", "EDN", "#46c67e", 0x46C67E, 0x46C67E);
+		TerritoryMapData.MapGuild third = new TerritoryMapData.MapGuild("uuid-third", "Third", "THD", null, 0xFFFFFF, 0xFFFFFF);
+		TerritoryMapData.MapGuild targetGuild = new TerritoryMapData.MapGuild("uuid-target", "Target", "TGT", null, 0xFFFFFF, 0xFFFFFF);
+
+		// Eden owns 4 territories (HQ + OwnAdj + OwnMid + Extra), so base cost = 4000.
+		// Fastest routes:
+		// - HQ -> AdjTarget (1 hop): 0 intermediates -> 4000
+		// - HQ -> ThirdMid -> Goal (2 hops via 1 third-party intermediate): 4000 * 1.7 = 6800
+		// - HQ -> OwnMid -> GoalViaOwn (2 hops via own intermediate): 4000 (own intermediate excluded)
+		// - HQ -> TargetMid -> TargetDeep (2 hops via target's own territory): 4000 (target guild excluded)
+		// - HQ -> FreeMid -> GoalViaFree (2 hops via unclaimed intermediate): 4000 (unclaimed not taxed)
+		// - HQ -> ThirdA -> ThirdB -> MultiGoal (3 hops via 2 third-party) vs HQ -> OwnMid -> ThirdB -> MultiGoal (3 hops via 1 third-party): picks 1 taxed -> 6800
+		MapTerritory hq = new MapTerritory("HQ", eden, 0L, true, 0, 0, 10, 10, Map.of(), List.of("AdjTarget", "ThirdMid", "OwnMid", "TargetMid", "FreeMid", "ThirdA"), null, null, List.of());
+		MapTerritory extra = new MapTerritory("Extra", eden, 0L, false, 0, 0, 10, 10, Map.of(), List.of(), null, null, List.of());
+		MapTerritory ownAdj = new MapTerritory("OwnAdj", eden, 0L, false, 0, 0, 10, 10, Map.of(), List.of("HQ"), null, null, List.of());
+		MapTerritory adjTarget = new MapTerritory("AdjTarget", targetGuild, 0L, false, 0, 0, 10, 10, Map.of(), List.of("HQ"), null, null, List.of());
+		MapTerritory thirdMid = new MapTerritory("ThirdMid", third, 0L, false, 0, 0, 10, 10, Map.of(), List.of("HQ", "Goal"), null, null, List.of());
+		MapTerritory goal = new MapTerritory("Goal", targetGuild, 0L, false, 0, 0, 10, 10, Map.of(), List.of("ThirdMid"), null, null, List.of());
+		MapTerritory ownMid = new MapTerritory("OwnMid", eden, 0L, false, 0, 0, 10, 10, Map.of(), List.of("HQ", "GoalViaOwn", "ThirdB"), null, null, List.of());
+		MapTerritory goalViaOwn = new MapTerritory("GoalViaOwn", targetGuild, 0L, false, 0, 0, 10, 10, Map.of(), List.of("OwnMid"), null, null, List.of());
+		MapTerritory targetMid = new MapTerritory("TargetMid", targetGuild, 0L, false, 0, 0, 10, 10, Map.of(), List.of("HQ", "TargetDeep"), null, null, List.of());
+		MapTerritory targetDeep = new MapTerritory("TargetDeep", targetGuild, 0L, false, 0, 0, 10, 10, Map.of(), List.of("TargetMid"), null, null, List.of());
+		MapTerritory freeMid = new MapTerritory("FreeMid", null, 0L, false, 0, 0, 10, 10, Map.of(), List.of("HQ", "GoalViaFree"), null, null, List.of());
+		MapTerritory goalViaFree = new MapTerritory("GoalViaFree", targetGuild, 0L, false, 0, 0, 10, 10, Map.of(), List.of("FreeMid"), null, null, List.of());
+		MapTerritory thirdA = new MapTerritory("ThirdA", third, 0L, false, 0, 0, 10, 10, Map.of(), List.of("HQ", "ThirdB"), null, null, List.of());
+		MapTerritory thirdB = new MapTerritory("ThirdB", third, 0L, false, 0, 0, 10, 10, Map.of(), List.of("ThirdA", "OwnMid", "MultiGoal"), null, null, List.of());
+		MapTerritory multiGoal = new MapTerritory("MultiGoal", targetGuild, 0L, false, 0, 0, 10, 10, Map.of(), List.of("ThirdB"), null, null, List.of());
+
+		TerritoryMapData.TerritoryMapSnapshot snap = new TerritoryMapData.TerritoryMapSnapshot(1_000L, false, List.of(hq, extra, ownAdj, adjTarget, thirdMid, goal, ownMid, goalViaOwn, targetMid, targetDeep, freeMid, goalViaFree, thirdA, thirdB, multiGoal), Map.of(), Map.of());
+		TerritoryMapData.BestRouteInfo info = TerritoryMapData.computeBestRouteInfo(snap, "uuid-eden", "Eden");
+		assertEquals(4, info.ownedCount());
+
+		assertNull(TerritoryMapData.computeBestRouteQueueCost(info, hq));
+		assertNull(TerritoryMapData.computeBestRouteQueueCost(info, ownAdj));
+		assertNull(TerritoryMapData.computeBestRouteQueueCost(info, extra));
+		assertEquals(4_000L, TerritoryMapData.computeBestRouteQueueCost(info, adjTarget));
+		assertEquals(6_800L, TerritoryMapData.computeBestRouteQueueCost(info, goal));
+		assertEquals(4_000L, TerritoryMapData.computeBestRouteQueueCost(info, goalViaOwn));
+		assertEquals(4_000L, TerritoryMapData.computeBestRouteQueueCost(info, targetDeep));
+		assertEquals(4_000L, TerritoryMapData.computeBestRouteQueueCost(info, goalViaFree));
+		assertEquals(6_800L, TerritoryMapData.computeBestRouteQueueCost(info, multiGoal));
+
+		assertEquals("6,800 Emeralds", TerritoryMapData.formatQueueCost(6_800L));
+		assertEquals("Free", TerritoryMapData.formatQueueCost(0L));
+		assertNull(TerritoryMapData.formatQueueCost(null));
+	}
 }

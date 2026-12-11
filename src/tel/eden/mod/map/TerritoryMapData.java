@@ -935,44 +935,80 @@ public final class TerritoryMapData {
 		return name.replace('\u2019', '\'').replace('\u2018', '\'').replace('\u02bc', '\'').trim().toLowerCase(Locale.ROOT);
 	}
 
+	/** Returns true if {@code guild} matches the given non-blank guild UUID or name. */
+	public static boolean isGuildMatch(MapGuild guild, String guildUuid, String guildName) {
+		if (guild == null) {
+			return false;
+		}
+		String targetUuid = guildUuid != null ? guildUuid.trim() : "";
+		String targetName = guildName != null ? guildName.trim() : "";
+		boolean uuidMatch = !targetUuid.isEmpty() && targetUuid.equalsIgnoreCase(guild.uuid());
+		boolean nameMatch = !targetName.isEmpty() && targetName.equalsIgnoreCase(guild.name());
+		return uuidMatch || nameMatch;
+	}
+
+	/** Base emerald cost to queue an attack based on territories currently owned by the guild. */
+	public static int baseAttackCost(int ownedTerritories) {
+		if (ownedTerritories <= 0) {
+			return 0;
+		}
+		return switch (ownedTerritories) {
+			case 1 -> 200;
+			case 2 -> 800;
+			case 3 -> 2_000;
+			default -> 4_000;
+		};
+	}
+
+	/** Precomputed shortest-route graph and HQ hop distances for a guild on one snapshot. */
+	public record BestRouteInfo(Map<String, Integer> hops, Map<String, Set<String>> adj, Map<String, MapTerritory> byKey, int ownedCount, String guildUuid, String guildName) {
+		public static final BestRouteInfo EMPTY = new BestRouteInfo(Map.of(), Map.of(), Map.of(), 0, "", "");
+	}
+
 	/**
 	 * Shortest hop count from the given guild's HQ to every reachable territory across the full
 	 * trade-route graph (ignoring intermediate territory ownership). Returns an empty map if the
 	 * guild has no detected HQ on the map.
 	 */
 	public static Map<String, Integer> computeBestRouteHops(TerritoryMapSnapshot snapshot, String guildUuid, String guildName) {
+		return computeBestRouteInfo(snapshot, guildUuid, guildName).hops();
+	}
+
+	/**
+	 * Precompute HQ hop distances, trade-route adjacency, normalized territory index, and owned
+	 * territory count for a guild on {@code snapshot}.
+	 */
+	public static BestRouteInfo computeBestRouteInfo(TerritoryMapSnapshot snapshot, String guildUuid, String guildName) {
 		if (snapshot == null || snapshot.territories().isEmpty()) {
-			return Map.of();
+			return BestRouteInfo.EMPTY;
 		}
 		String targetUuid = guildUuid != null ? guildUuid.trim() : "";
 		String targetName = guildName != null ? guildName.trim() : "";
 		if (targetUuid.isEmpty() && targetName.isEmpty()) {
-			return Map.of();
+			return BestRouteInfo.EMPTY;
 		}
 		MapTerritory hq = null;
-		for (MapTerritory t : snapshot.territories()) {
-			if (!t.hq() || t.guild() == null) {
-				continue;
-			}
-			boolean uuidMatch = !targetUuid.isEmpty() && targetUuid.equalsIgnoreCase(t.guild().uuid());
-			boolean nameMatch = !targetName.isEmpty() && targetName.equalsIgnoreCase(t.guild().name());
-			if (uuidMatch || nameMatch) {
-				hq = t;
-				break;
-			}
-		}
-		if (hq == null) {
-			return Map.of();
-		}
+		int ownedCount = 0;
+		Map<String, MapTerritory> byKey = new HashMap<>(snapshot.territories().size() * 2);
 		Map<String, Set<String>> adj = new HashMap<>(snapshot.territories().size() * 2);
 		for (MapTerritory t : snapshot.territories()) {
 			String key = normalizeTerritoryKey(t.name());
+			byKey.put(key, t);
+			if (isGuildMatch(t.guild(), targetUuid, targetName)) {
+				ownedCount++;
+				if (t.hq() && hq == null) {
+					hq = t;
+				}
+			}
 			Set<String> links = adj.computeIfAbsent(key, ignored -> new HashSet<>());
 			for (String target : t.links()) {
 				String targetKey = normalizeTerritoryKey(target);
 				links.add(targetKey);
 				adj.computeIfAbsent(targetKey, ignored -> new HashSet<>()).add(key);
 			}
+		}
+		if (hq == null) {
+			return BestRouteInfo.EMPTY;
 		}
 		String hqKey = normalizeTerritoryKey(hq.name());
 		Map<String, Integer> dist = new HashMap<>(snapshot.territories().size() * 2);
@@ -989,7 +1025,78 @@ public final class TerritoryMapData {
 				}
 			}
 		}
-		return Collections.unmodifiableMap(dist);
+		return new BestRouteInfo(Collections.unmodifiableMap(dist), Collections.unmodifiableMap(adj), Collections.unmodifiableMap(byKey), ownedCount, targetUuid, targetName);
+	}
+
+	/**
+	 * Compute the attack queue cost in emeralds along the fastest route from the guild's HQ to
+	 * {@code target}, assuming 70% tax on intermediate territories owned by third-party guilds
+	 * (excluding territories owned by your guild or the target guild). Returns {@code null} for
+	 * territories owned by your guild (including HQ) or unreachable from HQ.
+	 */
+	public static Long computeBestRouteQueueCost(BestRouteInfo routeInfo, MapTerritory target) {
+		if (routeInfo == null || target == null || routeInfo.hops().isEmpty()) {
+			return null;
+		}
+		if (isGuildMatch(target.guild(), routeInfo.guildUuid(), routeInfo.guildName())) {
+			return null;
+		}
+		String targetKey = normalizeTerritoryKey(target.name());
+		Integer targetHops = routeInfo.hops().get(targetKey);
+		if (targetHops == null || targetHops <= 0) {
+			return null;
+		}
+		int baseCost = baseAttackCost(routeInfo.ownedCount());
+		if (baseCost <= 0 || targetHops == 1) {
+			return (long) baseCost;
+		}
+		Map<String, Integer> currentLayer = Map.of(targetKey, 0);
+		int minTaxed = Integer.MAX_VALUE;
+		for (int hop = targetHops; hop >= 1 && !currentLayer.isEmpty(); hop--) {
+			Map<String, Integer> nextLayer = new HashMap<>();
+			for (Map.Entry<String, Integer> entry : currentLayer.entrySet()) {
+				int taxSoFar = entry.getValue();
+				for (String prevKey : routeInfo.adj().getOrDefault(entry.getKey(), Set.of())) {
+					Integer prevHop = routeInfo.hops().get(prevKey);
+					if (prevHop == null || prevHop != hop - 1) {
+						continue;
+					}
+					if (prevHop == 0) {
+						minTaxed = Math.min(minTaxed, taxSoFar);
+						continue;
+					}
+					MapTerritory mid = routeInfo.byKey().get(prevKey);
+					int stepTax = isTaxedIntermediate(mid, target, routeInfo.guildUuid(), routeInfo.guildName()) ? 1 : 0;
+					nextLayer.merge(prevKey, taxSoFar + stepTax, Math::min);
+				}
+			}
+			currentLayer = nextLayer;
+		}
+		if (minTaxed == Integer.MAX_VALUE) {
+			return null;
+		}
+		return Math.round(baseCost * Math.pow(1.7d, minTaxed));
+	}
+
+	private static boolean isTaxedIntermediate(MapTerritory mid, MapTerritory target, String ownUuid, String ownName) {
+		if (mid == null || mid.guild() == null) {
+			return false;
+		}
+		if (isGuildMatch(mid.guild(), ownUuid, ownName)) {
+			return false;
+		}
+		return target.guild() == null || !isGuildMatch(mid.guild(), target.guild().uuid(), target.guild().name());
+	}
+
+	/** Format attack queue emerald cost as {@code "<cost> Emeralds"} (or {@code "Free"}). */
+	public static String formatQueueCost(Long emeralds) {
+		if (emeralds == null) {
+			return null;
+		}
+		if (emeralds <= 0L) {
+			return "Free";
+		}
+		return String.format(Locale.US, "%,d Emeralds", emeralds);
 	}
 
 	/**

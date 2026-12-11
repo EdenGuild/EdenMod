@@ -30,6 +30,7 @@ import net.minecraft.world.entity.player.PlayerSkin;
 import org.lwjgl.glfw.GLFW;
 import tel.eden.mod.EdenModClient;
 import tel.eden.mod.gui.EdenBackdrop;
+import tel.eden.mod.map.TerritoryMapData.BestRouteInfo;
 import tel.eden.mod.map.TerritoryMapData.ColorMode;
 import tel.eden.mod.map.TerritoryMapData.MapGuild;
 import tel.eden.mod.map.TerritoryMapData.MapResource;
@@ -208,7 +209,8 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 	private long lastPollMs = 0L;
 	private Map<String, ActiveAttack> attacksByTerr = Map.of();
 	private Map<String, MapTerritory> byNormalizedName = Map.of();
-	private Map<String, Integer> bestRouteHops = Map.of();
+	private BestRouteInfo bestRouteInfo = BestRouteInfo.EMPTY;
+	private final Map<String, Long> cachedQueueCosts = new HashMap<>();
 	private String bestRouteGuildKey = "";
 	private TerritoryMapSnapshot bestRouteSnapshot = null;
 	private int[] resourceCountsAll = new int[ResourceType.values().length];
@@ -1770,8 +1772,19 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 		if (snapshot != bestRouteSnapshot || !key.equals(bestRouteGuildKey)) {
 			bestRouteSnapshot = snapshot;
 			bestRouteGuildKey = key;
-			bestRouteHops = TerritoryMapData.computeBestRouteHops(snapshot, gUuid, gName);
+			bestRouteInfo = TerritoryMapData.computeBestRouteInfo(snapshot, gUuid, gName);
+			cachedQueueCosts.clear();
 		}
+	}
+
+	private Long queueCostFor(MapTerritory t) {
+		String key = TerritoryMapData.normalizeTerritoryKey(t.name());
+		if (cachedQueueCosts.containsKey(key)) {
+			return cachedQueueCosts.get(key);
+		}
+		Long cost = TerritoryMapData.computeBestRouteQueueCost(bestRouteInfo, t);
+		cachedQueueCosts.put(key, cost);
+		return cost;
 	}
 
 	private List<String[]> buildStatRows(MapTerritory t, long now, ActiveAttack atk) {
@@ -1780,10 +1793,6 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 			String timePart = atk.timeText().isEmpty() ? "Active" : atk.timeText();
 			String info = timePart + (atk.queuerName().isEmpty() ? "" : " · " + atk.queuerName());
 			rows.add(new String[]{"Our attack", info, String.valueOf(ATTACK_RED)});
-		}
-		String queueTime = TerritoryMapData.formatQueueTime(bestRouteHops.get(TerritoryMapData.normalizeTerritoryKey(t.name())));
-		if (queueTime != null) {
-			rows.add(new String[]{"Queue time", queueTime, String.valueOf(0xFF55FFFF)});
 		}
 		String held = t.guild() != null && t.acquiredMs() > 0L ? TerritoryMapData.formatHeld(now - t.acquiredMs()) : "—";
 		rows.add(new String[]{"Held", held, String.valueOf(0xFFE8ECE9)});
@@ -1796,6 +1805,15 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 		rows.add(new String[]{"Treasury", trText, String.valueOf(TerritoryMapData.treasuryColorRgb(t.treasury()))});
 
 		rows.add(new String[]{"Defence", TerritoryMapData.formatTier(t.defence()), String.valueOf(TerritoryMapData.defenceColorRgb(t.defence()))});
+
+		String queueTime = TerritoryMapData.formatQueueTime(bestRouteInfo.hops().get(TerritoryMapData.normalizeTerritoryKey(t.name())));
+		if (queueTime != null) {
+			rows.add(new String[]{"Queue time", queueTime, String.valueOf(0xFF55FFFF)});
+		}
+		String queueCost = TerritoryMapData.formatQueueCost(queueCostFor(t));
+		if (queueCost != null) {
+			rows.add(new String[]{"Queue cost", queueCost, String.valueOf(BRAND_GREEN)});
+		}
 		return rows;
 	}
 
