@@ -1036,8 +1036,8 @@ public final class TerritoryMapData {
 
 	/**
 	 * Compute the attack queue cost in emeralds along the shortest-hop route from the guild's HQ to
-	 * {@code target}, assuming 70% tax on intermediate territories owned by third-party guilds
-	 * (excluding territories owned by your guild or the target guild). Returns {@code null} for
+	 * {@code target}, assuming 70% tax per third-party intermediate territory ({@code base / 0.3^n},
+	 * excluding territories owned by your guild or the target guild). Returns {@code null} for
 	 * territories owned by your guild (including HQ) or unreachable from HQ.
 	 */
 	public static Long computeBestRouteQueueCost(BestRouteInfo routeInfo, MapTerritory target) {
@@ -1046,8 +1046,9 @@ public final class TerritoryMapData {
 	}
 
 	/**
-	 * Compute the attack queue cost and breakdown (base cost + ordered taxed intermediate
-	 * territories) along the shortest-hop BFS path from HQ to {@code target}.
+	 * Compute the attack queue cost ({@code baseCost / (1 - 0.70)^taxedCount}) and breakdown
+	 * (base cost + ordered taxed intermediate territories) along the shortest-hop BFS path from
+	 * HQ to {@code target}.
 	 */
 	public static QueueCostBreakdown computeBestRouteQueueCostBreakdown(BestRouteInfo routeInfo, MapTerritory target) {
 		if (routeInfo == null || target == null || routeInfo.hops().isEmpty()) {
@@ -1076,7 +1077,8 @@ public final class TerritoryMapData {
 			cur = routeInfo.parent().get(cur);
 		}
 		Collections.reverse(taxedTerritories);
-		long totalCost = Math.round(baseCost * Math.pow(1.7d, taxedTerritories.size()));
+		double keepRate = Math.pow(0.3d, taxedTerritories.size());
+		long totalCost = keepRate > 0.0d ? Math.round(baseCost / keepRate) : Long.MAX_VALUE;
 		return new QueueCostBreakdown(totalCost, baseCost, routeInfo.ownedCount(), targetHops, List.copyOf(taxedTerritories));
 	}
 
