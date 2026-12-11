@@ -27,6 +27,7 @@ import tel.eden.mod.EdenModClient;
 import tel.eden.mod.config.BridgeConfig;
 import tel.eden.mod.gui.TerritoryMenuPanel;
 import tel.eden.mod.gui.TerritoryUpgradeGuideOverlay;
+import tel.eden.mod.map.TerritoryManagementSession;
 import tel.eden.mod.raid.RaidGambitSafety;
 import tel.eden.mod.war.eco.TerritoryContainerScanner;
 import tel.eden.mod.war.eco.TerritoryGuideController;
@@ -277,23 +278,76 @@ public abstract class AbstractContainerScreenMixin {
 		return null;
 	}
 
+	@Unique
+	private static TerritoryPreset.TerritoryLoadout edenmod$resolveClickedLoadout(ItemStack stack) {
+		if (stack == null || stack.isEmpty()) {
+			return null;
+		}
+		String hover = TerritoryManagementSession.cleanHoverName(stack.getHoverName().getString()).toLowerCase(java.util.Locale.ROOT);
+		if (hover.isEmpty() || hover.contains("create") || hover.contains("back") || hover.contains("page")) {
+			return null;
+		}
+		TerritoryPreset.TerritoryLoadout parsed = TerritoryContainerScanner.parseLoadout(stack);
+		boolean allZero = parsed.damage() == 0 && parsed.attack() == 0 && parsed.health() == 0 && parsed.defence() == 0 && parsed.bonuses().isEmpty();
+		if (!allZero) {
+			return parsed;
+		}
+		if (hover.contains("fake medium")) {
+			return TerritoryGuideController.FAKE_MEDIUM;
+		}
+		if (hover.contains("fake high")) {
+			return TerritoryGuideController.FAKE_HIGH;
+		}
+		for (String line : TerritoryContainerScanner.getLoreLines(stack)) {
+			String lower = line.toLowerCase(java.util.Locale.ROOT);
+			if (lower.contains("apply") || lower.contains("select territories")) {
+				return parsed;
+			}
+		}
+		return null;
+	}
+
 	@Inject(method = "slotClicked(Lnet/minecraft/world/inventory/Slot;IILnet/minecraft/world/inventory/ClickType;)V", at = @At("HEAD"), cancellable = true)
 	private void edenmod$onSlotClicked(Slot slot, int slotId, int mouseButton, ClickType clickType, CallbackInfo ci) {
 		if (clickType == ClickType.QUICK_MOVE && slot != null && TerritoryContainerScanner.isContainerSlot(getMenu(), slot)) {
 			tel.eden.mod.map.TerritoryManageMapScreen.noteShiftClick();
 		}
-		tel.eden.mod.map.TerritoryManageMapScreen.onContainerSlotClicked(getMenu(), slot);
+		tel.eden.mod.map.TerritoryManageMapScreen.onContainerSlotClicked(getMenu(), slot, clickType);
 		edenmod$lastSlotClickTime = System.currentTimeMillis();
 		edenmod$upgradesDirty = true;
 		try {
-			if (slot != null && edenmod$title().contains("Select Territories")) {
+			String clickTitle = edenmod$title();
+			if (slot != null && (clickTitle.contains("Territory Loadouts") || clickTitle.equalsIgnoreCase("Loadouts"))) {
+				if (TerritoryContainerScanner.isContainerSlot(getMenu(), slot) && slot.hasItem()) {
+					Slot backSlot = edenmod$findBackSlot(getMenu());
+					if (backSlot != null && slot == backSlot) {
+						TerritoryManagementSession.clearPendingAppliedLoadout();
+					} else {
+						TerritoryPreset.TerritoryLoadout resolved = edenmod$resolveClickedLoadout(slot.getItem());
+						if (resolved != null) {
+							TerritoryManagementSession.setPendingAppliedLoadout(resolved);
+						}
+					}
+				}
+			} else if (slot != null && clickTitle.contains("Select Territories")) {
 				if (TerritoryContainerScanner.isContainerSlot(getMenu(), slot)) {
 					Slot confirmSlot = (!getMenu().slots.isEmpty()) ? getMenu().slots.get(0) : null;
 					if (confirmSlot != null && slot == confirmSlot) {
+						if (confirmSlot.hasItem() && confirmSlot.getItem().getDamageValue() == TerritoryManagementSession.APPLY_CONFIRMED_DAMAGE) {
+							TerritoryPreset.TerritoryLoadout loadout = TerritoryManagementSession.consumePendingAppliedLoadout();
+							if (loadout == null) {
+								loadout = TerritoryGuideController.pendingBatchLoadout();
+							}
+							if (loadout != null) {
+								TerritoryContainerScanner.ScanResult scan = TerritoryContainerScanner.scanTerritoriesMenu(getMenu());
+								TerritoryManagementSession.recordLoadoutApplication(scan.selectedTerritories(), loadout);
+							}
+						}
 						TerritoryGuideController.commitPendingBatch();
 					} else {
 						Slot backSlot = edenmod$findBackSlot(getMenu());
 						if (backSlot != null && slot == backSlot) {
+							TerritoryManagementSession.clearPendingAppliedLoadout();
 							TerritoryGuideController.clearPendingBatch();
 						}
 					}

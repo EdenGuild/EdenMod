@@ -290,6 +290,8 @@ public final class TerritoryManagementSession {
 	}
 
 	private static final Map<String, Map<String, PendingUpgradeChange>> RECENT_UPGRADE_CHANGES = new HashMap<>();
+	private static final Map<String, Map<String, Integer>> LAST_SERVER_UPGRADES = new HashMap<>();
+	private static TerritoryLoadout pendingAppliedLoadout = null;
 
 	/** Record an optimistic local upgrade level change so reopening Territories shows it before rescan finishes. */
 	public static void recordUpgradeChange(String territory, String upgradeName, int fromLevel, int toLevel) {
@@ -306,11 +308,89 @@ public final class TerritoryManagementSession {
 		Map<String, PendingUpgradeChange> map = RECENT_UPGRADE_CHANGES.computeIfAbsent(key, ignored -> new HashMap<>());
 		PendingUpgradeChange existing = map.get(upKey);
 		int origin = existing != null && now - existing.updatedAtMs() <= RECENT_CHANGE_TTL_MS ? existing.fromLevel() : Math.max(0, fromLevel);
-		map.put(upKey, new PendingUpgradeChange(origin, Math.max(0, toLevel), now));
+		int target = Math.max(0, toLevel);
+		if (origin == target) {
+			map.remove(upKey);
+			if (map.isEmpty()) {
+				RECENT_UPGRADE_CHANGES.remove(key);
+			}
+			return;
+		}
+		map.put(upKey, new PendingUpgradeChange(origin, target, now));
+	}
+
+	public static void setPendingAppliedLoadout(TerritoryLoadout loadout) {
+		pendingAppliedLoadout = loadout;
+	}
+
+	public static TerritoryLoadout consumePendingAppliedLoadout() {
+		TerritoryLoadout out = pendingAppliedLoadout;
+		pendingAppliedLoadout = null;
+		return out;
+	}
+
+	public static void clearPendingAppliedLoadout() {
+		pendingAppliedLoadout = null;
+	}
+
+	public static void recordLoadoutApplication(Collection<String> territories, TerritoryLoadout loadout) {
+		recordLoadoutApplication(territories, loadout, System.currentTimeMillis());
+	}
+
+	static void recordLoadoutApplication(Collection<String> territories, TerritoryLoadout loadout, long now) {
+		if (territories == null || territories.isEmpty() || loadout == null) {
+			return;
+		}
+		Map<String, Integer> targetUpgrades = toCanonicalUpgradeMap(loadout);
+		for (String territory : territories) {
+			String key = normalizeKey(territory);
+			if (key.isEmpty()) {
+				continue;
+			}
+			Map<String, Integer> prev = LAST_SERVER_UPGRADES.getOrDefault(key, Map.of());
+			Map<String, PendingUpgradeChange> pending = RECENT_UPGRADE_CHANGES.getOrDefault(key, Map.of());
+			Set<String> allKeys = new LinkedHashSet<>(prev.keySet());
+			allKeys.addAll(pending.keySet());
+			allKeys.addAll(targetUpgrades.keySet());
+			for (String up : allKeys) {
+				int fromLvl = prev.getOrDefault(up, 0);
+				int toLvl = targetUpgrades.getOrDefault(up, 0);
+				if (fromLvl != toLvl || pending.containsKey(up)) {
+					recordUpgradeChange(territory, up, fromLvl, toLvl, now);
+				}
+			}
+		}
+	}
+
+	private static Map<String, Integer> toCanonicalUpgradeMap(TerritoryLoadout loadout) {
+		Map<String, Integer> map = new LinkedHashMap<>();
+		if (loadout.damage() > 0) {
+			map.put("Damage", loadout.damage());
+		}
+		if (loadout.attack() > 0) {
+			map.put("Attack", loadout.attack());
+		}
+		if (loadout.health() > 0) {
+			map.put("Health", loadout.health());
+		}
+		if (loadout.defence() > 0) {
+			map.put("Defence", loadout.defence());
+		}
+		for (Map.Entry<String, Integer> e : loadout.bonuses().entrySet()) {
+			int lvl = e.getValue() != null ? e.getValue() : 0;
+			if (lvl <= 0) {
+				continue;
+			}
+			String canonical = TerritoryContainerScanner.canonicalUpgradeName(e.getKey());
+			map.put(canonical != null && !canonical.isBlank() ? canonical : e.getKey().trim(), lvl);
+		}
+		return map;
 	}
 
 	public static void clearRecentUpgradeChanges() {
 		RECENT_UPGRADE_CHANGES.clear();
+		LAST_SERVER_UPGRADES.clear();
+		pendingAppliedLoadout = null;
 	}
 
 	/** Apply recent local upgrade edits onto a parsed territory, dropping entries once expired or superseded by server truth. */
@@ -344,11 +424,11 @@ public final class TerritoryManagementSession {
 			}
 		}
 		TerritoryLoadout loadout = buildLoadout(merged);
-		String defenceTier = !merged.isEmpty() ? computeDefenseDifficulty(merged) : base.defenceTier();
+		String defenceTier = (!merged.isEmpty() || !base.upgrades().isEmpty()) ? computeDefenseDifficulty(merged) : base.defenceTier();
 		boolean doubleEmeralds = computeDoubleEmeralds(base.generators(), merged);
 		boolean doubleResource = computeDoubleResource(base.generators(), merged);
 		List<Integer> defenseColors = computeDefenseColors(defenceTier, merged);
-		List<Integer> productionColors = computeProductionColors(merged);
+		List<Integer> productionColors = computeProductionColors(doubleEmeralds, merged);
 		List<Integer> seekingColors = computeSeekingColors(merged);
 		return new ManagedTerritory(base.absSlot(), base.name(), base.shortName(), base.canonicalKey(), base.hq(), base.selected(), defenceTier, base.treasuryBonusPct(), doubleEmeralds, doubleResource, base.materialResources(), defenseColors, productionColors, seekingColors, base.treasuryColors(), base.generators(), base.storage(), Collections.unmodifiableMap(merged), base.alerts(), base.rawLore(), loadout, base.stack());
 	}
@@ -528,6 +608,9 @@ public final class TerritoryManagementSession {
 					}
 				}
 			} else if (parsed != null) {
+				if (!selectionMode) {
+					LAST_SERVER_UPGRADES.put(parsed.canonicalKey(), parsed.upgrades());
+				}
 				parsed = applyRecentUpgradeChanges(parsed, System.currentTimeMillis());
 				ManagedTerritory prevAtSlot = byAbsSlot.put(absSlot, parsed);
 				if (prevAtSlot != null && !prevAtSlot.canonicalKey().equals(parsed.canonicalKey()) && byKey.get(prevAtSlot.canonicalKey()) == prevAtSlot) {
@@ -926,7 +1009,7 @@ public final class TerritoryManagementSession {
 		boolean doubleResource = computeDoubleResource(generators, upgrades);
 		List<ResourceType> materialResources = computeMaterialResources(generators);
 		List<Integer> defenseColors = computeDefenseColors(defenceTier, upgrades);
-		List<Integer> productionColors = computeProductionColors(upgrades);
+		List<Integer> productionColors = computeProductionColors(doubleEmeralds, upgrades);
 		List<Integer> seekingColors = computeSeekingColors(upgrades);
 		List<Integer> treasuryColors = List.of(computeTreasuryColor(treasuryPct));
 
@@ -1050,11 +1133,11 @@ public final class TerritoryManagementSession {
 		return List.copyOf(list);
 	}
 
-	private static List<Integer> computeProductionColors(Map<String, Integer> upgrades) {
+	private static List<Integer> computeProductionColors(boolean doubleEmeralds, Map<String, Integer> upgrades) {
 		List<Integer> list = new ArrayList<>(2);
 		int emeraldUp = upgrades.getOrDefault("Emerald Rate", 0) + upgrades.getOrDefault("Efficient Emeralds", 0);
 		int resUp = upgrades.getOrDefault("Resource Rate", 0) + upgrades.getOrDefault("Efficient Resources", 0);
-		if (emeraldUp > 0) {
+		if (doubleEmeralds || emeraldUp > 0) {
 			list.add(hsvToArgb(1f / 3f, 0.8f, 0.9f, 255));
 		}
 		if (resUp > 6) {

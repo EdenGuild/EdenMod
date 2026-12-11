@@ -160,8 +160,15 @@ public final class TerritoryManageMapScreen extends Screen implements EdenBackdr
 		return lower.equals("back") || lower.equals("go back") || lower.startsWith("back ") || lower.startsWith("return");
 	}
 
-	/** Track Back button clicks inside submenus opened from the custom territory screen. */
-	public static void onContainerSlotClicked(AbstractContainerMenu menu, Slot slot) {
+	/** Track shift-bypass resets on Guild Manage and Back button clicks inside custom-screen submenus. */
+	public static void onContainerSlotClicked(AbstractContainerMenu menu, Slot slot, ClickType clickType) {
+		Minecraft mc = Minecraft.getInstance();
+		if (menu != null && slot != null && TerritoryContainerScanner.isContainerSlot(menu, slot) && slot.index == TERRITORY_MANAGEMENT_SLOT && slotContains(menu, TERRITORY_MANAGEMENT_SLOT, "territories")) {
+			String screenTitle = mc != null ? strippedTitleOf(mc.screen) : "";
+			if (!TerritoryManagementSession.isManagementTitle(screenTitle)) {
+				onManageMenuTerritoryClick(clickType == ClickType.QUICK_MOVE || isShiftKeyDown(mc));
+			}
+		}
 		long now = System.currentTimeMillis();
 		if (sessionClosedAtMs > 0L && now - sessionClosedAtMs > SESSION_NULL_GRACE_MS && now > backRedirectDeadlineMs) {
 			clearBackRedirectState();
@@ -452,12 +459,22 @@ public final class TerritoryManageMapScreen extends Screen implements EdenBackdr
 		return shiftBypassSessionActive;
 	}
 
+	static void onManageMenuTerritoryClick(boolean shiftClick) {
+		if (!shiftClick) {
+			clearShiftBypassState();
+			lastShiftClickMs = 0L;
+		}
+	}
+
+	private static boolean isShiftKeyDown(Minecraft mc) {
+		Window win = mc != null ? mc.getWindow() : null;
+		return win != null && (InputConstants.isKeyDown(win, GLFW.GLFW_KEY_LEFT_SHIFT) || InputConstants.isKeyDown(win, GLFW.GLFW_KEY_RIGHT_SHIFT));
+	}
+
 	private static boolean consumeShiftBypass(Minecraft mc) {
 		boolean shiftedClick = System.currentTimeMillis() - lastShiftClickMs <= SHIFT_BYPASS_WINDOW_MS;
 		lastShiftClickMs = 0L;
-		Window win = mc != null ? mc.getWindow() : null;
-		boolean keyHeld = win != null && (InputConstants.isKeyDown(win, GLFW.GLFW_KEY_LEFT_SHIFT) || InputConstants.isKeyDown(win, GLFW.GLFW_KEY_RIGHT_SHIFT));
-		return shiftedClick || keyHeld;
+		return shiftedClick || isShiftKeyDown(mc);
 	}
 
 	private final AbstractContainerMenu menu;
@@ -762,10 +779,17 @@ public final class TerritoryManageMapScreen extends Screen implements EdenBackdr
 
 	/** Center fresh opens on Guild HQ (3x zoomed out from Wynntils default) without remembering prior cameras. */
 	private void tryInitialCamera() {
-		if (this.width <= 0 || this.height <= 0 || polyByKey.isEmpty() || userMovedCamera || centeredOnHq) {
+		if (this.width <= 0 || this.height <= 0 || userMovedCamera || centeredOnHq) {
 			return;
 		}
 		Minecraft mc = Minecraft.getInstance();
+		if (polyByKey.isEmpty()) {
+			if (!fitted) {
+				setFallbackStartCamera(mc);
+				fitted = true;
+			}
+			return;
+		}
 		float hqScale = defaultHqScale(mc);
 		ManagedTerritory liveHq = session.hqTerritory();
 		MapTerritory hqPoly = findPoly(liveHq);
@@ -1080,6 +1104,13 @@ public final class TerritoryManageMapScreen extends Screen implements EdenBackdr
 			renderRightTerritoryInfoPanel(g, hoveredPair.managed(), hoveredPair.poly(), now);
 		}
 
+		if (!TerritoryMapTexture.isReady()) {
+			renderCenteredLoadingBadge(g, "Loading map...", ml, mt, mr, mb);
+		} else if (snapshot == null) {
+			TerritoryMapService.requestRefresh(false);
+			renderCenteredLoadingBadge(g, "Loading territory map data...", ml, mt, mr, mb);
+		}
+
 		if (!session.isInitialLoadFinished()) {
 			String loadMsg = "Loading territories (page " + (session.currentPage() + 1) + ")...";
 			int lw = this.font.width(loadMsg) + 12;
@@ -1099,6 +1130,15 @@ public final class TerritoryManageMapScreen extends Screen implements EdenBackdr
 		if (hoveredToolbarTip != null) {
 			renderToolbarTooltip(g, hoveredToolbarTip, ml, mt, mr, mb);
 		}
+	}
+
+	private void renderCenteredLoadingBadge(GuiGraphics g, String msg, int ml, int mt, int mr, int mb) {
+		int lw = this.font.width(msg) + 14;
+		int lx = (ml + mr - lw) / 2;
+		int ly = (mt + mb - 18) / 2;
+		g.fill(lx, ly, lx + lw, ly + 18, TerritoryMapScreen.PANEL_BG);
+		TerritoryMapScreen.drawRectOutline(g, lx, ly, lx + lw, ly + 18, 1, TerritoryMapScreen.PANEL_BORDER);
+		g.drawString(this.font, msg, lx + 7, ly + 5, 0xFFE9C15E, false);
 	}
 
 	private String currentSearchFilter() {
@@ -1697,6 +1737,7 @@ public final class TerritoryManageMapScreen extends Screen implements EdenBackdr
 
 	private void clickBack() {
 		if (session.isSelectionMode()) {
+			TerritoryManagementSession.clearPendingAppliedLoadout();
 			TerritoryGuideController.clearPendingBatch();
 		}
 		clearBackRedirectState();
@@ -1708,6 +1749,13 @@ public final class TerritoryManageMapScreen extends Screen implements EdenBackdr
 		if (session.isSelectionMode()) {
 			if (session.applyState() == ApplyState.CONFIRMED) {
 				appliedConfirmed = true;
+				TerritoryPreset.TerritoryLoadout loadout = TerritoryManagementSession.consumePendingAppliedLoadout();
+				if (loadout == null) {
+					loadout = TerritoryGuideController.pendingBatchLoadout();
+				}
+				if (loadout != null) {
+					TerritoryManagementSession.recordLoadoutApplication(session.liveSelectedNames(), loadout);
+				}
 				TerritoryGuideController.commitPendingBatch();
 			}
 			clickSlot(TerritoryManagementSession.SLOT_APPLY);
@@ -1802,7 +1850,10 @@ public final class TerritoryManageMapScreen extends Screen implements EdenBackdr
 		double my = event.y();
 
 		if (arePresetsActive() && !presetBarCollapsed) {
-			if (!TerritoryMenuPanel.handleDockedMouseClick(this, presetBarX, presetBarY, presetBarW, mx, my, event.button(), session.currentLoadouts(), this::focusGuideTargets)) {
+			if (!TerritoryMenuPanel.handleDockedMouseClick(this, presetBarX, presetBarY, presetBarW, mx, my, event.button(), session.currentLoadouts(), this::focusGuideTargets, () -> {
+				presetBarCollapsed = true;
+				TerritoryMenuPanel.closeDropdown();
+			}, this::togglePresets)) {
 				cachedGuideVersion = -1;
 				return true;
 			}

@@ -635,7 +635,15 @@ class TerritoryManagementSessionTest {
 		TerritoryManageMapScreen.onScreenTransition(false, true, false, 2_300L); // Territories reopened
 		assertTrue(TerritoryManageMapScreen.shouldBypassManagementScreen(false, 2_400L));
 
-		// Closing the menu past the grace window (or opening a non-container screen) ends the bypass session.
+		// Clicking Territories in Guild Manage WITHOUT Shift exits bypass even if shift-bypass was active; WITH Shift keeps it.
+		TerritoryManageMapScreen.onManageMenuTerritoryClick(true);
+		assertTrue(TerritoryManageMapScreen.isShiftBypassActiveForTesting());
+		TerritoryManageMapScreen.onManageMenuTerritoryClick(false);
+		assertFalse(TerritoryManageMapScreen.isShiftBypassActiveForTesting());
+		assertFalse(TerritoryManageMapScreen.shouldBypassManagementScreen(false, 2_450L));
+
+		// Re-activate shift-bypass and test closing the menu past the grace window ends the bypass session.
+		assertTrue(TerritoryManageMapScreen.shouldBypassManagementScreen(true, 2_500L));
 		TerritoryManageMapScreen.onScreenTransition(false, false, true, 3_000L);
 		assertFalse(TerritoryManageMapScreen.shouldBypassManagementScreen(false, 6_000L));
 		assertFalse(TerritoryManageMapScreen.isShiftBypassActiveForTesting());
@@ -648,5 +656,57 @@ class TerritoryManagementSessionTest {
 		TerritoryManageMapScreen.onScreenTransition(true, false, false, 7_100L);
 		assertFalse(TerritoryManageMapScreen.isBackRedirectArmedForTesting());
 		TerritoryManageMapScreen.resetSavedState();
+	}
+
+	@Test
+	void testCityProductionMixesCityAndResourceColors() {
+		List<String> cityWithProdLore = List.of("\u2726 +18000 Emeralds per Hour", "\u24b7 +3600 Ore per Hour", "- Resource Rate [Lv. 2]", "Left-Click to view territory");
+		ManagedTerritory city = TerritoryManagementSession.parseTerritoryItem(0, "Cinfras", cityWithProdLore, false, null);
+		assertNotNull(city);
+		assertTrue(city.doubleEmeralds());
+		assertEquals(List.of(TerritoryManagementSession.hsvToArgb(1f / 3f, 0.8f, 0.9f, 255), TerritoryManagementSession.hsvToArgb(1f / 6f, 0.5f, 0.8f, 255)), TerritoryManagementSession.modeColors(city, InfoMode.PRODUCTION));
+
+		List<String> cityNoProdLore = List.of("\u2726 +18000 Emeralds per Hour", "Left-Click to view territory");
+		ManagedTerritory cityOnly = TerritoryManagementSession.parseTerritoryItem(1, "Detlas", cityNoProdLore, false, null);
+		assertNotNull(cityOnly);
+		assertEquals(List.of(TerritoryManagementSession.hsvToArgb(1f / 3f, 0.8f, 0.9f, 255)), TerritoryManagementSession.modeColors(cityOnly, InfoMode.PRODUCTION));
+	}
+
+	@Test
+	void testOptimisticLoadoutApplicationForFakeAndCustomLoadouts() {
+		TerritoryManagementSession.clearRecentUpgradeChanges();
+		long t0 = 20_000L;
+		List<String> initialLore = List.of("- Damage [Lv. 2]", "- Tower Aura [Lv. 1]", "- Tower Multi-Attacks [Lv. 1]", "Left-Click to view territory");
+		TerritoryManagementSession viewSession = new TerritoryManagementSession("Eden: Territories");
+		viewSession.ingestSlotForTesting(2, "Detlas", initialLore, false);
+		ManagedTerritory base = TerritoryManagementSession.parseTerritoryItem(0, "Detlas", initialLore, false, null);
+
+		// Apply Fake High: upgrades increase and Tower Multi-Attacks (absent from Fake High) drops to 0.
+		TerritoryManagementSession.recordLoadoutApplication(List.of("Detlas"), TerritoryGuideController.FAKE_HIGH, t0);
+		ManagedTerritory highPatched = TerritoryManagementSession.applyRecentUpgradeChanges(base, t0 + 1_000L);
+		assertEquals(TerritoryGuideController.FAKE_HIGH, highPatched.loadout());
+		assertEquals(0, highPatched.upgrades().getOrDefault("Tower Multi-Attacks", 0));
+		assertEquals("HIGH", highPatched.defenceTier());
+
+		// Overwrite with Fake Medium before server catches up: Damage drops from optimistic 5 back to server 2 cleanly.
+		TerritoryManagementSession.recordLoadoutApplication(List.of("Detlas"), TerritoryGuideController.FAKE_MEDIUM, t0 + 2_000L);
+		ManagedTerritory medPatched = TerritoryManagementSession.applyRecentUpgradeChanges(base, t0 + 3_000L);
+		assertEquals(TerritoryGuideController.FAKE_MEDIUM, medPatched.loadout());
+		assertEquals("MEDIUM", medPatched.defenceTier());
+
+		// Future/custom loadout works identically across multiple territories and drops overrides once server catches up.
+		TerritoryLoadout custom = new TerritoryLoadout(1, 0, 2, 0, Map.of("Efficient Resources", 4, "Emerald Seeking", 2));
+		TerritoryManagementSession.recordLoadoutApplication(List.of("Detlas", "Ragni"), custom, t0 + 4_000L);
+		assertEquals(custom, TerritoryManagementSession.applyRecentUpgradeChanges(base, t0 + 5_000L).loadout());
+		ManagedTerritory ragniBase = TerritoryManagementSession.parseTerritoryItem(1, "Ragni", VIEW_LORE, false, null);
+		assertEquals(custom, TerritoryManagementSession.applyRecentUpgradeChanges(ragniBase, t0 + 5_000L).loadout());
+
+		List<String> syncedCustomLore = List.of("- Damage [Lv. 1]", "- Health [Lv. 2]", "- Efficient Resources [Lv. 4]", "- Emerald Seeking [Lv. 2]", "Left-Click to view territory");
+		ManagedTerritory ragniSynced = TerritoryManagementSession.parseTerritoryItem(1, "Ragni", syncedCustomLore, false, null);
+		assertEquals(custom, TerritoryManagementSession.applyRecentUpgradeChanges(ragniSynced, t0 + 6_000L).loadout());
+		// After server caught up, old VIEW_LORE is no longer overridden for Ragni.
+		assertEquals(TerritoryLoadout.ZERO, TerritoryManagementSession.applyRecentUpgradeChanges(ragniBase, t0 + 7_000L).loadout());
+
+		TerritoryManagementSession.clearRecentUpgradeChanges();
 	}
 }
