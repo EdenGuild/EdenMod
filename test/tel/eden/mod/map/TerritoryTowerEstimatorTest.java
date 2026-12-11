@@ -75,8 +75,8 @@ class TerritoryTowerEstimatorTest {
 		res.put(ResourceType.CROP, new MapResource(3600, 0, 1, 600));
 		MapTerritory normal = new MapTerritory("Norm", GUILD, 100L, false, 0, 0, 10, 10, res, List.of(), "VERY_LOW", "VERY_LOW", List.of());
 
-		// Late-only reading (>45s) should stay unknown
-		TowerEstimate tooLate = TerritoryTowerEstimator.estimateTower(normal, Map.of("Norm", normal), List.of(new TowerObservation(48.0, res)));
+		// Final-4s reading (>55s) should stay unknown
+		TowerEstimate tooLate = TerritoryTowerEstimator.estimateTower(normal, Map.of("Norm", normal), List.of(new TowerObservation(56.5, res)));
 		assertFalse(tooLate.estimated());
 
 		TowerEstimate est = TerritoryTowerEstimator.estimateTower(normal, Map.of("Norm", normal), List.of(new TowerObservation(10.0, res)));
@@ -157,11 +157,11 @@ class TerritoryTowerEstimatorTest {
 
 	@Test
 	void crossMinuteSnapshotsAreNotPairedAsIntraMinuteDelta() {
-		Map<ResourceType, MapResource> r1 = heldResources(46.0, 12000, 8400, 4800, 15600, 300);
-		Map<ResourceType, MapResource> r2 = heldResources(56.0, 12000, 8400, 4800, 15600, 300);
+		Map<ResourceType, MapResource> r1 = heldResources(56.0, 12000, 8400, 4800, 15600, 300);
+		Map<ResourceType, MapResource> r2 = heldResources(57.0, 12000, 8400, 4800, 15600, 300);
 		MapTerritory t = new MapTerritory("Wrap", GUILD, 100L, false, 0, 0, 10, 10, r2, List.of(), "VERY_LOW", "HIGH", List.of());
 
-		TowerEstimate est = TerritoryTowerEstimator.estimateTower(t, Map.of("Wrap", t), List.of(new TowerObservation(46.0, 1_046_000L, r1), new TowerObservation(56.0, 1_116_000L, r2)));
+		TowerEstimate est = TerritoryTowerEstimator.estimateTower(t, Map.of("Wrap", t), List.of(new TowerObservation(56.0, 1_056_000L, r1), new TowerObservation(57.0, 1_126_000L, r2)));
 		assertFalse(est.estimated());
 	}
 
@@ -176,5 +176,44 @@ class TerritoryTowerEstimatorTest {
 		TowerEstimate est = TerritoryTowerEstimator.estimateTower(t, Map.of("Starve", t), List.of(new TowerObservation(20.0, 3_020_000L, r1), new TowerObservation(50.0, 3_050_000L, r2)));
 		assertTrue(est.estimated());
 		assertEquals(0, est.dmgLv());
+	}
+
+	@Test
+	void zeroUpgradeVeryLowPredictsAllZeroMidToLateMinute() {
+		for (double s : new double[]{35.0, 42.0}) {
+			Map<ResourceType, MapResource> r = heldResources(s, 0, 0, 0, 0, 300);
+			MapTerritory t = new MapTerritory("Zero", GUILD, 100L, false, 0, 0, 10, 10, r, List.of(), "VERY_LOW", "VERY_LOW", List.of());
+			TowerEstimate est = TerritoryTowerEstimator.estimateTower(t, Map.of("Zero", t), List.of(new TowerObservation(s, r)));
+			assertTrue(est.estimated());
+			assertEquals(0, est.dmgLv());
+			assertEquals(0, est.atkLv());
+			assertEquals(0, est.hpLv());
+			assertEquals(0, est.defLv());
+		}
+	}
+
+	@Test
+	void localEmeraldPhaseCorrectsProductionChunkStagger() {
+		Map<ResourceType, MapResource> r = heldResources(10.0, 0, 0, 0, 0, 300);
+		r.put(ResourceType.ORE, new MapResource(3600, 3600, (int) Math.floor((3600.0 * 4 * Math.floor(10.0 / 4.0)) / 3600.0), 300));
+		MapTerritory t = new MapTerritory("Stagger", GUILD, 100L, false, 0, 0, 10, 10, r, List.of(), "VERY_LOW", "VERY_LOW", List.of());
+
+		TowerEstimate est = TerritoryTowerEstimator.estimateTower(t, Map.of("Stagger", t), List.of(new TowerObservation(6.0, r)));
+		assertTrue(est.estimated());
+		assertEquals(0, est.dmgLv());
+		assertEquals(0, est.atkLv());
+		assertEquals(0, est.hpLv());
+		assertEquals(0, est.defLv());
+	}
+
+	@Test
+	void singleLateSnapshotAt48sInitializesImmediatelyAsRoughFit() {
+		Map<ResourceType, MapResource> r = heldResources(48.0, 8400, 4800, 4800, 8400, 300);
+		MapTerritory t = new MapTerritory("LateInit", GUILD, 100L, false, 0, 0, 10, 10, r, List.of(), "VERY_LOW", "HIGH", List.of());
+
+		TowerEstimate est = TerritoryTowerEstimator.estimateTower(t, Map.of("LateInit", t), List.of(new TowerObservation(48.0, r)));
+		assertTrue(est.estimated());
+		assertEquals("rough", est.fit());
+		assertEquals(1, est.readings());
 	}
 }
