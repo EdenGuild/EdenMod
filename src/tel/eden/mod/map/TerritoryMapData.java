@@ -7,10 +7,12 @@ import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumMap;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -931,6 +933,63 @@ public final class TerritoryMapData {
 			return "";
 		}
 		return name.replace('\u2019', '\'').replace('\u2018', '\'').replace('\u02bc', '\'').trim().toLowerCase(Locale.ROOT);
+	}
+
+	/**
+	 * Shortest hop count from the given guild's HQ to every reachable territory across the full
+	 * trade-route graph (ignoring intermediate territory ownership). Returns an empty map if the
+	 * guild has no detected HQ on the map.
+	 */
+	public static Map<String, Integer> computeBestRouteHops(TerritoryMapSnapshot snapshot, String guildUuid, String guildName) {
+		if (snapshot == null || snapshot.territories().isEmpty()) {
+			return Map.of();
+		}
+		String targetUuid = guildUuid != null ? guildUuid.trim() : "";
+		String targetName = guildName != null ? guildName.trim() : "";
+		if (targetUuid.isEmpty() && targetName.isEmpty()) {
+			return Map.of();
+		}
+		MapTerritory hq = null;
+		for (MapTerritory t : snapshot.territories()) {
+			if (!t.hq() || t.guild() == null) {
+				continue;
+			}
+			boolean uuidMatch = !targetUuid.isEmpty() && targetUuid.equalsIgnoreCase(t.guild().uuid());
+			boolean nameMatch = !targetName.isEmpty() && targetName.equalsIgnoreCase(t.guild().name());
+			if (uuidMatch || nameMatch) {
+				hq = t;
+				break;
+			}
+		}
+		if (hq == null) {
+			return Map.of();
+		}
+		Map<String, Set<String>> adj = new HashMap<>(snapshot.territories().size() * 2);
+		for (MapTerritory t : snapshot.territories()) {
+			String key = normalizeTerritoryKey(t.name());
+			Set<String> links = adj.computeIfAbsent(key, ignored -> new HashSet<>());
+			for (String target : t.links()) {
+				String targetKey = normalizeTerritoryKey(target);
+				links.add(targetKey);
+				adj.computeIfAbsent(targetKey, ignored -> new HashSet<>()).add(key);
+			}
+		}
+		String hqKey = normalizeTerritoryKey(hq.name());
+		Map<String, Integer> dist = new HashMap<>(snapshot.territories().size() * 2);
+		dist.put(hqKey, 0);
+		ArrayDeque<String> queue = new ArrayDeque<>();
+		queue.add(hqKey);
+		while (!queue.isEmpty()) {
+			String cur = queue.poll();
+			int nextDist = dist.get(cur) + 1;
+			for (String next : adj.getOrDefault(cur, Set.of())) {
+				if (!dist.containsKey(next)) {
+					dist.put(next, nextDist);
+					queue.add(next);
+				}
+			}
+		}
+		return Collections.unmodifiableMap(dist);
 	}
 
 	private static String getString(JsonObject obj, String key, String fallback) {

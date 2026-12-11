@@ -8,6 +8,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.UUID;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.KeyMapping;
@@ -207,6 +208,9 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 	private long lastPollMs = 0L;
 	private Map<String, ActiveAttack> attacksByTerr = Map.of();
 	private Map<String, MapTerritory> byNormalizedName = Map.of();
+	private Map<String, Integer> bestRouteHops = Map.of();
+	private String bestRouteGuildKey = "";
+	private TerritoryMapSnapshot bestRouteSnapshot = null;
 	private int[] resourceCountsAll = new int[ResourceType.values().length];
 	private int[] resourceCountsDouble = new int[ResourceType.values().length];
 	private final List<ClickRect> uiClickTargets = new ArrayList<>();
@@ -256,6 +260,7 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 			}
 		}
 		syncSnapshotFromClient();
+		refreshBestRouteHops();
 		refreshAttacks();
 		if (!fitted) {
 			if (snapshot != null && !snapshot.territories().isEmpty()) {
@@ -339,6 +344,7 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 	public void tick() {
 		super.tick();
 		syncSnapshotFromClient();
+		refreshBestRouteHops();
 		refreshAttacks();
 		long now = System.currentTimeMillis();
 		if (now - lastPollMs >= POLL_INTERVAL_MS) {
@@ -419,6 +425,7 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 		}
 		edges = builtEdges;
 
+		refreshBestRouteHops();
 		if (!latest.territories().isEmpty()) {
 			int minX = Integer.MAX_VALUE;
 			int minZ = Integer.MAX_VALUE;
@@ -640,7 +647,7 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 
 			String tag = t.guild() != null ? t.guild().prefix() : "";
 			if (!detail) {
-				if (!tag.isEmpty() && (t.hq() || leftMs > 0L)) {
+				if (t.hq() || (!tag.isEmpty() && leftMs > 0L)) {
 					overview.add(new OverviewLabel(t, leftMs, cx, cy));
 				}
 				continue;
@@ -651,7 +658,7 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 
 			int tagW = tag.isEmpty() ? 0 : this.font.width(tag);
 			float tagScale = tag.isEmpty() ? 1.0f : chooseTagScale(tagW, sw, sh);
-			if (!showWarHeads && (tag.isEmpty() ? sh < 14f : tagScale <= 0f)) {
+			if (!t.hq() && !showWarHeads && (tag.isEmpty() ? sh < 14f : tagScale <= 0f)) {
 				continue;
 			}
 			int labelColor = t.guild() != null ? TerritoryMapData.argb(t.guild().legibleRgb(), 255) : 0xFFC5D0C8;
@@ -667,7 +674,7 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 			if (showGoers) {
 				room -= WAR_HEAD_SIZE + 3f;
 			}
-			boolean showHq = t.hq() && room >= 12f;
+			boolean showHq = t.hq();
 			if (showHq) {
 				room -= 12f;
 			}
@@ -759,11 +766,11 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 			}
 		}
 
-		// Zoomed-out overview labels with overlap avoidance (HQs prioritized)
+		// Zoomed-out overview labels with overlap avoidance (HQs prioritized; HQ crowns always render)
 		overview.sort((a, b) -> Boolean.compare(b.t().hq(), a.t().hq()));
 		List<int[]> placed = new ArrayList<>();
 		for (OverviewLabel item : overview) {
-			String tag = item.t().guild().prefix();
+			String tag = item.t().guild() != null ? item.t().guild().prefix() : "";
 			int half = Math.max(this.font.width(tag), item.leftMs() > 0L ? 28 : 16) / 2 + 2;
 			int cx = Math.round(item.cx());
 			int y = Math.round(item.t().hq() ? item.cy() + 2 : (item.leftMs() > 0L ? item.cy() - 8 : item.cy() - 4));
@@ -776,14 +783,19 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 				}
 			}
 			if (collides) {
+				if (item.t().hq()) {
+					g.blit(RenderPipelines.GUI_TEXTURED, HQ_ICON, cx - 6, Math.round(item.cy() - 6), 0f, 0f, 12, 12, 12, 12);
+				}
 				continue;
 			}
 			placed.add(box);
-			int labelColor = TerritoryMapData.argb(item.t().guild().legibleRgb(), 255);
+			int labelColor = item.t().guild() != null ? TerritoryMapData.argb(item.t().guild().legibleRgb(), 255) : 0xFFC5D0C8;
 			if (item.t().hq()) {
 				g.blit(RenderPipelines.GUI_TEXTURED, HQ_ICON, cx - 6, Math.round(item.cy() - 12), 0f, 0f, 12, 12, 12, 12);
 			}
-			drawCenteredShadow(g, tag, cx, y, labelColor);
+			if (!tag.isEmpty()) {
+				drawCenteredShadow(g, tag, cx, y, labelColor);
+			}
 			if (item.leftMs() > 0L) {
 				drawCenteredShadow(g, TerritoryMapData.formatCountdown(item.leftMs()), cx, y + 10, 0xFFFFF4D6);
 			}
@@ -804,7 +816,8 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 					continue;
 				}
 				drawRectOutline(g, x1, y1, x2, y2, 2, ATTACK_RED);
-				drawCenteredShadow(g, "⚔ " + atk.timeText(), (x1 + x2) / 2, Math.max(mt + 4, y1 - 11), ATTACK_RED);
+				String attackLabel = atk.timeText().isEmpty() ? "⚔ Active" : "⚔ " + atk.timeText();
+				drawCenteredShadow(g, attackLabel, (x1 + x2) / 2, Math.max(mt + 4, y1 - 11), ATTACK_RED);
 				attackClickBoxes.add(new AttackClickBox(x1, y1, x2, y2, atk));
 			}
 		}
@@ -1745,11 +1758,33 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 		}
 	}
 
+	private void refreshBestRouteHops() {
+		Minecraft mc = Minecraft.getInstance();
+		UUID playerUuid = mc != null && mc.player != null ? mc.player.getUUID() : (mc != null && mc.getUser() != null ? mc.getUser().getProfileId() : null);
+		if (playerUuid != null) {
+			TerritoryMapService.requestPlayerGuild(playerUuid);
+		}
+		String gUuid = TerritoryMapService.playerGuildUuid();
+		String gName = TerritoryMapService.playerGuildName();
+		String key = gUuid + "|" + gName;
+		if (snapshot != bestRouteSnapshot || !key.equals(bestRouteGuildKey)) {
+			bestRouteSnapshot = snapshot;
+			bestRouteGuildKey = key;
+			bestRouteHops = TerritoryMapData.computeBestRouteHops(snapshot, gUuid, gName);
+		}
+	}
+
 	private List<String[]> buildStatRows(MapTerritory t, long now, ActiveAttack atk) {
 		List<String[]> rows = new ArrayList<>();
 		if (atk != null) {
-			String info = atk.timeText() + (atk.queuerName().isEmpty() ? "" : " · " + atk.queuerName());
+			String timePart = atk.timeText().isEmpty() ? "Active" : atk.timeText();
+			String info = timePart + (atk.queuerName().isEmpty() ? "" : " · " + atk.queuerName());
 			rows.add(new String[]{"Our attack", info, String.valueOf(ATTACK_RED)});
+		}
+		Integer queueHops = bestRouteHops.get(TerritoryMapData.normalizeTerritoryKey(t.name()));
+		if (queueHops != null) {
+			int queueCol = queueHops == 0 ? TerritoryManagementSession.COLOR_HQ : 0xFF55FFFF;
+			rows.add(new String[]{"Queue time", TerritoryManagementSession.formatTravelTime(queueHops), String.valueOf(queueCol)});
 		}
 		String held = t.guild() != null && t.acquiredMs() > 0L ? TerritoryMapData.formatHeld(now - t.acquiredMs()) : "—";
 		rows.add(new String[]{"Held", held, String.valueOf(0xFFE8ECE9)});

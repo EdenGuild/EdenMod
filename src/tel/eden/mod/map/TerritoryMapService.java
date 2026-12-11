@@ -1,5 +1,10 @@
 package tel.eden.mod.map;
 
+import com.google.gson.Gson;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParseException;
+import com.google.gson.JsonParser;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -8,6 +13,9 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -17,9 +25,12 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.Minecraft;
 import tel.eden.mod.EdenLogger;
 import tel.eden.mod.map.TerritoryMapData.MapResource;
 import tel.eden.mod.map.TerritoryMapData.MapSeason;
@@ -46,6 +57,7 @@ public final class TerritoryMapService {
 	private static final String ATHENA_URL = "https://athena.wynntils.com/cache/get/territoryList";
 	private static final String SEASONS_URL = "https://api.wynncraft.com/v3/guild/seasons";
 	private static final String LEADERBOARD_URL = "https://api.wynncraft.com/v3/leaderboards/guildSeason";
+	private static final String PLAYER_URL = "https://api.wynncraft.com/v3/player/";
 	private static final int HTTP_OK = 200;
 	private static final int HTTP_TOO_MANY_REQUESTS = 429;
 	private static final long TTL_MS = 15_000L;
@@ -64,10 +76,14 @@ public final class TerritoryMapService {
 	private static final long ATHENA_DEADLINE_S = 15L;
 	private static final long SEASON_TTL_MS = 5L * 60_000L;
 	private static final long SEASON_ERROR_BACKOFF_MS = 60_000L;
+	private static final long PLAYER_GUILD_TTL_MS = 10L * 60_000L;
+	private static final long PLAYER_GUILD_ERROR_BACKOFF_MS = 60_000L;
 	private static final int SEASON_ROWS = 25;
 	private static final int MAX_RESPONSE_BYTES = 4 * 1024 * 1024;
+	private static final long MAX_CACHE_BYTES = MAX_RESPONSE_BYTES * 2L;
 	private static final int MAX_SNAPSHOTS = 8;
 	private static final long WARM_WINDOW_MS = 10L * 60_000L;
+	private static final Gson GSON = new Gson();
 
 	private static final HttpClient HTTP = TlsPolicy.newHttpClientBuilder().connectTimeout(Duration.ofSeconds(10)).followRedirects(HttpClient.Redirect.NORMAL).build();
 
@@ -77,13 +93,18 @@ public final class TerritoryMapService {
 	private record ObservationSnapshot(long totalKey, double phase, Map<String, Reading> byName) {
 	}
 
+	record PlayerGuild(String uuid, String name) {
+	}
+
 	private static final Object STATE_LOCK = new Object();
+	private static final Object PLAYER_GUILD_LOCK = new Object();
 	private static final Deque<ObservationSnapshot> SNAPSHOTS = new ArrayDeque<>();
 	private static String cachedTowerKey = "";
 	private static Map<String, TowerEstimate> cachedTowers = Map.of();
 
 	private static final AtomicBoolean IN_FLIGHT = new AtomicBoolean(false);
 	private static final AtomicBoolean SEASON_IN_FLIGHT = new AtomicBoolean(false);
+	private static final AtomicBoolean PLAYER_GUILD_IN_FLIGHT = new AtomicBoolean(false);
 	private static volatile TerritoryMapSnapshot snapshot;
 	private static volatile MapSeason season;
 	private static volatile String lastError = "";
@@ -95,6 +116,11 @@ public final class TerritoryMapService {
 	private static volatile long nextAllowedAthenaAtMs = 0L;
 	private static volatile long lastSeasonSuccessAtMs = 0L;
 	private static volatile long nextAllowedSeasonAtMs = 0L;
+	private static volatile UUID playerGuildForUuid;
+	private static volatile String playerGuildUuid = "";
+	private static volatile String playerGuildName = "";
+	private static volatile long lastPlayerGuildSuccessAtMs = 0L;
+	private static volatile long nextAllowedPlayerGuildAtMs = 0L;
 	private static volatile long keepWarmUntilMs = 0L;
 	private static volatile long lastForceAtMs = 0L;
 	private static volatile long rateLimitedUntilMs = 0L;
@@ -111,8 +137,131 @@ public final class TerritoryMapService {
 		return lastError;
 	}
 
+	public static String playerGuildUuid() {
+		return playerGuildUuid;
+	}
+
+	public static String playerGuildName() {
+		return playerGuildName;
+	}
+
 	public static boolean isRefreshing() {
 		return IN_FLIGHT.get() || SEASON_IN_FLIGHT.get();
+	}
+
+	/** Load the last territory snapshot from disk and start a live background fetch on launch. */
+	public static void warmOnLaunch() {
+		CompletableFuture.runAsync(() -> {
+			Path path = cacheFilePath();
+			if (path == null) {
+				return;
+			}
+			TerritoryMapSnapshot cached = loadCacheFrom(path);
+			if (cached != null) {
+				synchronized (STATE_LOCK) {
+					if (snapshot == null) {
+						snapshot = cached;
+					}
+				}
+			}
+		});
+		requestRefresh(false);
+		try {
+			Minecraft mc = Minecraft.getInstance();
+			if (mc != null && mc.getUser() != null && mc.getUser().getProfileId() != null) {
+				requestPlayerGuild(mc.getUser().getProfileId());
+			}
+		} catch (Throwable ignored) {
+		}
+	}
+
+	/** Request an asynchronous lookup of the player's current guild from the Wynncraft API. */
+	public static void requestPlayerGuild(UUID playerUuid) {
+		if (playerUuid == null) {
+			return;
+		}
+		long now = System.currentTimeMillis();
+		synchronized (PLAYER_GUILD_LOCK) {
+			if (!playerUuid.equals(playerGuildForUuid)) {
+				playerGuildForUuid = playerUuid;
+				playerGuildUuid = "";
+				playerGuildName = "";
+				lastPlayerGuildSuccessAtMs = 0L;
+				nextAllowedPlayerGuildAtMs = 0L;
+			}
+			if (now < nextAllowedPlayerGuildAtMs) {
+				return;
+			}
+			if (lastPlayerGuildSuccessAtMs > 0L && now - lastPlayerGuildSuccessAtMs < PLAYER_GUILD_TTL_MS) {
+				return;
+			}
+		}
+		if (!PLAYER_GUILD_IN_FLIGHT.compareAndSet(false, true)) {
+			return;
+		}
+		final UUID requestedFor = playerUuid;
+		HTTP.sendAsync(buildRequest(PLAYER_URL + requestedFor), HttpResponse.BodyHandlers.ofInputStream()).thenAccept(resp -> {
+			try (InputStream is = resp.body()) {
+				if (resp.statusCode() != HTTP_OK) {
+					nextAllowedPlayerGuildAtMs = System.currentTimeMillis() + PLAYER_GUILD_ERROR_BACKOFF_MS;
+					return;
+				}
+				PlayerGuild parsed = parsePlayerGuild(readUtf8Bounded(is, MAX_RESPONSE_BYTES));
+				if (parsed == null) {
+					nextAllowedPlayerGuildAtMs = System.currentTimeMillis() + PLAYER_GUILD_ERROR_BACKOFF_MS;
+					return;
+				}
+				synchronized (PLAYER_GUILD_LOCK) {
+					if (requestedFor.equals(playerGuildForUuid)) {
+						playerGuildUuid = parsed.uuid();
+						playerGuildName = parsed.name();
+						lastPlayerGuildSuccessAtMs = System.currentTimeMillis();
+						nextAllowedPlayerGuildAtMs = 0L;
+					}
+				}
+			} catch (IOException | RuntimeException e) {
+				LOGGER.debug("Player guild fetch failed", e);
+				nextAllowedPlayerGuildAtMs = System.currentTimeMillis() + PLAYER_GUILD_ERROR_BACKOFF_MS;
+			}
+		}).orTimeout(FETCH_DEADLINE_S, TimeUnit.SECONDS).whenComplete((ignored, err) -> {
+			if (err != null) {
+				LOGGER.debug("Player guild request failed", err);
+				nextAllowedPlayerGuildAtMs = System.currentTimeMillis() + PLAYER_GUILD_ERROR_BACKOFF_MS;
+			}
+			PLAYER_GUILD_IN_FLIGHT.set(false);
+		});
+	}
+
+	static PlayerGuild parsePlayerGuild(String json) {
+		if (json == null || json.isBlank()) {
+			return null;
+		}
+		try {
+			JsonElement root = JsonParser.parseString(json);
+			if (!root.isJsonObject()) {
+				return null;
+			}
+			JsonObject obj = root.getAsJsonObject();
+			if (!obj.has("guild") || obj.get("guild").isJsonNull()) {
+				return new PlayerGuild("", "");
+			}
+			if (!obj.get("guild").isJsonObject()) {
+				return null;
+			}
+			JsonObject guild = obj.getAsJsonObject("guild");
+			String uuid = getJsonString(guild, "uuid", 64);
+			String name = getJsonString(guild, "name", 96);
+			return new PlayerGuild(uuid, name);
+		} catch (RuntimeException e) {
+			return null;
+		}
+	}
+
+	private static String getJsonString(JsonObject obj, String key, int maxLen) {
+		if (!obj.has(key) || !obj.get(key).isJsonPrimitive() || !obj.get(key).getAsJsonPrimitive().isString()) {
+			return "";
+		}
+		return TerritoryMapData.sanitizeText(obj.get(key).getAsString(), maxLen);
 	}
 
 	/** Keep polling in the background for 10 minutes after the map is opened or closed. */
@@ -190,6 +339,12 @@ public final class TerritoryMapService {
 					return null;
 				}
 				publishSnapshot(territories);
+				Path cachePath = cacheFilePath();
+				if (cachePath != null) {
+					final long savedAt = lastSuccessAtMs;
+					final Map<String, String> colorsCopy = colors != null ? Map.copyOf(colors) : Map.of();
+					CompletableFuture.runAsync(() -> saveCacheTo(cachePath, savedAt, body, colorsCopy));
+				}
 			} catch (IOException | RuntimeException e) {
 				LOGGER.debug("Territory map response read/parse failed", e);
 				markFailure("Wynncraft API parse failed", ERROR_BACKOFF_MS);
@@ -296,12 +451,12 @@ public final class TerritoryMapService {
 		}
 		Map<String, MapTerritory> unmodifiableByName = Collections.unmodifiableMap(byName);
 		Map<String, TowerEstimate> towers;
+		long now = System.currentTimeMillis();
 		synchronized (STATE_LOCK) {
 			rememberSnapshotLocked(territories);
 			towers = cachedTowersLocked(territories, unmodifiableByName);
+			snapshot = new TerritoryMapSnapshot(now, false, territories, unmodifiableByName, towers);
 		}
-		long now = System.currentTimeMillis();
-		snapshot = new TerritoryMapSnapshot(now, false, territories, unmodifiableByName, towers);
 		lastSuccessAtMs = now;
 		nextAllowedFetchAtMs = 0L;
 		lastError = "";
@@ -383,6 +538,110 @@ public final class TerritoryMapService {
 			cachedTowerKey = key;
 		}
 		return cachedTowers;
+	}
+
+	private static Path cacheFilePath() {
+		try {
+			return FabricLoader.getInstance().getGameDir().resolve("edenmod").resolve("territory-map-cache.json");
+		} catch (Throwable ignored) {
+			return null;
+		}
+	}
+
+	static void saveCacheTo(Path path, long savedAtMs, String wynnBody, Map<String, String> colors) {
+		if (path == null || wynnBody == null || wynnBody.isEmpty()) {
+			return;
+		}
+		Path tmp = path.resolveSibling(path.getFileName() + ".tmp");
+		try {
+			Path parent = path.getParent();
+			if (parent != null) {
+				Files.createDirectories(parent);
+			}
+			JsonObject root = new JsonObject();
+			root.addProperty("savedAtMs", savedAtMs);
+			root.addProperty("wynnBody", wynnBody);
+			JsonObject colorObj = new JsonObject();
+			if (colors != null) {
+				for (Map.Entry<String, String> entry : colors.entrySet()) {
+					if (entry.getKey() != null && entry.getValue() != null) {
+						colorObj.addProperty(entry.getKey(), entry.getValue());
+					}
+				}
+			}
+			root.add("colors", colorObj);
+			Files.writeString(tmp, GSON.toJson(root), StandardCharsets.UTF_8);
+			Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING);
+		} catch (IOException | RuntimeException e) {
+			LOGGER.debug("Territory map cache write failed", e);
+			try {
+				Files.deleteIfExists(tmp);
+			} catch (IOException ignored) {
+			}
+		}
+	}
+
+	static TerritoryMapSnapshot loadCacheFrom(Path path) {
+		if (path == null || !Files.isRegularFile(path)) {
+			return null;
+		}
+		try {
+			long size = Files.size(path);
+			if (size <= 0L || size > MAX_CACHE_BYTES) {
+				return null;
+			}
+			String raw = Files.readString(path, StandardCharsets.UTF_8);
+			JsonElement rootEl = JsonParser.parseString(raw);
+			if (!rootEl.isJsonObject()) {
+				return null;
+			}
+			JsonObject root = rootEl.getAsJsonObject();
+			if (!root.has("wynnBody") || !root.get("wynnBody").isJsonPrimitive() || !root.get("wynnBody").getAsJsonPrimitive().isString()) {
+				return null;
+			}
+			String wynnBody = root.get("wynnBody").getAsString();
+			if (wynnBody.isEmpty() || wynnBody.length() > MAX_RESPONSE_BYTES) {
+				return null;
+			}
+			long savedAtMs = root.has("savedAtMs") && root.get("savedAtMs").isJsonPrimitive() && root.get("savedAtMs").getAsJsonPrimitive().isNumber() ? root.get("savedAtMs").getAsLong() : 0L;
+			if (savedAtMs <= 0L) {
+				savedAtMs = Files.getLastModifiedTime(path).toMillis();
+				if (savedAtMs <= 0L) {
+					savedAtMs = System.currentTimeMillis();
+				}
+			}
+			Map<String, String> colors = new HashMap<>();
+			if (root.has("colors") && root.get("colors").isJsonObject()) {
+				for (Map.Entry<String, JsonElement> entry : root.getAsJsonObject("colors").entrySet()) {
+					if (colors.size() >= 10_000) {
+						break;
+					}
+					if (entry.getValue().isJsonPrimitive() && entry.getValue().getAsJsonPrimitive().isString()) {
+						colors.put(TerritoryMapData.sanitizeText(entry.getKey(), 64), TerritoryMapData.sanitizeText(entry.getValue().getAsString(), 16));
+					}
+				}
+			}
+			List<MapTerritory> territories = TerritoryMapData.parseWynnTerritoryList(wynnBody, colors);
+			if (territories.isEmpty()) {
+				return null;
+			}
+			if (guildColors.isEmpty() && !colors.isEmpty()) {
+				guildColors = Collections.unmodifiableMap(colors);
+			}
+			Map<String, MapTerritory> byName = new HashMap<>(territories.size() * 2);
+			for (MapTerritory t : territories) {
+				byName.put(t.name(), t);
+			}
+			Map<String, MapTerritory> unmodifiableByName = Collections.unmodifiableMap(byName);
+			Map<String, TowerEstimate> towers;
+			synchronized (STATE_LOCK) {
+				towers = cachedTowersLocked(territories, unmodifiableByName);
+			}
+			return new TerritoryMapSnapshot(savedAtMs, true, territories, unmodifiableByName, towers);
+		} catch (IOException | RuntimeException e) {
+			LOGGER.debug("Territory map cache read failed", e);
+			return null;
+		}
 	}
 
 	private static String readUtf8Bounded(InputStream is, int maxBytes) throws IOException {

@@ -266,4 +266,24 @@ class TerritoryMapDataTest {
 		assertEquals("detlas", TerritoryMapData.normalizeTerritoryKey("Detlas"));
 		assertEquals("", TerritoryMapData.normalizeTerritoryKey(null));
 	}
+
+	@Test
+	void computeBestRouteHopsIgnoresIntermediateOwnershipAndHandlesMissingHq() {
+		TerritoryMapData.MapGuild eden = new TerritoryMapData.MapGuild("uuid-eden", "Eden", "EDN", "#46c67e", 0x46C67E, 0x46C67E);
+		TerritoryMapData.MapGuild other = new TerritoryMapData.MapGuild("uuid-other", "Other", "OTH", null, 0xFFFFFF, 0xFFFFFF);
+		MapTerritory hq = new MapTerritory("Detlas", eden, 0L, true, 0, 0, 10, 10, Map.of(), List.of("Bridge"), null, null, List.of());
+		MapTerritory bridge = new MapTerritory("Bridge", other, 0L, false, 10, 0, 20, 10, Map.of(), List.of("Detlas", "Goal"), null, null, List.of());
+		MapTerritory unclaimed = new MapTerritory("Goal", null, 0L, false, 20, 0, 30, 10, Map.of(), List.of("Bridge"), null, null, List.of());
+		MapTerritory island = new MapTerritory("Island", other, 0L, false, 40, 0, 50, 10, Map.of(), List.of(), null, null, List.of());
+		TerritoryMapData.TerritoryMapSnapshot snap = new TerritoryMapData.TerritoryMapSnapshot(1_000L, false, List.of(hq, bridge, unclaimed, island), Map.of(), Map.of());
+
+		Map<String, Integer> hops = TerritoryMapData.computeBestRouteHops(snap, "uuid-eden", "Eden");
+		assertEquals(0, hops.get("detlas"));
+		assertEquals(1, hops.get("bridge"));
+		assertEquals(2, hops.get("goal"));
+		assertNull(hops.get("island"));
+
+		assertTrue(TerritoryMapData.computeBestRouteHops(snap, "uuid-other", "Other").isEmpty());
+		assertTrue(TerritoryMapData.computeBestRouteHops(snap, "", "").isEmpty());
+	}
 }
