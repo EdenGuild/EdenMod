@@ -19,6 +19,7 @@ import tel.eden.mod.map.TerritoryManagementSession.ConnectionType;
 import tel.eden.mod.map.TerritoryManagementSession.InfoMode;
 import tel.eden.mod.map.TerritoryManagementSession.ManagedTerritory;
 import tel.eden.mod.map.TerritoryManagementSession.UpgradeCost;
+import tel.eden.mod.map.TerritoryMapData.MapResource;
 import tel.eden.mod.map.TerritoryMapData.MapTerritory;
 import tel.eden.mod.map.TerritoryMapData.ResourceType;
 import tel.eden.mod.war.eco.TerritoryGuideController;
@@ -752,5 +753,31 @@ class TerritoryManagementSessionTest {
 		Integer islandHops = TerritoryManagementSession.projectedTravelHops(island, ownedDist);
 		assertNull(islandHops);
 		assertEquals("No route (4:00)", TerritoryManagementSession.formatTravelTime(islandHops, 4));
+	}
+
+	@Test
+	void testBaseProductionAndPredictedOutputWithOptimisticUpgrades() {
+		MapTerritory apiTerr = new MapTerritory("Cinfras", null, 0L, false, 0, 0, 10, 10, Map.of(ResourceType.EMERALD, new MapResource(18_000, 18_000, 0, 3000), ResourceType.ORE, new MapResource(3_600, 7_200, 0, 300), ResourceType.WOOD, new MapResource(3_600, 0, 0, 300)), List.of(), null, null, List.of());
+
+		// Non-producing API placeholders (wood gen=0, base=3600) must resolve to 0; emeralds & producing ores resolve to base.
+		assertEquals(18_000, TerritoryMapData.baseProduction(apiTerr, ResourceType.EMERALD));
+		assertEquals(3_600, TerritoryMapData.baseProduction(apiTerr, ResourceType.ORE));
+		assertEquals(0, TerritoryMapData.baseProduction(apiTerr, ResourceType.WOOD));
+
+		TerritoryManagementSession.clearRecentUpgradeChanges();
+		long t0 = 60_000L;
+		ManagedTerritory base = TerritoryManagementSession.parseTerritoryItem(0, "Cinfras", List.of("✦ +18000 Emeralds per Hour", "Ⓑ +3600 Ore per Hour", "- Efficient Emeralds [Lv. 3]", "- Emerald Rate [Lv. 3]", "- Efficient Resources [Lv. 2]", "- Resource Rate [Lv. 3]", "✦ Treasury Bonus: 10.0%", "Left-Click to view territory"), false, null);
+
+		// City emerald Lv.3/3 + 10% treasury: 18000 * 4.0 * 4.0 * 1.10 = 316800
+		assertEquals(316_800L, TerritoryManagementSession.predictedTerritoryProduction(base, apiTerr, ResourceType.EMERALD));
+		// Ore Lv.2 Eff (2.0) / Lv.3 Rate (4.0) + 10% treasury: 3600 * 2.0 * 4.0 * 1.10 = 31680
+		assertEquals(31_680L, TerritoryManagementSession.predictedTerritoryProduction(base, apiTerr, ResourceType.ORE));
+		assertEquals(0L, TerritoryManagementSession.predictedTerritoryProduction(base, apiTerr, ResourceType.WOOD));
+
+		// Optimistic Efficient Resources 2 -> 3 immediately predicts 3600 * 2.5 * 4.0 * 1.10 = 39600
+		TerritoryManagementSession.recordUpgradeChange("Cinfras", "Efficient Resources", 2, 3, t0);
+		ManagedTerritory upgraded = TerritoryManagementSession.applyRecentUpgradeChanges(base, t0 + 500L);
+		assertEquals(39_600L, TerritoryManagementSession.predictedTerritoryProduction(upgraded, apiTerr, ResourceType.ORE));
+		TerritoryManagementSession.clearRecentUpgradeChanges();
 	}
 }

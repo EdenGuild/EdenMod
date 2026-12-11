@@ -26,6 +26,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.ItemLore;
 import tel.eden.mod.chat.ChatText;
+import tel.eden.mod.map.TerritoryMapData.MapResource;
 import tel.eden.mod.map.TerritoryMapData.MapTerritory;
 import tel.eden.mod.map.TerritoryMapData.ResourceType;
 import tel.eden.mod.map.TerritoryMapData.TerritoryMapSnapshot;
@@ -1541,6 +1542,39 @@ public final class TerritoryManagementSession {
 			}
 		}
 		return sum;
+	}
+
+	/** Predicted steady-state hourly production for one territory accounting for base rates, efficiency, rate, and treasury. */
+	public static long predictedTerritoryProduction(ManagedTerritory t, MapTerritory poly, ResourceType rt) {
+		if (t == null || rt == null) {
+			return 0L;
+		}
+		int base = TerritoryMapData.baseProduction(poly, rt);
+		if (base <= 0 && t.generators().getOrDefault(rt, 0) > 0) {
+			MapResource res = poly != null ? poly.resources().get(rt) : null;
+			if (res != null && res.base() > 0) {
+				base = res.base();
+			} else if (rt == ResourceType.EMERALD) {
+				base = t.doubleEmeralds() ? 18_000 : 9_000;
+			} else {
+				base = Math.min(t.generators().get(rt), t.doubleResource() ? 7_200 : 3_600);
+			}
+		}
+		if (base <= 0) {
+			return 0L;
+		}
+		double upgMult;
+		if (rt == ResourceType.EMERALD) {
+			int eff = Math.min(EMERALD_MODIFIERS.length - 1, Math.max(0, t.upgrades().getOrDefault("Efficient Emeralds", 0)));
+			int rate = Math.min(RATE_MODIFIERS.length - 1, Math.max(0, t.upgrades().getOrDefault("Emerald Rate", 0)));
+			upgMult = (double) EMERALD_MODIFIERS[eff] * RATE_MODIFIERS[rate];
+		} else {
+			int eff = Math.min(RESOURCE_MODIFIERS.length - 1, Math.max(0, t.upgrades().getOrDefault("Efficient Resources", 0)));
+			int rate = Math.min(RATE_MODIFIERS.length - 1, Math.max(0, t.upgrades().getOrDefault("Resource Rate", 0)));
+			upgMult = (double) RESOURCE_MODIFIERS[eff] * RATE_MODIFIERS[rate];
+		}
+		double treasuryMult = 1.0 + Math.max(0.0, t.treasuryBonusPct()) / 100.0;
+		return Math.round(base * upgMult * treasuryMult);
 	}
 
 	private void ensureTotalsCached() {

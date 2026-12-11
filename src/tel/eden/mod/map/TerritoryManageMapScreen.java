@@ -37,7 +37,6 @@ import tel.eden.mod.map.TerritoryManagementSession.ApplyState;
 import tel.eden.mod.map.TerritoryManagementSession.ConnectionType;
 import tel.eden.mod.map.TerritoryManagementSession.InfoMode;
 import tel.eden.mod.map.TerritoryManagementSession.ManagedTerritory;
-import tel.eden.mod.map.TerritoryMapData.MapResource;
 import tel.eden.mod.map.TerritoryMapData.MapTerritory;
 import tel.eden.mod.map.TerritoryMapData.ResourceType;
 import tel.eden.mod.map.TerritoryMapData.TerritoryMapSnapshot;
@@ -105,6 +104,7 @@ public final class TerritoryManageMapScreen extends Screen implements EdenBackdr
 	private static InfoMode infoMode = InfoMode.DEFENSE;
 	private static boolean showOutputPanel = true;
 	private static boolean outputCollapsed = false;
+	private static boolean predictedOutputCollapsed = false;
 	private static boolean presetBarCollapsed = false;
 	private static boolean showAttacks = true;
 	private static long lastShiftClickMs = 0L;
@@ -137,6 +137,7 @@ public final class TerritoryManageMapScreen extends Screen implements EdenBackdr
 		infoMode = InfoMode.DEFENSE;
 		showOutputPanel = true;
 		outputCollapsed = false;
+		predictedOutputCollapsed = false;
 		showAttacks = true;
 		lastShiftClickMs = 0L;
 		lastKnownHqKey = null;
@@ -502,6 +503,7 @@ public final class TerritoryManageMapScreen extends Screen implements EdenBackdr
 	private Map<String, Integer> cachedHqDistances = Map.of();
 	private Map<String, Integer> cachedUnconstrainedHqDistances = Map.of();
 	private Map<String, ActiveAttack> attacksByKey = Map.of();
+	private final long[] cachedPredictedProd = new long[ResourceType.values().length];
 
 	private int cachedGuideVersion = -1;
 	private TerritoryPreset cachedGuidePreset = null;
@@ -772,6 +774,15 @@ public final class TerritoryManageMapScreen extends Screen implements EdenBackdr
 		cachedConnections = TerritoryManagementSession.computeConnections(session.territories(), snapshot, finished);
 		cachedHqDistances = TerritoryManagementSession.computeHqDistances(session.territories(), snapshot);
 		cachedUnconstrainedHqDistances = TerritoryManagementSession.computeUnconstrainedHqDistances(session.territories(), snapshot);
+		for (int i = 0; i < cachedPredictedProd.length; i++) {
+			cachedPredictedProd[i] = 0L;
+		}
+		for (ManagedTerritory mt : session.territories()) {
+			MapTerritory poly = findPoly(mt);
+			for (ResourceType rt : ResourceType.values()) {
+				cachedPredictedProd[rt.ordinal()] += TerritoryManagementSession.predictedTerritoryProduction(mt, poly, rt);
+			}
+		}
 	}
 
 	private void refreshGuideStep() {
@@ -1666,43 +1677,103 @@ public final class TerritoryManageMapScreen extends Screen implements EdenBackdr
 		String countStr = session.territories().size() + " terrs";
 		g.drawString(this.font, countStr, x + w - 12 - toggleW - this.font.width(countStr), y + 5, 0xFF8C948E, false);
 		uiClickTargets.add(new ClickRect(x, y, x + w, y + headerH, () -> outputCollapsed = !outputCollapsed));
-		if (outputCollapsed) {
+		if (!outputCollapsed) {
+			g.fill(x + 1, y + headerH - 1, x + w - 1, y + headerH, 0x22FFFFFF);
+
+			int ry = y + 20;
+			g.drawString(this.font, "Total resource output", x + 7, ry, TerritoryManagementSession.COLOR_GRAY, false);
+			ry += 12;
+
+			for (ResourceType rt : ResourceType.values()) {
+				long prod = session.overallProduction(rt);
+				long[] st = session.overallStorage(rt);
+				int resCol = wynnResourceColor(rt);
+				g.blit(RenderPipelines.GUI_TEXTURED, rt.icon(), x + 7, ry, 0f, 0f, 10, 10, 10, 10);
+				g.drawString(this.font, "+" + prod + " " + rt.label() + " per Hour", x + 20, ry + 1, resCol, false);
+				ry += lineH;
+				g.drawString(this.font, st[0] + "/" + st[1] + " in storage", x + 20, ry, resCol, false);
+				ry += lineH + 1;
+			}
+
+			ry += 4;
+			g.drawString(this.font, "Overall Cost (per hour):", x + 7, ry, TerritoryManagementSession.COLOR_GRAY, false);
+			ry += 12;
+			for (ResourceType rt : ResourceType.values()) {
+				drawOutputCostRow(g, rt, x, ry, session.overallProduction(rt), session.overallUsage(rt));
+				ry += 11;
+			}
+		}
+
+		renderPredictedGuildOutputPanel(g, mouseX, mouseY, x, y + h + 4, w);
+	}
+
+	private void renderPredictedGuildOutputPanel(GuiGraphics g, int mouseX, int mouseY, int x, int y, int w) {
+		int headerH = 18;
+		if (y + headerH > mapBottom() - 6) {
+			return;
+		}
+		int expandedH = 20 + 12 + 5 * 11 + 4 + 12 + 5 * 11 + 6;
+		int maxH = Math.max(headerH, mapBottom() - 6 - y);
+		int h = predictedOutputCollapsed ? headerH : Math.min(expandedH, maxH);
+		outBottom = y + h;
+
+		g.fill(x, y, x + w, y + h, 0xE80B100D);
+		TerritoryMapScreen.drawRectOutline(g, x, y, x + w, y + h, 1, TerritoryMapScreen.PANEL_BORDER);
+		boolean headerHover = mouseX >= x && mouseX <= x + w && mouseY >= y && mouseY <= y + headerH;
+		if (headerHover) {
+			g.fill(x + 1, y + 1, x + w - 1, y + headerH, 0x18FFFFFF);
+		}
+
+		g.drawString(this.font, "\u00A7lPredicted Output", x + 7, y + 5, 0xFFFFFFFF, false);
+		String toggleStr = predictedOutputCollapsed ? "[+]" : "[-]";
+		int toggleW = this.font.width(toggleStr);
+		g.drawString(this.font, toggleStr, x + w - 7 - toggleW, y + 5, headerHover ? 0xFFFFFFFF : 0xFF8C948E, false);
+		uiClickTargets.add(new ClickRect(x, y, x + w, y + headerH, () -> predictedOutputCollapsed = !predictedOutputCollapsed));
+		if (predictedOutputCollapsed || h <= headerH + 14) {
 			return;
 		}
 		g.fill(x + 1, y + headerH - 1, x + w - 1, y + headerH, 0x22FFFFFF);
 
+		int bodyLimit = y + h - 4;
 		int ry = y + 20;
-		g.drawString(this.font, "Total resource output", x + 7, ry, TerritoryManagementSession.COLOR_GRAY, false);
+		g.drawString(this.font, "Predicted resource output", x + 7, ry, TerritoryManagementSession.COLOR_GRAY, false);
 		ry += 12;
 
 		for (ResourceType rt : ResourceType.values()) {
-			long prod = session.overallProduction(rt);
-			long[] st = session.overallStorage(rt);
-			int resCol = wynnResourceColor(rt);
-			g.blit(RenderPipelines.GUI_TEXTURED, rt.icon(), x + 7, ry, 0f, 0f, 10, 10, 10, 10);
-			g.drawString(this.font, "+" + prod + " " + rt.label() + " per Hour", x + 20, ry + 1, resCol, false);
-			ry += lineH;
-			g.drawString(this.font, st[0] + "/" + st[1] + " in storage", x + 20, ry, resCol, false);
-			ry += lineH + 1;
+			if (ry + 10 > bodyLimit) {
+				return;
+			}
+			long prod = cachedPredictedProd[rt.ordinal()];
+			g.blit(RenderPipelines.GUI_TEXTURED, rt.icon(), x + 7, ry - 1, 0f, 0f, 10, 10, 10, 10);
+			g.drawString(this.font, "+" + prod + " " + rt.label() + " per Hour", x + 20, ry, wynnResourceColor(rt), false);
+			ry += 11;
 		}
 
 		ry += 4;
-		g.drawString(this.font, "Overall Cost (per hour):", x + 7, ry, TerritoryManagementSession.COLOR_GRAY, false);
+		if (ry + 10 > bodyLimit) {
+			return;
+		}
+		g.drawString(this.font, "Predicted Cost (per hour):", x + 7, ry, TerritoryManagementSession.COLOR_GRAY, false);
 		ry += 12;
 		for (ResourceType rt : ResourceType.values()) {
-			long prod = session.overallProduction(rt);
-			long use = session.overallUsage(rt);
-			long delta = prod - use;
-			int resCol = wynnResourceColor(rt);
-			g.blit(RenderPipelines.GUI_TEXTURED, rt.icon(), x + 7, ry - 1, 0f, 0f, 10, 10, 10, 10);
-			String pctStr = prod > 0L ? String.format(Locale.ROOT, "%.1f%%", (double) use / prod * 100.0) : "--";
-			String costText = String.format(Locale.ROOT, "%.1fk %s (%s)", use / 1000.0, rt.label(), pctStr);
-			g.drawString(this.font, costText, x + 20, ry, resCol, false);
-			String deltaStr = String.format(Locale.ROOT, " [%s%.1fk]", delta >= 0 ? "+" : "", delta / 1000.0);
-			int deltaCol = delta >= 0 ? 0xFF5555FF : 0xFFFF5555;
-			g.drawString(this.font, deltaStr, x + 20 + this.font.width(costText), ry, deltaCol, false);
+			if (ry + 10 > bodyLimit) {
+				return;
+			}
+			drawOutputCostRow(g, rt, x, ry, cachedPredictedProd[rt.ordinal()], session.overallUsage(rt));
 			ry += 11;
 		}
+	}
+
+	private void drawOutputCostRow(GuiGraphics g, ResourceType rt, int x, int ry, long prod, long use) {
+		int resCol = wynnResourceColor(rt);
+		g.blit(RenderPipelines.GUI_TEXTURED, rt.icon(), x + 7, ry - 1, 0f, 0f, 10, 10, 10, 10);
+		String pctStr = prod > 0L ? String.format(Locale.ROOT, "%.1f%%", (double) use / prod * 100.0) : "--";
+		String costText = String.format(Locale.ROOT, "%.1fk %s (%s)", use / 1000.0, rt.label(), pctStr);
+		g.drawString(this.font, costText, x + 20, ry, resCol, false);
+		long delta = prod - use;
+		String deltaStr = String.format(Locale.ROOT, " [%s%.1fk]", delta >= 0 ? "+" : "", delta / 1000.0);
+		int deltaCol = delta >= 0 ? 0xFF5555FF : 0xFFFF5555;
+		g.drawString(this.font, deltaStr, x + 20 + this.font.width(costText), ry, deltaCol, false);
 	}
 
 	/** Right fixed hovered territory info panel matching Wynntils' TerritoryManagementScreen.renderTerritoryTooltip. */
@@ -1846,8 +1917,7 @@ public final class TerritoryManageMapScreen extends Screen implements EdenBackdr
 		List<ResourceType> resList = new ArrayList<>(5);
 		int[] gens = new int[ResourceType.values().length];
 		for (ResourceType rt : ResourceType.values()) {
-			MapResource res = poly.resources().get(rt);
-			int gen = res != null ? (res.base() > 0 ? res.base() : res.generation()) : 0;
+			int gen = TerritoryMapData.baseProduction(poly, rt);
 			gens[rt.ordinal()] = gen;
 			if (gen > 0) {
 				resList.add(rt);
