@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import tel.eden.mod.net.WarBoardEntry;
@@ -190,5 +191,41 @@ class AttackTimerMenuTest {
 		assertNull(travelerOverlays.get(0).queuer());
 		assertEquals(List.of(), travelerOverlays.get(0).going());
 		assertEquals("", travelerOverlays.get(0).defense());
+	}
+
+	@Test
+	void disconnectPreservesChatTimersUntilExpiryOrAccountSwitch() {
+		UUID acctA = UUID.fromString("00000000-0000-0000-0000-000000000001");
+		UUID acctB = UUID.fromString("00000000-0000-0000-0000-000000000002");
+		long future = System.currentTimeMillis() + 180_000L;
+		AttackTimerMenu.onWorldJoin(acctA);
+		AttackTimerMenu.onWarChat("The war for Detlas will start in 3 minutes.", future - 180_000L);
+		AttackTimerMenu.updateBoard(List.of(new WarBoardEntry("Detlas", "High", false, ALICE, List.of())));
+
+		AttackTimerMenu.onDisconnect();
+		assertNull(AttackTimerMenu.queuerForTesting("Detlas"));
+		assertEquals(1, AttackTimerMenu.chatOnlyTimers(Map.of(), System.currentTimeMillis()).size());
+
+		// Reconnecting on the same account keeps the timer; switching accounts clears it.
+		AttackTimerMenu.onWorldJoin(acctA);
+		assertEquals(1, AttackTimerMenu.chatOnlyTimers(Map.of(), System.currentTimeMillis()).size());
+
+		AttackTimerMenu.onWorldJoin(acctB);
+		assertEquals(0, AttackTimerMenu.chatOnlyTimers(Map.of(), System.currentTimeMillis()).size());
+	}
+
+	@Test
+	void buildActiveAttackOverlaysFallsBackToWarBoardWithoutDuplicatingLiveTimers() {
+		WarGoer goer = new WarGoer("Carol", "00000000-0000-0000-0000-00000000000c", false);
+		AttackTimerMenu.updateBoard(List.of(new WarBoardEntry("Guardian of the Forest", "High", false, ALICE, List.of()), new WarBoardEntry("Detlas", "Low", false, null, List.of(goer)), new WarBoardEntry("Detlas Suburbs", "Low", false, null, List.of(goer)), new WarBoardEntry("Scouted Only", "Medium", false, null, List.of())));
+
+		List<AttackTimerMenu.ActiveAttack> overlays = AttackTimerMenu.buildActiveAttackOverlays(List.of(new AttackTimerMenu.Upcoming("4:12", "Guardian of the"), new AttackTimerMenu.Upcoming("5:00", "Detlas")));
+		assertEquals(3, overlays.size());
+		assertEquals("Guardian of the", overlays.get(0).territory());
+		assertEquals("4:12", overlays.get(0).timeText());
+		assertEquals("Detlas", overlays.get(1).territory());
+		assertEquals("Detlas Suburbs", overlays.get(2).territory());
+		assertEquals("", overlays.get(2).timeText());
+		assertEquals(List.of(goer), overlays.get(2).going());
 	}
 }
