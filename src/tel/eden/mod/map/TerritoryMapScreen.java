@@ -1481,8 +1481,8 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 			lines.add("Route tax: None (0 taxed hops)");
 		} else {
 			int taxedCount = b.taxedTerritories().size();
-			double totalTaxPct = 100.0d * (1.0d - Math.pow(0.3d, taxedCount));
-			lines.add("Route tax (" + taxedCount + " × 70%): " + String.format(Locale.US, "%.1f%%", totalTaxPct));
+			String mult = String.format(Locale.US, "%.2f", Math.pow(1.7d, taxedCount));
+			lines.add("Route tax (" + taxedCount + " × 70%): ×" + mult);
 			int shown = Math.min(taxedCount, 8);
 			for (int i = 0; i < shown; i++) {
 				lines.add("  • " + b.taxedTerritories().get(i));

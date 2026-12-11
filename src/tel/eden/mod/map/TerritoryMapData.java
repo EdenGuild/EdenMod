@@ -960,8 +960,8 @@ public final class TerritoryMapData {
 		};
 	}
 
-	/** Precomputed shortest-route BFS tree and HQ hop distances for a guild on one snapshot. */
-	public record BestRouteInfo(Map<String, Integer> hops, Map<String, String> parent, Map<String, MapTerritory> byKey, int ownedCount, String guildUuid, String guildName) {
+	/** Precomputed shortest-route graph and HQ hop distances for a guild on one snapshot. */
+	public record BestRouteInfo(Map<String, Integer> hops, Map<String, Set<String>> adj, Map<String, MapTerritory> byKey, int ownedCount, String guildUuid, String guildName) {
 		public static final BestRouteInfo EMPTY = new BestRouteInfo(Map.of(), Map.of(), Map.of(), 0, "", "");
 	}
 
@@ -975,7 +975,7 @@ public final class TerritoryMapData {
 	}
 
 	/**
-	 * Precompute HQ hop distances, BFS parent pointers, normalized territory index, and owned
+	 * Precompute HQ hop distances, trade-route adjacency, normalized territory index, and owned
 	 * territory count for a guild on {@code snapshot}.
 	 */
 	public static BestRouteInfo computeBestRouteInfo(TerritoryMapSnapshot snapshot, String guildUuid, String guildName) {
@@ -1012,7 +1012,6 @@ public final class TerritoryMapData {
 		}
 		String hqKey = normalizeTerritoryKey(hq.name());
 		Map<String, Integer> dist = new HashMap<>(snapshot.territories().size() * 2);
-		Map<String, String> parent = new HashMap<>(snapshot.territories().size() * 2);
 		dist.put(hqKey, 0);
 		ArrayDeque<String> queue = new ArrayDeque<>();
 		queue.add(hqKey);
@@ -1022,23 +1021,21 @@ public final class TerritoryMapData {
 			for (String next : adj.getOrDefault(cur, Set.of())) {
 				if (!dist.containsKey(next)) {
 					dist.put(next, nextDist);
-					parent.put(next, cur);
 					queue.add(next);
 				}
 			}
 		}
-		return new BestRouteInfo(Collections.unmodifiableMap(dist), Collections.unmodifiableMap(parent), Collections.unmodifiableMap(byKey), ownedCount, targetUuid, targetName);
+		return new BestRouteInfo(Collections.unmodifiableMap(dist), Collections.unmodifiableMap(adj), Collections.unmodifiableMap(byKey), ownedCount, targetUuid, targetName);
 	}
 
-	/** Breakdown of attack queue cost along the shortest-hop path from HQ. */
+	/** Breakdown of attack queue cost along the fastest (and least-taxed) route from HQ. */
 	public record QueueCostBreakdown(long totalCost, int baseCost, int ownedTerritories, int hops, List<String> taxedTerritories) {
 	}
 
 	/**
 	 * Compute the attack queue cost in emeralds along the shortest-hop route from the guild's HQ to
-	 * {@code target}, assuming 70% tax per third-party intermediate territory ({@code base / 0.3^n},
-	 * excluding territories owned by your guild or the target guild). Returns {@code null} for
-	 * territories owned by your guild (including HQ) or unreachable from HQ.
+	 * {@code target} (breaking ties by fewest taxed intermediates, assuming 70% tax per third-party
+	 * intermediate territory and excluding territories owned by your guild or the target guild).
 	 */
 	public static Long computeBestRouteQueueCost(BestRouteInfo routeInfo, MapTerritory target) {
 		QueueCostBreakdown breakdown = computeBestRouteQueueCostBreakdown(routeInfo, target);
@@ -1046,9 +1043,9 @@ public final class TerritoryMapData {
 	}
 
 	/**
-	 * Compute the attack queue cost ({@code baseCost / (1 - 0.70)^taxedCount}) and breakdown
-	 * (base cost + ordered taxed intermediate territories) along the shortest-hop BFS path from
-	 * HQ to {@code target}.
+	 * Compute the attack queue cost ({@code baseCost * 1.7^minTaxed}) and breakdown (base cost +
+	 * ordered taxed intermediate territories) along the least-taxed shortest-hop path from HQ to
+	 * {@code target}.
 	 */
 	public static QueueCostBreakdown computeBestRouteQueueCostBreakdown(BestRouteInfo routeInfo, MapTerritory target) {
 		if (routeInfo == null || target == null || routeInfo.hops().isEmpty()) {
@@ -1066,19 +1063,53 @@ public final class TerritoryMapData {
 		if (baseCost <= 0 || targetHops == 1) {
 			return new QueueCostBreakdown(baseCost, baseCost, routeInfo.ownedCount(), targetHops, List.of());
 		}
+		Map<String, Integer> currentLayer = Map.of(targetKey, 0);
+		Map<String, String> nextTowardTarget = new HashMap<>();
+		int minTaxed = Integer.MAX_VALUE;
+		String bestFirstHop = null;
+		for (int hop = targetHops; hop >= 1 && !currentLayer.isEmpty(); hop--) {
+			Map<String, Integer> nextLayer = new HashMap<>();
+			for (Map.Entry<String, Integer> entry : currentLayer.entrySet()) {
+				String node = entry.getKey();
+				int taxSoFar = entry.getValue();
+				for (String prevKey : routeInfo.adj().getOrDefault(node, Set.of())) {
+					Integer prevHop = routeInfo.hops().get(prevKey);
+					if (prevHop == null || prevHop != hop - 1) {
+						continue;
+					}
+					if (prevHop == 0) {
+						if (taxSoFar < minTaxed) {
+							minTaxed = taxSoFar;
+							bestFirstHop = node;
+						}
+						continue;
+					}
+					MapTerritory mid = routeInfo.byKey().get(prevKey);
+					int stepTax = isTaxedIntermediate(mid, target, routeInfo.guildUuid(), routeInfo.guildName()) ? 1 : 0;
+					int candidate = taxSoFar + stepTax;
+					Integer existing = nextLayer.get(prevKey);
+					if (existing == null || candidate < existing) {
+						nextLayer.put(prevKey, candidate);
+						nextTowardTarget.put(prevKey, node);
+					}
+				}
+			}
+			currentLayer = nextLayer;
+		}
+		if (minTaxed == Integer.MAX_VALUE) {
+			return null;
+		}
 		List<String> taxedTerritories = new ArrayList<>();
-		String cur = routeInfo.parent().get(targetKey);
-		for (int step = 1; step < targetHops && cur != null; step++) {
+		String cur = bestFirstHop;
+		for (int step = 0; step < targetHops && cur != null && !cur.equals(targetKey); step++) {
 			MapTerritory mid = routeInfo.byKey().get(cur);
 			if (isTaxedIntermediate(mid, target, routeInfo.guildUuid(), routeInfo.guildName())) {
 				String prefix = mid.guild().prefix();
 				taxedTerritories.add(prefix != null && !prefix.isEmpty() ? mid.name() + " [" + prefix + "]" : mid.name());
 			}
-			cur = routeInfo.parent().get(cur);
+			cur = nextTowardTarget.get(cur);
 		}
-		Collections.reverse(taxedTerritories);
-		double keepRate = Math.pow(0.3d, taxedTerritories.size());
-		long totalCost = keepRate > 0.0d ? Math.round(baseCost / keepRate) : Long.MAX_VALUE;
+		long totalCost = Math.round(baseCost * Math.pow(1.7d, minTaxed));
 		return new QueueCostBreakdown(totalCost, baseCost, routeInfo.ownedCount(), targetHops, List.copyOf(taxedTerritories));
 	}
 
