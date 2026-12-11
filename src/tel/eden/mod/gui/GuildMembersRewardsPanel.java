@@ -34,10 +34,14 @@ public final class GuildMembersRewardsPanel {
 
 	/** Whether this container screen is Wynncraft's 45-slot guild Members menu for a full member. */
 	public static boolean shouldShow(EdenModClient mod, String title, AbstractContainerMenu menu) {
-		if (mod == null || !mod.onWynncraft() || !mod.isFullMember()) {
+		if (mod == null) {
 			return false;
 		}
-		return isMembersContainer(title, menu != null ? menu.slots.size() : 0);
+		return isMemberEligible(mod.onWynncraft(), mod.bridgeStatus(), title, menu != null ? menu.slots.size() : 0);
+	}
+
+	static boolean isMemberEligible(boolean onWynncraft, EdenModClient.BridgeStatus status, String title, int totalSlots) {
+		return onWynncraft && status == EdenModClient.BridgeStatus.FULL && isMembersContainer(title, totalSlots);
 	}
 
 	static boolean isMembersContainer(String title, int totalSlots) {
@@ -49,9 +53,20 @@ public final class GuildMembersRewardsPanel {
 		requestedThisOpen = false;
 	}
 
-	/** Compute the docked panel bounds {@code {x, y, width, height}} beside the container GUI. */
+	/**
+	 * Compute the docked panel bounds {@code {x, y, width, height}} beside the container GUI,
+	 * or {@code null} when the screen is too narrow to dock without overlapping the chest slots.
+	 */
 	public static int[] computeBounds(int screenWidth, int leftPos, int topPos, int imageWidth, boolean collapsed) {
-		int panelX = Math.max(4, Math.min(leftPos + imageWidth + PANEL_GAP, screenWidth - PANEL_WIDTH - 4));
+		int rightX = leftPos + imageWidth + PANEL_GAP;
+		int panelX;
+		if (rightX + PANEL_WIDTH <= screenWidth - 4) {
+			panelX = rightX;
+		} else if (leftPos - PANEL_GAP - PANEL_WIDTH >= 4) {
+			panelX = leftPos - PANEL_GAP - PANEL_WIDTH;
+		} else {
+			return null;
+		}
 		int panelY = Math.max(4, topPos);
 		int height = collapsed ? HEADER_HEIGHT : HEADER_HEIGHT + PANEL_PADDING + ROWS.length * ROW_HEIGHT + (ROWS.length - 1) * ROW_GAP + PANEL_PADDING;
 		return new int[]{panelX, panelY, PANEL_WIDTH, height};
@@ -70,6 +85,9 @@ public final class GuildMembersRewardsPanel {
 		BridgeConfig config = mod.config();
 		boolean collapsed = config != null && config.guildMembersRewardsCollapsed;
 		int[] bounds = computeBounds(screen.width, leftPos, topPos, imageWidth, collapsed);
+		if (bounds == null) {
+			return;
+		}
 		int px = bounds[0];
 		int py = bounds[1];
 		int pw = bounds[2];
@@ -81,8 +99,8 @@ public final class GuildMembersRewardsPanel {
 		boolean headerHovered = hit(mouseX, mouseY, px, py, pw, HEADER_HEIGHT);
 		int headerBg = headerHovered ? 0xFF222B38 : 0xFF18202A;
 		graphics.fill(px + 1, py + 1, px + pw - 1, py + HEADER_HEIGHT, headerBg);
-		String arrow = collapsed ? "\u25B6" : "\u25BC";
-		graphics.drawString(font, "Rewards " + arrow, px + 6, py + 5, headerHovered ? 0xFF55FFFF : 0xFFE9C15E);
+		String arrow = collapsed ? "\u25B2" : "\u25BC";
+		graphics.drawString(font, "Eden Rewards " + arrow, px + 6, py + 5, headerHovered ? 0xFF55FFFF : 0xFFE9C15E);
 
 		if (collapsed) {
 			return;
@@ -109,6 +127,9 @@ public final class GuildMembersRewardsPanel {
 		BridgeConfig config = mod.config();
 		boolean collapsed = config != null && config.guildMembersRewardsCollapsed;
 		int[] bounds = computeBounds(screen.width, leftPos, topPos, imageWidth, collapsed);
+		if (bounds == null) {
+			return false;
+		}
 		int px = bounds[0];
 		int py = bounds[1];
 		int pw = bounds[2];
@@ -141,8 +162,10 @@ public final class GuildMembersRewardsPanel {
 			int ry = btnY + i * (ROW_HEIGHT + ROW_GAP);
 			if (hit(mouseX, mouseY, btnX, ry, btnW, ROW_HEIGHT)) {
 				Boolean currentlyBlocked = blockedFor(rewards, row.kind());
-				boolean nextBlocked = currentlyBlocked == null || !currentlyBlocked;
-				rewards.setRewardOptOut(row.kind(), nextBlocked);
+				if (currentlyBlocked == null) {
+					return true;
+				}
+				rewards.setRewardOptOut(row.kind(), !currentlyBlocked);
 				return true;
 			}
 		}
