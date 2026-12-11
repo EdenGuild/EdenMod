@@ -1416,6 +1416,21 @@ public final class TerritoryManagementSession {
 		return computeHqDistances(managed, buildTradeAdjacency(snapshot), false);
 	}
 
+	/** Shortest hop count from HQ if {@code poly} were connected through an adjacent owned territory. */
+	public static Integer projectedTravelHops(MapTerritory poly, Map<String, Integer> ownedHqDistances) {
+		if (poly == null || ownedHqDistances == null || ownedHqDistances.isEmpty()) {
+			return null;
+		}
+		Integer best = null;
+		for (String link : poly.links()) {
+			Integer d = ownedHqDistances.get(normalizeKey(link));
+			if (d != null && (best == null || d + 1 < best)) {
+				best = d + 1;
+			}
+		}
+		return best;
+	}
+
 	static Map<String, Integer> computeHqDistances(Collection<ManagedTerritory> managed, Map<String, Set<String>> tradeAdj) {
 		return computeHqDistances(managed, tradeAdj, true);
 	}

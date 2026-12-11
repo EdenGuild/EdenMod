@@ -37,6 +37,7 @@ import tel.eden.mod.map.TerritoryManagementSession.ApplyState;
 import tel.eden.mod.map.TerritoryManagementSession.ConnectionType;
 import tel.eden.mod.map.TerritoryManagementSession.InfoMode;
 import tel.eden.mod.map.TerritoryManagementSession.ManagedTerritory;
+import tel.eden.mod.map.TerritoryMapData.MapResource;
 import tel.eden.mod.map.TerritoryMapData.MapTerritory;
 import tel.eden.mod.map.TerritoryMapData.ResourceType;
 import tel.eden.mod.map.TerritoryMapData.TerritoryMapSnapshot;
@@ -1101,6 +1102,8 @@ public final class TerritoryManageMapScreen extends Screen implements EdenBackdr
 
 		Map<String, String> capturedByKey = TerritoryManagementSession.recentCaptures(now);
 		MapTerritory hoveredUnownedOverlay = null;
+		ActiveAttack hoveredUnownedAttack = null;
+		boolean hoveredUnownedCaptured = false;
 		int hoveredOverlayColor = 0xFFFFFFFF;
 		boolean canHoverOverlay = hoveredDrawPair == null && isInsideMapViewport(mouseX, mouseY) && !isMouseOverChrome(mouseX, mouseY, showPresetBar);
 		double hoverWorldX = canHoverOverlay ? (camX + mouseX / camScale) : 0.0;
@@ -1131,6 +1134,8 @@ public final class TerritoryManageMapScreen extends Screen implements EdenBackdr
 					drawUnownedPolyContent(g, poly, sx, sy, sw, sh, 0xFFFFAAAA, showResIcons);
 					if (canHoverOverlay && hoverWorldX >= poly.minX() && hoverWorldX <= poly.maxX() && hoverWorldZ >= poly.minZ() && hoverWorldZ <= poly.maxZ()) {
 						hoveredUnownedOverlay = poly;
+						hoveredUnownedAttack = atk;
+						hoveredUnownedCaptured = false;
 						hoveredOverlayColor = 0xFFFFCCCC;
 					}
 				}
@@ -1168,6 +1173,8 @@ public final class TerritoryManageMapScreen extends Screen implements EdenBackdr
 				g.drawString(this.font, capLabel, (x1 + x2 - this.font.width(capLabel)) / 2, Math.max(mt + 4, y1 - 11), TerritoryManagementSession.COLOR_SELECTED, true);
 				if (canHoverOverlay && hoverWorldX >= poly.minX() && hoverWorldX <= poly.maxX() && hoverWorldZ >= poly.minZ() && hoverWorldZ <= poly.maxZ()) {
 					hoveredUnownedOverlay = poly;
+					hoveredUnownedAttack = null;
+					hoveredUnownedCaptured = true;
 					hoveredOverlayColor = 0xFFCCFFCC;
 				}
 			}
@@ -1193,6 +1200,8 @@ public final class TerritoryManageMapScreen extends Screen implements EdenBackdr
 		}
 		if (hoveredKey != null) {
 			renderRightTerritoryInfoPanel(g, hoveredPair.managed(), hoveredPair.poly(), now);
+		} else if (hoveredUnownedOverlay != null) {
+			renderRightUnownedTerritoryPanel(g, hoveredUnownedOverlay, hoveredUnownedAttack, hoveredUnownedCaptured);
 		}
 
 		if (!TerritoryMapTexture.isReady()) {
@@ -1787,13 +1796,8 @@ public final class TerritoryManageMapScreen extends Screen implements EdenBackdr
 
 		Integer hqHops = cachedHqDistances.get(terr.canonicalKey());
 		Integer fastHops = hqHops == null ? cachedUnconstrainedHqDistances.get(terr.canonicalKey()) : null;
-		String travelPrefix = "Travel: ";
-		String travelVal = TerritoryManagementSession.formatTravelTime(hqHops, fastHops);
-		int travelCol = hqHops == null ? TerritoryManagementSession.COLOR_DISCONNECTED : (hqHops == 0 ? TerritoryManagementSession.COLOR_HQ : 0xFF55FFFF);
-		g.drawString(this.font, travelPrefix, left + 7, ry, TerritoryManagementSession.COLOR_GRAY, false);
-		g.drawString(this.font, travelVal, left + 7 + this.font.width(travelPrefix), ry, travelCol, false);
-		ry += 10;
-		ry += 2;
+		drawTravelRow(g, left, ry, hqHops, fastHops);
+		ry += 12;
 
 		if (hasTreasury) {
 			ry += 4;
@@ -1835,14 +1839,76 @@ public final class TerritoryManageMapScreen extends Screen implements EdenBackdr
 			}
 		}
 
-		// Bottom territory name box (never truncated beyond panel width)
-		int nameTop = top + bodyH + 2;
+		drawBottomNameBox(g, left, top + bodyH + 2, cardW, nameH, terr.name(), terr.hq());
+	}
+
+	private void renderRightUnownedTerritoryPanel(GuiGraphics g, MapTerritory poly, ActiveAttack atk, boolean captured) {
+		List<ResourceType> resList = new ArrayList<>(5);
+		int[] gens = new int[ResourceType.values().length];
+		for (ResourceType rt : ResourceType.values()) {
+			MapResource res = poly.resources().get(rt);
+			int gen = res != null ? (res.base() > 0 ? res.base() : res.generation()) : 0;
+			gens[rt.ordinal()] = gen;
+			if (gen > 0) {
+				resList.add(rt);
+			}
+		}
+
+		int resRows = resList.size();
+		int cardW = Math.max(224, Math.min(Math.max(224, mapWidth() / 2), this.font.width(poly.name()) + 16));
+		int bodyH = 12 + resRows * 10 + (resRows > 0 ? 6 : 0) + 22;
+		int nameH = 20;
+		int totalH = bodyH + nameH + 4;
+
+		int left = mapRight() - cardW - 6;
+		int bottomCap = mapBottom() - 54;
+		int top = panelsTopY;
+		if (top + totalH > bottomCap) {
+			top = Math.max(panelsTopY, bottomCap - totalH);
+		}
+
+		g.fill(left, top, left + cardW, top + bodyH, 0xF00B100D);
+		TerritoryMapScreen.drawRectOutline(g, left, top, left + cardW, top + bodyH, 1, TerritoryMapScreen.PANEL_BORDER);
+
+		int ry = top + 7;
+		for (ResourceType rt : resList) {
+			g.blit(RenderPipelines.GUI_TEXTURED, rt.icon(), left + 7, ry - 1, 0f, 0f, 10, 10, 10, 10);
+			g.drawString(this.font, "+" + gens[rt.ordinal()] + " " + rt.label() + " per Hour", left + 20, ry, wynnResourceColor(rt), false);
+			ry += 10;
+		}
+		if (resRows > 0) {
+			ry += 6;
+		}
+
+		String statusPrefix = "Status: ";
+		String statusVal = captured ? "Captured (click to manage)" : ("\u2694 " + (atk != null && !atk.timeText().isEmpty() ? atk.timeText() : "Under Attack"));
+		int statusCol = captured ? TerritoryManagementSession.COLOR_SELECTED : TerritoryMapScreen.ATTACK_RED;
+		g.drawString(this.font, statusPrefix, left + 7, ry, TerritoryManagementSession.COLOR_GRAY, false);
+		g.drawString(this.font, statusVal, left + 7 + this.font.width(statusPrefix), ry, statusCol, false);
+		ry += 10;
+
+		Integer projHops = TerritoryManagementSession.projectedTravelHops(poly, cachedHqDistances);
+		Integer fastHops = projHops == null ? cachedUnconstrainedHqDistances.get(TerritoryManagementSession.normalizeKey(poly.name())) : null;
+		drawTravelRow(g, left, ry, projHops, fastHops);
+
+		drawBottomNameBox(g, left, top + bodyH + 2, cardW, nameH, poly.name(), false);
+	}
+
+	private void drawTravelRow(GuiGraphics g, int left, int ry, Integer ownedHops, Integer unconstrainedHops) {
+		String travelPrefix = "Travel: ";
+		String travelVal = TerritoryManagementSession.formatTravelTime(ownedHops, unconstrainedHops);
+		int travelCol = ownedHops == null ? TerritoryManagementSession.COLOR_DISCONNECTED : (ownedHops == 0 ? TerritoryManagementSession.COLOR_HQ : 0xFF55FFFF);
+		g.drawString(this.font, travelPrefix, left + 7, ry, TerritoryManagementSession.COLOR_GRAY, false);
+		g.drawString(this.font, travelVal, left + 7 + this.font.width(travelPrefix), ry, travelCol, false);
+	}
+
+	private void drawBottomNameBox(GuiGraphics g, int left, int nameTop, int cardW, int nameH, String name, boolean hq) {
 		g.fill(left, nameTop, left + cardW, nameTop + nameH, 0xF5111814);
 		TerritoryMapScreen.drawRectOutline(g, left, nameTop, left + cardW, nameTop + nameH, 1, TerritoryMapScreen.PANEL_BORDER);
-		if (terr.hq()) {
+		if (hq) {
 			g.blit(RenderPipelines.GUI_TEXTURED, TerritoryMapScreen.HQ_ICON, left + cardW - 16, nameTop + 5, 0f, 0f, 10, 10, 10, 10);
 		}
-		g.drawString(this.font, terr.name(), left + 7, nameTop + 6, 0xFFFFFFFF, true);
+		g.drawString(this.font, name, left + 7, nameTop + 6, 0xFFFFFFFF, true);
 	}
 
 	private int drawUpgradeLines(GuiGraphics g, int left, int cardW, int ry, List<Map.Entry<String, Integer>> entries) {

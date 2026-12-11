@@ -19,6 +19,7 @@ import tel.eden.mod.map.TerritoryManagementSession.ConnectionType;
 import tel.eden.mod.map.TerritoryManagementSession.InfoMode;
 import tel.eden.mod.map.TerritoryManagementSession.ManagedTerritory;
 import tel.eden.mod.map.TerritoryManagementSession.UpgradeCost;
+import tel.eden.mod.map.TerritoryMapData.MapTerritory;
 import tel.eden.mod.map.TerritoryMapData.ResourceType;
 import tel.eden.mod.war.eco.TerritoryGuideController;
 import tel.eden.mod.war.eco.TerritoryPreset;
@@ -736,5 +737,20 @@ class TerritoryManagementSessionTest {
 		// Entries expire cleanly after RECENT_CAPTURE_TTL_MS.
 		assertTrue(TerritoryManagementSession.recentCaptures(t0 + TerritoryManagementSession.RECENT_CAPTURE_TTL_MS + 10_000L).isEmpty());
 		TerritoryManagementSession.clearRecentCaptures();
+	}
+
+	@Test
+	void testProjectedTravelHopsForUnownedTerritories() {
+		Map<String, Integer> ownedDist = Map.of("ragni", 0, "emerald trail", 1);
+		MapTerritory adjacent = new MapTerritory("Detlas", null, 0L, false, 0, 0, 10, 10, Map.of(), List.of("Ragni", "Emerald Trail", "Bremminglar"), null, null, List.of());
+		MapTerritory island = new MapTerritory("Maro Peaks", null, 0L, false, 20, 20, 30, 30, Map.of(), List.of("Skien's Island"), null, null, List.of());
+
+		Integer adjHops = TerritoryManagementSession.projectedTravelHops(adjacent, ownedDist);
+		assertEquals(1, adjHops);
+		assertEquals("1:00", TerritoryManagementSession.formatTravelTime(adjHops, 1));
+
+		Integer islandHops = TerritoryManagementSession.projectedTravelHops(island, ownedDist);
+		assertNull(islandHops);
+		assertEquals("No route (4:00)", TerritoryManagementSession.formatTravelTime(islandHops, 4));
 	}
 }
