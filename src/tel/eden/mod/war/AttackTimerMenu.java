@@ -2,8 +2,11 @@ package tel.eden.mod.war;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -27,6 +30,7 @@ import tel.eden.mod.hud.HudLayout;
 import tel.eden.mod.hud.HudPanel;
 import tel.eden.mod.hud.RectangleElement;
 import tel.eden.mod.hud.TextElement;
+import tel.eden.mod.map.TerritoryMapData;
 import tel.eden.mod.net.BridgeWebSocketClient;
 import tel.eden.mod.net.WarBoardEntry;
 import tel.eden.mod.net.WarGoer;
@@ -149,11 +153,13 @@ public final class AttackTimerMenu {
 	private static long cachedAttacksTick = Long.MIN_VALUE;
 	/** When each attack announced in chat is due (epoch ms), by territory. */
 	private static final Map<String, Long> chatTimers = new HashMap<>();
+	/** Last logged-in Minecraft account UUID, to avoid leaking persisted timers across accounts. */
+	private static UUID lastAccountUuid = null;
 	/** Territories another guild captured since the last tick: attacks on them were cancelled. */
 	private static final List<String> cancelledAttacks = new ArrayList<>();
 	private static List<Upcoming> cachedAttacks = List.of();
 
-	private record Upcoming(String time, String territory) {
+	record Upcoming(String time, String territory) {
 	}
 
 	/** A drawn head's screen rectangle and the names it represents (for hover tooltips). */
@@ -184,15 +190,49 @@ public final class AttackTimerMenu {
 
 	/** Active attacks enriched with scraped/chat defense, queuer, and who's-going info. */
 	public static List<ActiveAttack> activeAttackOverlays() {
+		return buildActiveAttackOverlays(currentAttacks());
+	}
+
+	static List<ActiveAttack> buildActiveAttackOverlays(List<Upcoming> liveAttacks) {
 		List<ActiveAttack> out = new ArrayList<>();
-		for (Upcoming attack : currentAttacks()) {
+		Set<String> coveredKeys = new HashSet<>();
+		List<String> coveredNames = new ArrayList<>();
+		for (Upcoming attack : liveAttacks) {
 			String territory = attack.territory();
 			String defense = plainDefense(territory);
 			WarQueuer queuer = queuers.get(territory);
 			List<WarGoer> goers = List.copyOf(going.getOrDefault(territory, List.of()));
 			out.add(new ActiveAttack(territory, attack.time(), defense, queuer, goers));
+			coveredKeys.add(TerritoryMapData.normalizeTerritoryKey(territory));
+			coveredNames.add(territory);
+		}
+		// WarBoard fallback: keep attacks with an active queuer or goers visible after
+		// reconnect even before the sidebar or chat countdown is available locally.
+		Set<String> boardTerritories = new LinkedHashSet<>(queuers.keySet());
+		for (Map.Entry<String, List<WarGoer>> entry : going.entrySet()) {
+			if (entry.getValue() != null && !entry.getValue().isEmpty()) {
+				boardTerritories.add(entry.getKey());
+			}
+		}
+		for (String territory : boardTerritories) {
+			String norm = TerritoryMapData.normalizeTerritoryKey(territory);
+			if (norm.isEmpty() || coveredKeys.contains(norm) || matchesCoveredPrefix(coveredNames, territory)) {
+				continue;
+			}
+			coveredKeys.add(norm);
+			coveredNames.add(territory);
+			out.add(new ActiveAttack(territory, "", plainDefense(territory), queuers.get(territory), List.copyOf(going.getOrDefault(territory, List.of()))));
 		}
 		return out;
+	}
+
+	private static boolean matchesCoveredPrefix(List<String> coveredNames, String territory) {
+		for (String existing : coveredNames) {
+			if (Math.min(existing.length(), territory.length()) >= 14 && (territory.startsWith(existing) || existing.startsWith(territory))) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/** The upcoming attacks, scanned at most once per game tick (shared across callers). */
@@ -385,6 +425,7 @@ public final class AttackTimerMenu {
 	private static void forgetTerritory(String territory) {
 		WarStartPingTracker.forgetTimerBell(territory);
 		chatDefenses.remove(territory);
+		chatTimers.remove(territory);
 		queuers.remove(territory);
 		localQueuers.remove(territory);
 		localQueuerNoTimerSince.remove(territory);
@@ -648,6 +689,16 @@ public final class AttackTimerMenu {
 	 * {@link #reset()} still clears everything on disconnect.
 	 */
 	public static void onWorldJoin() {
+		onWorldJoin(null);
+	}
+
+	public static void onWorldJoin(UUID accountUuid) {
+		if (accountUuid != null) {
+			if (lastAccountUuid != null && !lastAccountUuid.equals(accountUuid)) {
+				chatTimers.clear();
+			}
+			lastAccountUuid = accountUuid;
+		}
 		chatDefenses.clear();
 		previousActive.clear();
 		missingSince.clear();
@@ -657,14 +708,30 @@ public final class AttackTimerMenu {
 		clickBoxes.clear();
 		headBoxes.clear();
 		soonestTerritory = null;
+		cachedAttacksTick = Long.MIN_VALUE;
+		cachedAttacks = List.of();
 		// Re-report inside status from this world's position.
 		lastReportedInsideByTerritory.clear();
 		pendingInsideByTerritory.clear();
 		pendingSinceByTerritory.clear();
 	}
 
-	/** Clear all local war-board state (on disconnect). */
+	/**
+	 * Clear session-bound war-board state on disconnect while preserving known attack countdowns
+	 * in {@code chatTimers} so active attacks survive reconnects until due or cancelled.
+	 */
+	public static void onDisconnect() {
+		clearTransientState();
+	}
+
+	/** Clear all local war-board state (full reset, e.g. for tests). */
 	public static void reset() {
+		clearTransientState();
+		chatTimers.clear();
+		lastAccountUuid = null;
+	}
+
+	private static void clearTransientState() {
 		chatDefenses.clear();
 		scrapedDefenses.clear();
 		defenseConflict.clear();
@@ -678,12 +745,13 @@ public final class AttackTimerMenu {
 		lastSeenAt.clear();
 		attackClickAt.clear();
 		pendingQueueSend.clear();
-		chatTimers.clear();
 		cancelledAttacks.clear();
 		WarStartPingTracker.clearTimerBells();
 		clickBoxes.clear();
 		headBoxes.clear();
 		soonestTerritory = null;
+		cachedAttacksTick = Long.MIN_VALUE;
+		cachedAttacks = List.of();
 		lastReportedInsideByTerritory.clear();
 		pendingInsideByTerritory.clear();
 		pendingSinceByTerritory.clear();
@@ -996,35 +1064,47 @@ public final class AttackTimerMenu {
 	}
 
 	private static List<Upcoming> upcomingAttacks() {
-		Scoreboard scoreboard = sidebarScoreboard();
-		if (scoreboard == null) {
-			return List.of();
-		}
-		Objective sidebar = scoreboard.getDisplayObjective(DisplaySlot.SIDEBAR);
-		if (sidebar == null) {
-			return List.of();
-		}
+		long now = System.currentTimeMillis();
 		List<Upcoming> attacks = new ArrayList<>();
-		List<String> seen = new ArrayList<>();
-		for (PlayerScoreEntry entry : scoreboard.listPlayerScores(sidebar)) {
-			Matcher matcher = TIMER.matcher(stripCodes(sidebarLineText(scoreboard, entry)));
-			if (matcher.find()) {
-				String territory = matcher.group(2).trim();
-				if (!seen.contains(territory)) {
-					seen.add(territory);
-					attacks.add(new Upcoming(matcher.group(1), territory));
+		Map<String, Integer> sidebarTimers = new HashMap<>();
+		Scoreboard scoreboard = sidebarScoreboard();
+		Objective sidebar = scoreboard != null ? scoreboard.getDisplayObjective(DisplaySlot.SIDEBAR) : null;
+		if (sidebar != null) {
+			List<String> seen = new ArrayList<>();
+			for (PlayerScoreEntry entry : scoreboard.listPlayerScores(sidebar)) {
+				Matcher matcher = TIMER.matcher(stripCodes(sidebarLineText(scoreboard, entry)));
+				if (matcher.find()) {
+					String territory = matcher.group(2).trim();
+					if (!seen.contains(territory)) {
+						seen.add(territory);
+						String time = matcher.group(1);
+						attacks.add(new Upcoming(time, territory));
+						int secs = seconds(time);
+						if (secs != Integer.MAX_VALUE) {
+							sidebarTimers.put(territory, secs);
+							recordSidebarTimer(territory, secs, now);
+						}
+					}
 				}
 			}
 		}
-		Map<String, Integer> sidebarTimers = new HashMap<>();
-		for (Upcoming attack : attacks) {
-			sidebarTimers.put(attack.territory(), seconds(attack.time()));
-		}
-		chatOnlyTimers(sidebarTimers, System.currentTimeMillis()).forEach((territory, left) -> attacks.add(new Upcoming(String.format("%d:%02d", left / 60, left % 60), territory)));
+		chatOnlyTimers(sidebarTimers, now).forEach((territory, left) -> attacks.add(new Upcoming(String.format("%d:%02d", left / 60, left % 60), territory)));
 		// Sort by actual remaining time, not lexicographically: "9:05" is sooner than "10:02"
 		// even though '1' < '9' as text.
 		attacks.sort((a, b) -> Integer.compare(seconds(a.time()), seconds(b.time())));
 		return attacks;
+	}
+
+	private static void recordSidebarTimer(String territory, int secs, long now) {
+		long dueAt = now + secs * 1000L;
+		for (Map.Entry<String, Long> existing : chatTimers.entrySet()) {
+			String full = existing.getKey();
+			if (full.equals(territory) || (full.startsWith(territory) && Math.abs((existing.getValue() - now) / 1000L - secs) <= SAME_TIMER_SECONDS)) {
+				existing.setValue(dueAt);
+				return;
+			}
+		}
+		chatTimers.put(territory, dueAt);
 	}
 
 	/** Parse an "M:SS"/"MM:SS" timer to total seconds; malformed sorts last. */

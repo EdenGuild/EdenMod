@@ -1,5 +1,6 @@
 package tel.eden.mod;
 
+import java.util.UUID;
 import tel.eden.mod.auth.AuthFlow;
 import tel.eden.mod.chat.DiscordChatFormatter;
 import tel.eden.mod.chat.EmoteRegistry;
@@ -503,6 +504,7 @@ public final class EdenModClient implements ClientModInitializer {
 		tel.eden.mod.raid.tcc.TccLabyrinthTracker.registerKeybind(edenCategory);
 		tel.eden.mod.raid.LightTowerGuide.registerKeybind(edenCategory);
 		WarTracker.setReporter(wars::relayWarAttended);
+		tel.eden.mod.map.TerritoryMapService.warmOnLaunch();
 
 		// War-suite 2D HUD overlays, drawn only while on Wynncraft.
 		HudRenderCallback.EVENT.register((graphics, tickCounter) -> {
@@ -544,7 +546,8 @@ public final class EdenModClient implements ClientModInitializer {
 			rewards.clearOptOutState();
 			AllianceMenuScraper.reset();
 			GuildMenuScraper.reset();
-			AttackTimerMenu.onWorldJoin();
+			UUID accountUuid = client.player != null ? client.player.getUUID() : (client.getUser() != null ? client.getUser().getProfileId() : null);
+			AttackTimerMenu.onWorldJoin(accountUuid);
 			tel.eden.mod.raid.tcc.TccLabyrinthTracker.reset();
 			tel.eden.mod.raid.WitnessCooldownTracker.reset();
 			tel.eden.mod.raid.WatchedBeamTracker.reset();
@@ -563,6 +566,10 @@ public final class EdenModClient implements ClientModInitializer {
 			evaluateGating(client);
 			updates.checkForUpdate();
 			if (onWynncraft) {
+				tel.eden.mod.map.TerritoryMapService.requestRefresh(false);
+				if (accountUuid != null) {
+					tel.eden.mod.map.TerritoryMapService.requestPlayerGuild(accountUuid);
+				}
 				guildRewards.ensureFresh(playerName());
 			}
 		});
@@ -1440,7 +1447,7 @@ public final class EdenModClient implements ClientModInitializer {
 		// connection (stale timers/defence/heads).
 		ScoreboardCapture.reset();
 		rewards.clearOptOutState();
-		AttackTimerMenu.reset();
+		AttackTimerMenu.onDisconnect();
 		// Likewise the raid tally: it holds players from the session that just ended, and
 		// after an account switch could attribute them to another guild's raid.
 		RaidPartyTracker.reset();
