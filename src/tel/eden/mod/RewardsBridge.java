@@ -70,6 +70,7 @@ public final class RewardsBridge {
 	private volatile Boolean aspectsBlockedState;
 	private volatile Boolean emeraldsBlockedState;
 	private volatile Boolean warpayBlockedState;
+	private volatile Boolean raffleBlockedState;
 	// Deduct replies carry no request id, but every one the backend can attribute echoes
 	// the target and kind, which is enough to claim the matching request by name. What
 	// this queue is for is the requests that get no such reply at all: a dropped socket,
@@ -156,6 +157,10 @@ public final class RewardsBridge {
 		return ClientCommandManager.literal("warpay").requires(mod.guildOnly).executes(ctx -> queryRewardStatus()).then(ClientCommandManager.literal("optout").executes(ctx -> toggleRewardOptOut("warpay", true)).then(ClientCommandManager.argument("enabled", com.mojang.brigadier.arguments.BoolArgumentType.bool()).executes(ctx -> toggleRewardOptOut("warpay", com.mojang.brigadier.arguments.BoolArgumentType.getBool(ctx, "enabled"))))).then(ClientCommandManager.literal("optin").executes(ctx -> toggleRewardOptOut("warpay", false))).then(ClientCommandManager.literal("status").executes(ctx -> queryRewardStatus()));
 	}
 
+	LiteralArgumentBuilder<FabricClientCommandSource> buildRaffleCommand() {
+		return ClientCommandManager.literal("raffle").requires(mod.guildOnly).executes(ctx -> queryRewardStatus()).then(ClientCommandManager.literal("optout").executes(ctx -> toggleRewardOptOut("raffle", true)).then(ClientCommandManager.argument("enabled", com.mojang.brigadier.arguments.BoolArgumentType.bool()).executes(ctx -> toggleRewardOptOut("raffle", com.mojang.brigadier.arguments.BoolArgumentType.getBool(ctx, "enabled"))))).then(ClientCommandManager.literal("optin").executes(ctx -> toggleRewardOptOut("raffle", false))).then(ClientCommandManager.literal("status").executes(ctx -> queryRewardStatus()));
+	}
+
 	LiteralArgumentBuilder<FabricClientCommandSource> buildRewardsCommand() {
 		return ClientCommandManager.literal("rewards").requires(mod.guildOnly).executes(ctx -> queryRewardStatus()).then(ClientCommandManager.literal("status").executes(ctx -> queryRewardStatus()));
 	}
@@ -201,6 +206,36 @@ public final class RewardsBridge {
 		};
 	}
 
+	/** Cached opt-out state for aspects ({@code null} when not yet loaded). */
+	public Boolean aspectsBlocked() {
+		return aspectsBlockedState;
+	}
+
+	/** Cached opt-out state for emeralds ({@code null} when not yet loaded). */
+	public Boolean emeraldsBlocked() {
+		return emeraldsBlockedState;
+	}
+
+	/** Cached opt-out state for warpay ({@code null} when not yet loaded). */
+	public Boolean warpayBlocked() {
+		return warpayBlockedState;
+	}
+
+	/** Cached opt-out state for the promotion-cycle raid raffle ({@code null} when not yet loaded). */
+	public Boolean raffleBlocked() {
+		return raffleBlockedState;
+	}
+
+	/** Refresh reward opt-out flags quietly in the background (used when opening the Members panel). */
+	public void requestStatusSilent() {
+		queryRewardStatus(true);
+	}
+
+	/** Toggle a reward/raffle opt-out flag from UI controls, printing normal chat confirmation on reply. */
+	public int setRewardOptOut(String kind, boolean blocked) {
+		return toggleRewardOptOut(kind, blocked);
+	}
+
 	int queryRewardStatus() {
 		return queryRewardStatus(false);
 	}
@@ -242,10 +277,10 @@ public final class RewardsBridge {
 			mod.displayDirect(() -> Component.literal("[Eden] " + warning).withStyle(ChatFormatting.RED));
 			return 0;
 		}
-		Boolean known = "aspects".equalsIgnoreCase(kind) ? aspectsBlockedState : ("emeralds".equalsIgnoreCase(kind) ? emeraldsBlockedState : ("warpay".equalsIgnoreCase(kind) ? warpayBlockedState : null));
+		Boolean known = blockedStateFor(kind);
 		if (known != null && known == blocked) {
 			String verb = blocked ? "opted out of" : "opted in to";
-			String source = "warpay".equalsIgnoreCase(kind) ? "guild wars." : "guild raids.";
+			String source = optOutSourceText(kind);
 			mod.displayDirect(() -> Component.literal("[Eden] You are already " + verb + " " + kind + " from " + source).withStyle(ChatFormatting.YELLOW));
 			return 0;
 		}
@@ -520,7 +555,7 @@ public final class RewardsBridge {
 		giveawayGeneration.incrementAndGet();
 	}
 
-	void onRewardStatus(boolean aspectsBlocked, boolean emeraldsBlocked, boolean warpayBlocked, int pendingAspects, long pendingEmeralds, long pendingWarpay, String error, String color) {
+	void onRewardStatus(boolean aspectsBlocked, boolean emeraldsBlocked, boolean warpayBlocked, boolean raffleBlocked, int pendingAspects, long pendingEmeralds, long pendingWarpay, String error, String color) {
 		pendingRewardStatus = false;
 		boolean wasUserRequest = (userRewardStatusRequestSeq == rewardStatusRequestSeq);
 		if (error != null && !error.isEmpty()) {
@@ -532,12 +567,13 @@ public final class RewardsBridge {
 		aspectsBlockedState = aspectsBlocked;
 		emeraldsBlockedState = emeraldsBlocked;
 		warpayBlockedState = warpayBlocked;
+		raffleBlockedState = raffleBlocked;
 		if (!wasUserRequest) {
 			return;
 		}
 		long le = pendingEmeralds / 4096;
 		long warpayLe = pendingWarpay / 4096;
-		mod.displayDirect(() -> Component.literal("[Eden] Rewards Status:\n").withStyle(ChatFormatting.GOLD).append(Component.literal(" • Aspects: ").withStyle(ChatFormatting.GRAY)).append(Component.literal(aspectsBlocked ? "Opted Out" : "Opted In").withStyle(aspectsBlocked ? ChatFormatting.RED : ChatFormatting.GREEN)).append(Component.literal(" (" + pendingAspects + " pending)\n").withStyle(ChatFormatting.YELLOW)).append(Component.literal(" • Emeralds: ").withStyle(ChatFormatting.GRAY)).append(Component.literal(emeraldsBlocked ? "Opted Out" : "Opted In").withStyle(emeraldsBlocked ? ChatFormatting.RED : ChatFormatting.GREEN)).append(Component.literal(" (" + le + " LE pending)\n").withStyle(ChatFormatting.YELLOW)).append(Component.literal(" • Warpay: ").withStyle(ChatFormatting.GRAY)).append(Component.literal(warpayBlocked ? "Opted Out" : "Opted In").withStyle(warpayBlocked ? ChatFormatting.RED : ChatFormatting.GREEN)).append(Component.literal(" (" + warpayLe + " LE pending)").withStyle(ChatFormatting.YELLOW)));
+		mod.displayDirect(() -> Component.literal("[Eden] Rewards Status:\n").withStyle(ChatFormatting.GOLD).append(Component.literal(" • Aspects: ").withStyle(ChatFormatting.GRAY)).append(Component.literal(aspectsBlocked ? "Opted Out" : "Opted In").withStyle(aspectsBlocked ? ChatFormatting.RED : ChatFormatting.GREEN)).append(Component.literal(" (" + pendingAspects + " pending)\n").withStyle(ChatFormatting.YELLOW)).append(Component.literal(" • Emeralds: ").withStyle(ChatFormatting.GRAY)).append(Component.literal(emeraldsBlocked ? "Opted Out" : "Opted In").withStyle(emeraldsBlocked ? ChatFormatting.RED : ChatFormatting.GREEN)).append(Component.literal(" (" + le + " LE pending)\n").withStyle(ChatFormatting.YELLOW)).append(Component.literal(" • Warpay: ").withStyle(ChatFormatting.GRAY)).append(Component.literal(warpayBlocked ? "Opted Out" : "Opted In").withStyle(warpayBlocked ? ChatFormatting.RED : ChatFormatting.GREEN)).append(Component.literal(" (" + warpayLe + " LE pending)\n").withStyle(ChatFormatting.YELLOW)).append(Component.literal(" • Raffle: ").withStyle(ChatFormatting.GRAY)).append(Component.literal(raffleBlocked ? "Opted Out" : "Opted In").withStyle(raffleBlocked ? ChatFormatting.RED : ChatFormatting.GREEN)));
 	}
 
 	void onRewardOptOutReply(String rewardKind, boolean blocked, String error, String color) {
@@ -558,9 +594,11 @@ public final class RewardsBridge {
 			emeraldsBlockedState = blocked;
 		} else if ("warpay".equalsIgnoreCase(rewardKind)) {
 			warpayBlockedState = blocked;
+		} else if ("raffle".equalsIgnoreCase(rewardKind)) {
+			raffleBlockedState = blocked;
 		}
 		String verb = blocked ? "opted out of" : "opted in to";
-		String source = "warpay".equalsIgnoreCase(rewardKind) ? "guild wars." : "guild raids.";
+		String source = optOutSourceText(rewardKind);
 		mod.displayDirect(() -> Component.literal("[Eden] You are now " + verb + " " + rewardKind + " from " + source).withStyle(blocked ? ChatFormatting.RED : ChatFormatting.GREEN));
 	}
 
@@ -608,5 +646,32 @@ public final class RewardsBridge {
 		aspectsBlockedState = null;
 		emeraldsBlockedState = null;
 		warpayBlockedState = null;
+		raffleBlockedState = null;
+	}
+
+	private Boolean blockedStateFor(String kind) {
+		if ("aspects".equalsIgnoreCase(kind)) {
+			return aspectsBlockedState;
+		}
+		if ("emeralds".equalsIgnoreCase(kind)) {
+			return emeraldsBlockedState;
+		}
+		if ("warpay".equalsIgnoreCase(kind)) {
+			return warpayBlockedState;
+		}
+		if ("raffle".equalsIgnoreCase(kind)) {
+			return raffleBlockedState;
+		}
+		return null;
+	}
+
+	private static String optOutSourceText(String kind) {
+		if ("warpay".equalsIgnoreCase(kind)) {
+			return "guild wars.";
+		}
+		if ("raffle".equalsIgnoreCase(kind)) {
+			return "the promotion-cycle raid raffle.";
+		}
+		return "guild raids.";
 	}
 }
