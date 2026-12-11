@@ -10,16 +10,28 @@ import tel.eden.mod.config.BridgeConfig;
 
 /**
  * Collapsible side panel attached flush to the left of Wynncraft's {@code /gu man -> Members}
- * chest GUI, letting full guild members toggle Aspects, Emeralds, Warpay, and Raffle opt-in/out.
+ * chest GUI, styled as an extension of its wooden frame and parchment tray so full guild members
+ * can toggle Aspects, Emeralds, Warpay, and Raffle opt-in/out directly.
  */
 public final class GuildMembersRewardsPanel {
 	private static final int PLAYER_INVENTORY_SLOTS = 36;
 	private static final int MEMBERS_CONTAINER_SLOTS = 45;
-	private static final int PANEL_WIDTH = 134;
-	private static final int HEADER_HEIGHT = 20;
+	private static final int PANEL_WIDTH = 136;
+	private static final int HEADER_HEIGHT = 17;
+	private static final int FRAME_MARGIN = 6;
+	private static final int TRAY_PADDING = 4;
 	private static final int ROW_HEIGHT = 18;
 	private static final int ROW_GAP = 3;
-	private static final int PANEL_PADDING = 5;
+
+	// Sampled directly from Wynncraft's guild Members container UI so the panel blends seamlessly.
+	private static final int COL_OUTER_BORDER = 0xFF4F342C;
+	private static final int COL_WOOD_HIGHLIGHT = 0xFFA58972;
+	private static final int COL_WOOD_SHADOW = 0xFF5D4736;
+	private static final int COL_WOOD_FILL = 0xFF81644B;
+	private static final int COL_WOOD_HOVER = 0xFF8E7056;
+	private static final int COL_TRAY_FILL = 0xFFCCA76F;
+	private static final int COL_TITLE_TEXT = 0xFF404040;
+	private static final int COL_TITLE_HOVER = 0xFF242424;
 
 	private static boolean requestedThisOpen = false;
 
@@ -69,11 +81,12 @@ public final class GuildMembersRewardsPanel {
 			return null;
 		}
 		int panelY = Math.max(4, topPos);
-		int height = collapsed ? HEADER_HEIGHT : HEADER_HEIGHT + PANEL_PADDING + ROWS.length * ROW_HEIGHT + (ROWS.length - 1) * ROW_GAP + PANEL_PADDING;
+		int trayHeight = TRAY_PADDING * 2 + ROWS.length * ROW_HEIGHT + (ROWS.length - 1) * ROW_GAP;
+		int height = collapsed ? HEADER_HEIGHT + 4 : HEADER_HEIGHT + trayHeight + FRAME_MARGIN;
 		return new int[]{panelX, panelY, PANEL_WIDTH, height};
 	}
 
-	/** Render the collapsible Eden Rewards opt-in/out panel attached to the Members container. */
+	/** Render the collapsible Eden Rewards opt-in/out panel as part of the Members container frame. */
 	public static void render(Screen screen, GuiGraphics graphics, Font font, int leftPos, int topPos, int imageWidth, int mouseX, int mouseY, EdenModClient mod) {
 		if (screen == null || graphics == null || font == null || mod == null) {
 			return;
@@ -93,29 +106,55 @@ public final class GuildMembersRewardsPanel {
 		int py = bounds[1];
 		int pw = bounds[2];
 		int ph = bounds[3];
+		boolean attachedLeft = px < leftPos;
+		int seamOverlap = 3;
+		int drawLeft = attachedLeft ? px : px - seamOverlap;
+		int drawRight = attachedLeft ? px + pw + seamOverlap : px + pw;
 
-		graphics.fill(px, py, px + pw, py + ph, 0xEB0B100D);
-		graphics.renderOutline(px, py, pw, ph, 0x38FFFFFF);
-		graphics.fill(px + 1, py + 1, px + pw - 1, py + 3, 0xFF46C67E);
+		// Outer wood body extending slightly across the join so there is no gap against the chest frame.
+		graphics.fill(drawLeft, py, drawRight, py + ph, COL_WOOD_FILL);
 
-		boolean headerHovered = hit(mouseX, mouseY, px, py, pw, HEADER_HEIGHT);
-		int headerBg = headerHovered ? 0x24FFFFFF : 0x12FFFFFF;
-		graphics.fill(px + 1, py + 3, px + pw - 1, py + HEADER_HEIGHT, headerBg);
+		// Outer dark-brown border & inner wooden bevels on the free edges.
+		graphics.fill(drawLeft, py, drawRight, py + 1, COL_OUTER_BORDER);
+		graphics.fill(drawLeft, py + ph - 1, drawRight, py + ph, COL_OUTER_BORDER);
+		graphics.fill(drawLeft + (attachedLeft ? 1 : 0), py + 1, drawRight - (attachedLeft ? 0 : 1), py + 3, COL_WOOD_HIGHLIGHT);
+		graphics.fill(drawLeft + (attachedLeft ? 1 : 0), py + ph - 3, drawRight - (attachedLeft ? 0 : 1), py + ph - 1, COL_WOOD_SHADOW);
+		if (attachedLeft) {
+			graphics.fill(px, py, px + 1, py + ph, COL_OUTER_BORDER);
+			graphics.fill(px + 1, py + 1, px + 3, py + ph - 1, COL_WOOD_HIGHLIGHT);
+		} else {
+			graphics.fill(px + pw - 1, py, px + pw, py + ph, COL_OUTER_BORDER);
+			graphics.fill(px + pw - 3, py + 1, px + pw - 1, py + ph - 1, COL_WOOD_SHADOW);
+		}
+
+		int headerHitH = collapsed ? ph : HEADER_HEIGHT;
+		boolean headerHovered = hit(mouseX, mouseY, px, py, pw, headerHitH);
+		if (headerHovered) {
+			graphics.fill(px + (attachedLeft ? 3 : 1), py + 3, px + pw - (attachedLeft ? 1 : 3), py + HEADER_HEIGHT, COL_WOOD_HOVER);
+		}
+
 		String arrow = collapsed ? "\u25B2" : "\u25BC";
-		int textY = py + (HEADER_HEIGHT - 8) / 2 + 1;
-		graphics.drawString(font, "Eden Rewards", px + 6, textY, headerHovered ? 0xFF6BE09E : 0xFF46C67E);
+		int titleY = py + 6;
+		int titleCol = headerHovered ? COL_TITLE_HOVER : COL_TITLE_TEXT;
+		graphics.drawString(font, "Eden Rewards", px + 8, titleY, titleCol, false);
 		int arrowW = font.width(arrow);
-		graphics.drawString(font, arrow, px + pw - arrowW - 6, textY, headerHovered ? 0xFFFFFFFF : 0xFFD0D8D3);
+		graphics.drawString(font, arrow, px + pw - arrowW - 7, titleY, titleCol, false);
 
 		if (collapsed) {
 			return;
 		}
-		graphics.fill(px + 1, py + HEADER_HEIGHT, px + pw - 1, py + HEADER_HEIGHT + 1, 0x26FFFFFF);
+
+		int trayX = px + FRAME_MARGIN;
+		int trayY = py + HEADER_HEIGHT;
+		int trayW = pw - FRAME_MARGIN * 2;
+		int trayH = ph - HEADER_HEIGHT - FRAME_MARGIN;
+		graphics.fill(trayX, trayY, trayX + trayW, trayY + trayH, COL_TRAY_FILL);
+		graphics.renderOutline(trayX, trayY, trayW, trayH, COL_WOOD_SHADOW);
 
 		RewardsBridge rewards = mod.rewards();
-		int btnX = px + PANEL_PADDING;
-		int btnW = pw - PANEL_PADDING * 2;
-		int btnY = py + HEADER_HEIGHT + PANEL_PADDING;
+		int btnX = trayX + TRAY_PADDING;
+		int btnW = trayW - TRAY_PADDING * 2;
+		int btnY = trayY + TRAY_PADDING;
 		for (int i = 0; i < ROWS.length; i++) {
 			RowSpec row = ROWS[i];
 			int ry = btnY + i * (ROW_HEIGHT + ROW_GAP);
@@ -147,7 +186,8 @@ public final class GuildMembersRewardsPanel {
 			return true;
 		}
 
-		if (hit(mouseX, mouseY, px, py, pw, HEADER_HEIGHT)) {
+		int headerHitH = collapsed ? ph : HEADER_HEIGHT;
+		if (hit(mouseX, mouseY, px, py, pw, headerHitH)) {
 			if (config != null) {
 				config.guildMembersRewardsCollapsed = !config.guildMembersRewardsCollapsed;
 				config.save();
@@ -160,9 +200,9 @@ public final class GuildMembersRewardsPanel {
 		}
 
 		RewardsBridge rewards = mod.rewards();
-		int btnX = px + PANEL_PADDING;
-		int btnW = pw - PANEL_PADDING * 2;
-		int btnY = py + HEADER_HEIGHT + PANEL_PADDING;
+		int btnX = px + FRAME_MARGIN + TRAY_PADDING;
+		int btnW = pw - (FRAME_MARGIN + TRAY_PADDING) * 2;
+		int btnY = py + HEADER_HEIGHT + TRAY_PADDING;
 		for (int i = 0; i < ROWS.length; i++) {
 			RowSpec row = ROWS[i];
 			int ry = btnY + i * (ROW_HEIGHT + ROW_GAP);
@@ -179,29 +219,44 @@ public final class GuildMembersRewardsPanel {
 	}
 
 	private static void renderToggleButton(GuiGraphics graphics, Font font, int x, int y, int w, int h, String label, Boolean blocked, boolean hovered) {
-		int bg;
-		int border;
+		int outer;
+		int fill;
+		int hiBevel;
+		int loBevel;
 		String stateText;
+		int labelColor;
 		int stateColor;
-		int labelColor = (hovered && blocked != null) ? 0xFFFFFFFF : 0xFFD0D8D3;
 		if (blocked == null) {
-			bg = 0x14FFFFFF;
-			border = 0x26FFFFFF;
+			outer = COL_WOOD_SHADOW;
+			fill = 0xFF9C7E5E;
+			hiBevel = 0xFFB09170;
+			loBevel = 0xFF7B6047;
 			stateText = "...";
-			stateColor = 0xFF8F9B95;
+			labelColor = 0xFFF3E6D3;
+			stateColor = 0xFFE6D5BE;
 		} else if (blocked) {
-			bg = hovered ? 0x3DE05252 : 0x22E05252;
-			border = hovered ? 0xB3E05252 : 0x66E05252;
+			outer = COL_OUTER_BORDER;
+			fill = hovered ? 0xFF944742 : 0xFF7D3A36;
+			hiBevel = hovered ? 0xFFB25F5A : 0xFFA2544F;
+			loBevel = 0xFF522320;
 			stateText = "Opted Out";
-			stateColor = 0xFFFF6B6B;
+			labelColor = 0xFFF7EFE2;
+			stateColor = 0xFFFFB0B0;
 		} else {
-			bg = hovered ? 0x3D46C67E : 0x2446C67E;
-			border = hovered ? 0xB346C67E : 0x6646C67E;
+			outer = COL_OUTER_BORDER;
+			fill = hovered ? 0xFF4B8456 : 0xFF3E6F47;
+			hiBevel = hovered ? 0xFF69A474 : 0xFF599364;
+			loBevel = 0xFF284B2F;
 			stateText = "Opted In";
-			stateColor = 0xFF46C67E;
+			labelColor = 0xFFF7EFE2;
+			stateColor = 0xFFA0FFAD;
 		}
-		graphics.fill(x, y, x + w, y + h, bg);
-		graphics.renderOutline(x, y, w, h, border);
+		graphics.fill(x, y, x + w, y + h, fill);
+		graphics.renderOutline(x, y, w, h, outer);
+		graphics.fill(x + 1, y + 1, x + w - 1, y + 2, hiBevel);
+		graphics.fill(x + 1, y + 1, x + 2, y + h - 1, hiBevel);
+		graphics.fill(x + 1, y + h - 2, x + w - 1, y + h - 1, loBevel);
+		graphics.fill(x + w - 2, y + 1, x + w - 1, y + h - 1, loBevel);
 		int textY = y + (h - 8) / 2;
 		graphics.drawString(font, label, x + 5, textY, labelColor);
 		int stateW = font.width(stateText);
