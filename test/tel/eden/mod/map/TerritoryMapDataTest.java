@@ -282,6 +282,10 @@ class TerritoryMapDataTest {
 		assertEquals(1, hops.get("bridge"));
 		assertEquals(2, hops.get("goal"));
 		assertNull(hops.get("island"));
+		assertNull(TerritoryMapData.formatQueueTime(hops.get("detlas")));
+		assertEquals("2:00", TerritoryMapData.formatQueueTime(hops.get("bridge")));
+		assertEquals("3:00", TerritoryMapData.formatQueueTime(hops.get("goal")));
+		assertNull(TerritoryMapData.formatQueueTime(hops.get("island")));
 
 		assertTrue(TerritoryMapData.computeBestRouteHops(snap, "uuid-other", "Other").isEmpty());
 		assertTrue(TerritoryMapData.computeBestRouteHops(snap, "", "").isEmpty());

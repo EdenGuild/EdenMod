@@ -1781,10 +1781,9 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 			String info = timePart + (atk.queuerName().isEmpty() ? "" : " · " + atk.queuerName());
 			rows.add(new String[]{"Our attack", info, String.valueOf(ATTACK_RED)});
 		}
-		Integer queueHops = bestRouteHops.get(TerritoryMapData.normalizeTerritoryKey(t.name()));
-		if (queueHops != null) {
-			int queueCol = queueHops == 0 ? TerritoryManagementSession.COLOR_HQ : 0xFF55FFFF;
-			rows.add(new String[]{"Queue time", TerritoryManagementSession.formatTravelTime(queueHops), String.valueOf(queueCol)});
+		String queueTime = TerritoryMapData.formatQueueTime(bestRouteHops.get(TerritoryMapData.normalizeTerritoryKey(t.name())));
+		if (queueTime != null) {
+			rows.add(new String[]{"Queue time", queueTime, String.valueOf(0xFF55FFFF)});
 		}
 		String held = t.guild() != null && t.acquiredMs() > 0L ? TerritoryMapData.formatHeld(now - t.acquiredMs()) : "—";
 		rows.add(new String[]{"Held", held, String.valueOf(0xFFE8ECE9)});

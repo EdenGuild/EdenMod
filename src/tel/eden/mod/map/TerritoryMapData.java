@@ -992,6 +992,17 @@ public final class TerritoryMapData {
 		return Collections.unmodifiableMap(dist);
 	}
 
+	/**
+	 * Format attack queue time from HQ hop count (2:00 for 1 hop, 3:00 for 2 hops, etc.),
+	 * or null when on the player's own HQ ({@code hops <= 0}) or unreachable.
+	 */
+	public static String formatQueueTime(Integer hops) {
+		if (hops == null || hops <= 0) {
+			return null;
+		}
+		return (hops + 1) + ":00";
+	}
+
 	private static String getString(JsonObject obj, String key, String fallback) {
 		if (obj.has(key) && obj.get(key).isJsonPrimitive() && obj.get(key).getAsJsonPrimitive().isString()) {
 			return obj.get(key).getAsString();
