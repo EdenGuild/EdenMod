@@ -780,4 +780,44 @@ class TerritoryManagementSessionTest {
 		assertEquals(39_600L, TerritoryManagementSession.predictedTerritoryProduction(upgraded, apiTerr, ResourceType.ORE));
 		TerritoryManagementSession.clearRecentUpgradeChanges();
 	}
+
+	@Test
+	void testOptimisticUpgradeAddThenImmediateRemoveOverridesAddedState() {
+		TerritoryManagementSession.clearRecentUpgradeChanges();
+		long t0 = 80_000L;
+
+		// Quickly add 2 Resource Storage, 3 Efficient Resources, and 3 Resource Rate from 0.
+		TerritoryManagementSession.recordUpgradeChange("Detlas", "Larger Resource Storage", 0, 1, t0);
+		TerritoryManagementSession.recordUpgradeChange("Detlas", "Larger Resource Storage", 1, 2, t0 + 100L);
+		TerritoryManagementSession.recordUpgradeChange("Detlas", "Efficient Resources", 0, 1, t0 + 200L);
+		TerritoryManagementSession.recordUpgradeChange("Detlas", "Efficient Resources", 1, 2, t0 + 300L);
+		TerritoryManagementSession.recordUpgradeChange("Detlas", "Efficient Resources", 2, 3, t0 + 400L);
+		TerritoryManagementSession.recordUpgradeChange("Detlas", "Resource Rate", 0, 1, t0 + 500L);
+		TerritoryManagementSession.recordUpgradeChange("Detlas", "Resource Rate", 1, 2, t0 + 600L);
+		TerritoryManagementSession.recordUpgradeChange("Detlas", "Resource Rate", 2, 3, t0 + 700L);
+
+		// Immediately remove all of them back to 0 within the TTL window.
+		TerritoryManagementSession.recordUpgradeChange("Detlas", "Larger Resource Storage", 2, 1, t0 + 1_000L);
+		TerritoryManagementSession.recordUpgradeChange("Detlas", "Larger Resource Storage", 1, 0, t0 + 1_100L);
+		TerritoryManagementSession.recordUpgradeChange("Detlas", "Efficient Resources", 3, 2, t0 + 1_200L);
+		TerritoryManagementSession.recordUpgradeChange("Detlas", "Efficient Resources", 2, 1, t0 + 1_300L);
+		TerritoryManagementSession.recordUpgradeChange("Detlas", "Efficient Resources", 1, 0, t0 + 1_400L);
+		TerritoryManagementSession.recordUpgradeChange("Detlas", "Resource Rate", 3, 2, t0 + 1_500L);
+		TerritoryManagementSession.recordUpgradeChange("Detlas", "Resource Rate", 2, 1, t0 + 1_600L);
+		TerritoryManagementSession.recordUpgradeChange("Detlas", "Resource Rate", 1, 0, t0 + 1_700L);
+
+		// Stale server menu data still reporting 2/3/3 (or intermediate 1/2/2) must immediately show 0/0/0.
+		ManagedTerritory staleAdded = TerritoryManagementSession.parseTerritoryItem(0, "Detlas", List.of("- Larger Resource Storage [Lv. 2]", "- Efficient Resources [Lv. 3]", "- Resource Rate [Lv. 3]", "Left-Click to view territory"), false, null);
+		ManagedTerritory removedView = TerritoryManagementSession.applyRecentUpgradeChanges(staleAdded, t0 + 2_000L);
+		assertEquals(0, removedView.upgrades().getOrDefault("Larger Resource Storage", 0));
+		assertEquals(0, removedView.upgrades().getOrDefault("Efficient Resources", 0));
+		assertEquals(0, removedView.upgrades().getOrDefault("Resource Rate", 0));
+
+		// Once server catches up with 0/0/0, overrides drop and staleAdded is no longer overridden.
+		ManagedTerritory serverSyncedZero = TerritoryManagementSession.parseTerritoryItem(0, "Detlas", VIEW_LORE, false, null);
+		assertEquals(0, TerritoryManagementSession.applyRecentUpgradeChanges(serverSyncedZero, t0 + 3_000L).upgrades().size());
+		assertEquals(3, TerritoryManagementSession.applyRecentUpgradeChanges(staleAdded, t0 + 3_500L).upgrades().get("Efficient Resources"));
+
+		TerritoryManagementSession.clearRecentUpgradeChanges();
+	}
 }

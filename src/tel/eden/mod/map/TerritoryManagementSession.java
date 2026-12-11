@@ -292,7 +292,7 @@ public final class TerritoryManagementSession {
 	static final long RECENT_CHANGE_TTL_MS = 30_000L;
 	static final long RECENT_CAPTURE_TTL_MS = 120_000L;
 
-	private record PendingUpgradeChange(int fromLevel, int toLevel, long updatedAtMs) {
+	private record PendingUpgradeChange(Set<Integer> staleLevels, int toLevel, long updatedAtMs) {
 	}
 
 	private record RecentCapture(String name, long capturedAtMs) {
@@ -317,16 +317,22 @@ public final class TerritoryManagementSession {
 		String upKey = canonical != null && !canonical.isBlank() ? canonical : upgradeName.trim();
 		Map<String, PendingUpgradeChange> map = RECENT_UPGRADE_CHANGES.computeIfAbsent(key, ignored -> new HashMap<>());
 		PendingUpgradeChange existing = map.get(upKey);
-		int origin = existing != null && now - existing.updatedAtMs() <= RECENT_CHANGE_TTL_MS ? existing.fromLevel() : Math.max(0, fromLevel);
 		int target = Math.max(0, toLevel);
-		if (origin == target) {
+		Set<Integer> stale = new HashSet<>();
+		if (existing != null && now - existing.updatedAtMs() <= RECENT_CHANGE_TTL_MS) {
+			stale.addAll(existing.staleLevels());
+			stale.add(existing.toLevel());
+		}
+		stale.add(Math.max(0, fromLevel));
+		stale.remove(target);
+		if (stale.isEmpty()) {
 			map.remove(upKey);
 			if (map.isEmpty()) {
 				RECENT_UPGRADE_CHANGES.remove(key);
 			}
 			return;
 		}
-		map.put(upKey, new PendingUpgradeChange(origin, target, now));
+		map.put(upKey, new PendingUpgradeChange(Set.copyOf(stale), target, now));
 	}
 
 	public static void setPendingAppliedLoadout(TerritoryLoadout loadout) {
@@ -481,7 +487,7 @@ public final class TerritoryManagementSession {
 			Map.Entry<String, PendingUpgradeChange> entry = it.next();
 			PendingUpgradeChange change = entry.getValue();
 			int serverLevel = base.upgrades().getOrDefault(entry.getKey(), 0);
-			if (now - change.updatedAtMs() > RECENT_CHANGE_TTL_MS || serverLevel != change.fromLevel()) {
+			if (now - change.updatedAtMs() > RECENT_CHANGE_TTL_MS || serverLevel == change.toLevel() || !change.staleLevels().contains(serverLevel)) {
 				it.remove();
 			}
 		}
