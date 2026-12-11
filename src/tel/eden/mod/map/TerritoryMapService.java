@@ -44,8 +44,9 @@ import tel.eden.mod.net.TlsPolicy;
 
 /**
  * Fetches live territory data directly from the Wynncraft public API (with optional
- * Athena guild-color enrichment), caches snapshots for 15s, and maintains the rolling
- * multi-snapshot window used by {@link TerritoryTowerEstimator}.
+ * Athena guild-color enrichment), caches snapshots for 10s (aligned to the API's
+ * Age header), and maintains the rolling multi-snapshot window used by
+ * {@link TerritoryTowerEstimator}.
  */
 public final class TerritoryMapService {
 	private TerritoryMapService() {
@@ -59,8 +60,8 @@ public final class TerritoryMapService {
 	private static final String PLAYER_URL = "https://api.wynncraft.com/v3/player/";
 	private static final int HTTP_OK = 200;
 	private static final int HTTP_TOO_MANY_REQUESTS = 429;
-	private static final long TTL_MS = 15_000L;
-	private static final long MIN_POLL_MS = 5_000L;
+	private static final long TTL_MS = 10_000L;
+	private static final long MIN_POLL_MS = 2_000L;
 	private static final long ERROR_BACKOFF_MS = 15_000L;
 	private static final long MAX_RETRY_AFTER_MS = 60_000L;
 	// The request timeout stops at the response headers; a body that stalls mid-download would
@@ -80,7 +81,7 @@ public final class TerritoryMapService {
 	private static final int SEASON_ROWS = 25;
 	private static final int MAX_RESPONSE_BYTES = 4 * 1024 * 1024;
 	private static final long MAX_CACHE_BYTES = MAX_RESPONSE_BYTES * 2L;
-	private static final int MAX_SNAPSHOTS = 8;
+	private static final int MAX_SNAPSHOTS = 20;
 	private static final long WARM_WINDOW_MS = 10L * 60_000L;
 	private static final Gson GSON = new Gson();
 
@@ -89,7 +90,7 @@ public final class TerritoryMapService {
 	private record Reading(String ownerUuid, long acquiredMs, boolean hq, String defence, Map<ResourceType, MapResource> resources) {
 	}
 
-	private record ObservationSnapshot(long totalKey, double phase, Map<String, Reading> byName) {
+	private record ObservationSnapshot(long totalKey, double phase, long capturedAtMs, Map<String, Reading> byName) {
 	}
 
 	record PlayerGuild(String uuid, String name) {
@@ -292,7 +293,7 @@ public final class TerritoryMapService {
 		if (!force && now < nextAllowedFetchAtMs) {
 			return;
 		}
-		if (!force && snapshot != null && now - lastSuccessAtMs < TTL_MS) {
+		if (!force && nextAllowedFetchAtMs == 0L && snapshot != null && now - lastSuccessAtMs < TTL_MS) {
 			return;
 		}
 		if (!force && now - lastAttemptAtMs < MIN_POLL_MS) {
@@ -319,17 +320,21 @@ public final class TerritoryMapService {
 					return null;
 				}
 				String body = readUtf8Bounded(bodyStream, MAX_RESPONSE_BYTES);
+				long nowMs = System.currentTimeMillis();
+				long ageSeconds = parseCacheAgeSeconds(wynnResp.headers().firstValue("Age").orElse(null));
+				long capturedAtMs = ageSeconds >= 0L ? nowMs - ageSeconds * 1000L : nowMs;
+				long nextDelayMs = ageSeconds >= 0L ? Math.max(2_000L, (10L - ageSeconds + 1L) * 1000L) : TTL_MS;
 				Map<String, String> colors = maybeColors.orElse(guildColors);
 				if (maybeColors.isPresent()) {
 					guildColors = maybeColors.get();
-					lastAthenaSuccessAtMs = System.currentTimeMillis();
+					lastAthenaSuccessAtMs = nowMs;
 				}
 				List<MapTerritory> territories = TerritoryMapData.parseWynnTerritoryList(body, colors);
 				if (territories.isEmpty()) {
 					markFailure("Wynncraft API returned no territories", ERROR_BACKOFF_MS);
 					return null;
 				}
-				publishSnapshot(territories);
+				publishSnapshot(territories, capturedAtMs, nextDelayMs);
 				Path cachePath = cacheFilePath();
 				if (cachePath != null) {
 					final long savedAt = lastSuccessAtMs;
@@ -435,7 +440,19 @@ public final class TerritoryMapService {
 		}
 	}
 
-	private static void publishSnapshot(List<MapTerritory> territories) {
+	private static long parseCacheAgeSeconds(String header) {
+		if (header == null || header.isBlank()) {
+			return -1L;
+		}
+		try {
+			long age = Long.parseLong(header.trim());
+			return (age >= 0L && age <= 10L) ? age : -1L;
+		} catch (NumberFormatException ignored) {
+			return -1L;
+		}
+	}
+
+	private static void publishSnapshot(List<MapTerritory> territories, long capturedAtMs, long nextDelayMs) {
 		Map<String, MapTerritory> byName = new HashMap<>(territories.size() * 2);
 		for (MapTerritory t : territories) {
 			byName.put(t.name(), t);
@@ -444,12 +461,12 @@ public final class TerritoryMapService {
 		Map<String, TowerEstimate> towers;
 		long now = System.currentTimeMillis();
 		synchronized (STATE_LOCK) {
-			rememberSnapshotLocked(territories);
+			rememberSnapshotLocked(territories, capturedAtMs);
 			towers = cachedTowersLocked(territories, unmodifiableByName);
 			snapshot = new TerritoryMapSnapshot(now, false, territories, unmodifiableByName, towers);
 		}
 		lastSuccessAtMs = now;
-		nextAllowedFetchAtMs = 0L;
+		nextAllowedFetchAtMs = now + nextDelayMs;
 		lastError = "";
 	}
 
@@ -478,7 +495,7 @@ public final class TerritoryMapService {
 		}
 	}
 
-	private static void rememberSnapshotLocked(List<MapTerritory> territories) {
+	private static void rememberSnapshotLocked(List<MapTerritory> territories, long capturedAtMs) {
 		long total = 0L;
 		for (MapTerritory t : territories) {
 			for (MapResource r : t.resources().values()) {
@@ -497,7 +514,7 @@ public final class TerritoryMapService {
 		for (MapTerritory t : territories) {
 			byName.put(t.name(), new Reading(t.guild() != null ? t.guild().uuid() : null, t.acquiredMs(), t.hq(), t.defence(), t.resources()));
 		}
-		SNAPSHOTS.addLast(new ObservationSnapshot(total, phase, Collections.unmodifiableMap(byName)));
+		SNAPSHOTS.addLast(new ObservationSnapshot(total, phase, capturedAtMs, Collections.unmodifiableMap(byName)));
 		while (SNAPSHOTS.size() > MAX_SNAPSHOTS) {
 			SNAPSHOTS.removeFirst();
 		}
@@ -520,7 +537,7 @@ public final class TerritoryMapService {
 				for (ObservationSnapshot snap : SNAPSHOTS) {
 					Reading past = snap.byName().get(t.name());
 					if (past != null && java.util.Objects.equals(past.ownerUuid(), ownerUuid) && past.acquiredMs() == t.acquiredMs() && past.hq() == t.hq() && java.util.Objects.equals(past.defence(), t.defence())) {
-						obs.add(new TowerObservation(snap.phase(), past.resources()));
+						obs.add(new TowerObservation(snap.phase(), snap.capturedAtMs(), past.resources()));
 					}
 				}
 				towers.put(t.name(), TerritoryTowerEstimator.estimateTower(t, byName, obs));

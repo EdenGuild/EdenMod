@@ -25,6 +25,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import tel.eden.mod.EdenModClient;
 import tel.eden.mod.config.BridgeConfig;
+import tel.eden.mod.gui.GuildMembersRewardsPanel;
 import tel.eden.mod.gui.TerritoryMenuPanel;
 import tel.eden.mod.gui.TerritoryUpgradeGuideOverlay;
 import tel.eden.mod.raid.RaidGambitSafety;
@@ -307,10 +308,13 @@ public abstract class AbstractContainerScreenMixin {
 
 			edenmod$skipBtnVisible = false;
 			EdenModClient edenMod = EdenModClient.instance();
+			String title = edenmod$title();
+			AbstractContainerMenu menu = getMenu();
+			if (mc != null && mc.font != null && GuildMembersRewardsPanel.shouldShow(edenMod, title, menu)) {
+				GuildMembersRewardsPanel.render((Screen) (Object) this, graphics, mc.font, this.leftPos, this.topPos, this.imageWidth, mouseX, mouseY, edenMod);
+			}
 			BridgeConfig config = edenMod != null ? edenMod.config() : null;
 			if (edenMod != null && !edenMod.isObserver() && config != null && config.presetsEnabled() && mc != null && mc.font != null) {
-				String title = edenmod$title();
-				AbstractContainerMenu menu = getMenu();
 				if (!edenmod$checkAllowedEcoContainer(title, menu)) {
 					return;
 				}
@@ -560,6 +564,7 @@ public abstract class AbstractContainerScreenMixin {
 	@Inject(method = "removed", at = @At("TAIL"))
 	private void edenmod$onContainerScreenRemoved(CallbackInfo ci) {
 		TerritoryMenuPanel.closeDropdown();
+		GuildMembersRewardsPanel.onScreenClosed();
 		RaidGambitSafety.clearPopupWarning();
 		edenmod$cachedUpgrades = null;
 		edenmod$upgradesDirty = true;
@@ -579,10 +584,14 @@ public abstract class AbstractContainerScreenMixin {
 	@Inject(method = "mouseClicked", at = @At("HEAD"), cancellable = true)
 	private void edenmod$onMouseClicked(MouseButtonEvent event, boolean bl, CallbackInfoReturnable<Boolean> cir) {
 		EdenModClient edenMod = EdenModClient.instance();
+		String title = edenmod$title();
+		AbstractContainerMenu menu = getMenu();
+		if (GuildMembersRewardsPanel.shouldShow(edenMod, title, menu) && GuildMembersRewardsPanel.handleMouseClick((Screen) (Object) this, this.leftPos, this.topPos, this.imageWidth, event.x(), event.y(), event.button(), edenMod)) {
+			cir.setReturnValue(true);
+			return;
+		}
 		BridgeConfig config = edenMod != null ? edenMod.config() : null;
 		if (edenMod != null && !edenMod.isObserver() && config != null && config.presetsEnabled()) {
-			String title = edenmod$title();
-			AbstractContainerMenu menu = getMenu();
 			if (edenmod$checkAllowedEcoContainer(title, menu)) {
 				boolean isTerritoryMap = title.contains("Territories") || title.equalsIgnoreCase("Territories");
 				boolean isLoadoutsMenu = title.contains("Territory Loadouts") || title.equalsIgnoreCase("Loadouts");
