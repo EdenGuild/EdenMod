@@ -311,8 +311,8 @@ class TerritoryMapDataTest {
 		// - HQ -> OwnMid -> GoalViaOwn (2 hops via own intermediate): 4000 (own intermediate excluded)
 		// - HQ -> TargetMid -> TargetDeep (2 hops via target's own territory): 4000 (target guild excluded)
 		// - HQ -> FreeMid -> GoalViaFree (2 hops via unclaimed intermediate): 4000 (unclaimed not taxed)
-		// - HQ -> ThirdA -> ThirdB -> MultiGoal (3 hops via 2 third-party) vs HQ -> OwnMid -> ThirdB -> MultiGoal (3 hops via 1 third-party): picks 1 taxed -> 6800
-		MapTerritory hq = new MapTerritory("HQ", eden, 0L, true, 0, 0, 10, 10, Map.of(), List.of("AdjTarget", "ThirdMid", "OwnMid", "TargetMid", "FreeMid", "ThirdA"), null, null, List.of());
+		// - HQ -> ThirdA -> ThirdB -> MultiGoal (3 hops via 2 third-party) vs HQ -> OwnMid -> ThirdB -> MultiGoal: plain BFS picks first shortest-hop path regardless of tax -> 11560
+		MapTerritory hq = new MapTerritory("HQ", eden, 0L, true, 0, 0, 10, 10, Map.of(), List.of("AdjTarget", "ThirdMid", "ThirdA", "OwnMid", "TargetMid", "FreeMid"), null, null, List.of());
 		MapTerritory extra = new MapTerritory("Extra", eden, 0L, false, 0, 0, 10, 10, Map.of(), List.of(), null, null, List.of());
 		MapTerritory ownAdj = new MapTerritory("OwnAdj", eden, 0L, false, 0, 0, 10, 10, Map.of(), List.of("HQ"), null, null, List.of());
 		MapTerritory adjTarget = new MapTerritory("AdjTarget", targetGuild, 0L, false, 0, 0, 10, 10, Map.of(), List.of("HQ"), null, null, List.of());
@@ -340,10 +340,26 @@ class TerritoryMapDataTest {
 		assertEquals(4_000L, TerritoryMapData.computeBestRouteQueueCost(info, goalViaOwn));
 		assertEquals(4_000L, TerritoryMapData.computeBestRouteQueueCost(info, targetDeep));
 		assertEquals(4_000L, TerritoryMapData.computeBestRouteQueueCost(info, goalViaFree));
-		assertEquals(6_800L, TerritoryMapData.computeBestRouteQueueCost(info, multiGoal));
+		assertEquals(11_560L, TerritoryMapData.computeBestRouteQueueCost(info, multiGoal));
 
 		assertEquals("6,800 Emeralds", TerritoryMapData.formatQueueCost(6_800L));
 		assertEquals("Free", TerritoryMapData.formatQueueCost(0L));
 		assertNull(TerritoryMapData.formatQueueCost(null));
+
+		TerritoryMapData.QueueCostBreakdown goalBd = TerritoryMapData.computeBestRouteQueueCostBreakdown(info, goal);
+		assertNotNull(goalBd);
+		assertEquals(6_800L, goalBd.totalCost());
+		assertEquals(4_000, goalBd.baseCost());
+		assertEquals(4, goalBd.ownedTerritories());
+		assertEquals(2, goalBd.hops());
+		assertEquals(List.of("ThirdMid [THD]"), goalBd.taxedTerritories());
+
+		TerritoryMapData.QueueCostBreakdown multiBd = TerritoryMapData.computeBestRouteQueueCostBreakdown(info, multiGoal);
+		assertNotNull(multiBd);
+		assertEquals(List.of("ThirdA [THD]", "ThirdB [THD]"), multiBd.taxedTerritories());
+
+		TerritoryMapData.QueueCostBreakdown adjBd = TerritoryMapData.computeBestRouteQueueCostBreakdown(info, adjTarget);
+		assertNotNull(adjBd);
+		assertTrue(adjBd.taxedTerritories().isEmpty());
 	}
 }

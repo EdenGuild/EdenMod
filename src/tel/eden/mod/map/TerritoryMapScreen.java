@@ -36,6 +36,7 @@ import tel.eden.mod.map.TerritoryMapData.MapGuild;
 import tel.eden.mod.map.TerritoryMapData.MapResource;
 import tel.eden.mod.map.TerritoryMapData.MapSeason;
 import tel.eden.mod.map.TerritoryMapData.MapTerritory;
+import tel.eden.mod.map.TerritoryMapData.QueueCostBreakdown;
 import tel.eden.mod.map.TerritoryMapData.ResourceType;
 import tel.eden.mod.map.TerritoryMapData.SeasonStanding;
 import tel.eden.mod.map.TerritoryMapData.SpatialGrid;
@@ -210,7 +211,8 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 	private Map<String, ActiveAttack> attacksByTerr = Map.of();
 	private Map<String, MapTerritory> byNormalizedName = Map.of();
 	private BestRouteInfo bestRouteInfo = BestRouteInfo.EMPTY;
-	private final Map<String, Long> cachedQueueCosts = new HashMap<>();
+	private final Map<String, QueueCostBreakdown> cachedQueueCosts = new HashMap<>();
+	private List<String> inspectTooltipLines = null;
 	private String bestRouteGuildKey = "";
 	private TerritoryMapSnapshot bestRouteSnapshot = null;
 	private int[] resourceCountsAll = new int[ResourceType.values().length];
@@ -829,6 +831,7 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 		// Chrome: toolbar, leaderboard, zoom buttons, status bar, inspect panel, hover card, dropdowns
 		uiClickTargets.clear();
 		inspectClickTargets.clear();
+		inspectTooltipLines = null;
 		renderToolbar(g, mouseX, mouseY, territories);
 		renderLeaderboard(g, mouseX, mouseY, territories, now);
 		renderZoomButtons(g, mouseX, mouseY);
@@ -852,6 +855,8 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 		}
 		if (hoveredHead != null) {
 			renderHeadTooltip(g, mouseX, mouseY, hoveredHead);
+		} else if (inspectTooltipLines != null && !colorMenuOpen && !(searchOpen && !searchOptions.isEmpty())) {
+			renderCostBreakdownTooltip(g, mouseX, mouseY, inspectTooltipLines);
 		} else if (hovered != null && !isMouseOverChrome(mouseX, mouseY, selected != null)) {
 			renderHoverCard(g, mouseX, mouseY, hovered, now, attackFor(hovered));
 		}
@@ -1428,6 +1433,68 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 		return x + w + 4;
 	}
 
+	private void renderCostBreakdownTooltip(GuiGraphics g, int mouseX, int mouseY, List<String> lines) {
+		int maxW = 0;
+		for (String line : lines) {
+			maxW = Math.max(maxW, this.font.width(line));
+		}
+		int w = maxW + 14;
+		int h = 10 + lines.size() * 11;
+		int left = mouseX - w - 12;
+		if (left < 8) {
+			left = mouseX + 12;
+		}
+		if (left + w > this.width - 8) {
+			left = Math.max(8, this.width - w - 8);
+		}
+		int top = mouseY + 12;
+		if (top + h > this.height - 8) {
+			top = Math.max(8, this.height - h - 8);
+		}
+		g.fill(left, top, left + w, top + h, 0xEE0B100D);
+		drawRectOutline(g, left, top, left + w, top + h, 1, PANEL_BORDER);
+		int ry = top + 6;
+		for (int i = 0; i < lines.size(); i++) {
+			String line = lines.get(i);
+			int color;
+			if (i == 0) {
+				color = 0xFFFFFFFF;
+			} else if (line.startsWith("Total: ")) {
+				color = BRAND_GREEN;
+			} else if (line.startsWith("Base (")) {
+				color = 0xFFE8ECE9;
+			} else if (line.startsWith("  • ")) {
+				color = GOLD_COLOR;
+			} else {
+				color = 0xFFB0B8B3;
+			}
+			g.drawString(this.font, line, left + 7, ry, color, false);
+			ry += 11;
+		}
+	}
+
+	private static List<String> buildCostBreakdownLines(QueueCostBreakdown b) {
+		List<String> lines = new ArrayList<>();
+		lines.add("Cost Breakdown");
+		lines.add("Base (" + b.ownedTerritories() + " owned): " + TerritoryMapData.formatQueueCost((long) b.baseCost()));
+		if (b.taxedTerritories().isEmpty()) {
+			lines.add("Route tax: None (0 taxed hops)");
+		} else {
+			int taxedCount = b.taxedTerritories().size();
+			String mult = String.format(Locale.US, "%.2f", Math.pow(1.7d, taxedCount));
+			lines.add("Route tax (" + taxedCount + " × 70%): ×" + mult);
+			int shown = Math.min(taxedCount, 8);
+			for (int i = 0; i < shown; i++) {
+				lines.add("  • " + b.taxedTerritories().get(i));
+			}
+			if (taxedCount > shown) {
+				lines.add("  +" + (taxedCount - shown) + " more");
+			}
+		}
+		lines.add("Total: " + TerritoryMapData.formatQueueCost(b.totalCost()));
+		return lines;
+	}
+
 	private void renderHeadTooltip(GuiGraphics g, int mouseX, int mouseY, MapHeadBox box) {
 		int maxW = 0;
 		for (String line : box.lines()) {
@@ -1564,8 +1631,20 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 
 		for (String[] row : buildStatRows(t, now, atk)) {
 			int ry = cy[0];
+			boolean isCostRow = "Cost".equals(row[0]);
 			drawOps.add(() -> {
 				int dy = y + 36 + ry - inspectScroll;
+				if (isCostRow) {
+					int rowTop = Math.max(clipTop, dy - 1);
+					int rowBottom = Math.min(clipBottom[0], dy + 10);
+					if (rowTop < rowBottom && mouseX >= x + 6 && mouseX <= x + 8 + innerW + 2 && mouseY >= rowTop && mouseY <= rowBottom) {
+						g.fill(x + 6, dy - 1, x + 8 + innerW + 2, dy + 10, 0x16FFFFFF);
+						QueueCostBreakdown breakdown = queueCostBreakdownFor(t);
+						if (breakdown != null) {
+							inspectTooltipLines = buildCostBreakdownLines(breakdown);
+						}
+					}
+				}
 				g.drawString(this.font, row[0], x + 8, dy, 0xFF8C948E, false);
 				int vw = this.font.width(row[1]);
 				g.drawString(this.font, row[1], x + 8 + innerW - vw, dy, Integer.parseInt(row[2]), false);
@@ -1777,14 +1856,14 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 		}
 	}
 
-	private Long queueCostFor(MapTerritory t) {
+	private QueueCostBreakdown queueCostBreakdownFor(MapTerritory t) {
 		String key = TerritoryMapData.normalizeTerritoryKey(t.name());
 		if (cachedQueueCosts.containsKey(key)) {
 			return cachedQueueCosts.get(key);
 		}
-		Long cost = TerritoryMapData.computeBestRouteQueueCost(bestRouteInfo, t);
-		cachedQueueCosts.put(key, cost);
-		return cost;
+		QueueCostBreakdown breakdown = TerritoryMapData.computeBestRouteQueueCostBreakdown(bestRouteInfo, t);
+		cachedQueueCosts.put(key, breakdown);
+		return breakdown;
 	}
 
 	private List<String[]> buildStatRows(MapTerritory t, long now, ActiveAttack atk) {
@@ -1808,11 +1887,12 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 
 		String queueTime = TerritoryMapData.formatQueueTime(bestRouteInfo.hops().get(TerritoryMapData.normalizeTerritoryKey(t.name())));
 		if (queueTime != null) {
-			rows.add(new String[]{"Queue time", queueTime, String.valueOf(0xFF55FFFF)});
+			rows.add(new String[]{"Attack", queueTime, String.valueOf(0xFF55FFFF)});
 		}
-		String queueCost = TerritoryMapData.formatQueueCost(queueCostFor(t));
+		QueueCostBreakdown breakdown = queueCostBreakdownFor(t);
+		String queueCost = breakdown != null ? TerritoryMapData.formatQueueCost(breakdown.totalCost()) : null;
 		if (queueCost != null) {
-			rows.add(new String[]{"Queue cost", queueCost, String.valueOf(BRAND_GREEN)});
+			rows.add(new String[]{"Cost", queueCost, String.valueOf(BRAND_GREEN)});
 		}
 		return rows;
 	}
