@@ -820,4 +820,34 @@ class TerritoryManagementSessionTest {
 
 		TerritoryManagementSession.clearRecentUpgradeChanges();
 	}
+
+	@Test
+	void testExternalManageReturnsToTerritoryMapInsteadOfManageScreen() {
+		TerritoryManageMapScreen.resetSavedState();
+		long t0 = 100_000L;
+
+		// Opening a territory from TerritoryMapScreen arms return-to-map mode.
+		TerritoryManageMapScreen.armExternalManageFallback("Detlas", false);
+		assertTrue(TerritoryManageMapScreen.isReturnToTerritoryMapActiveForTesting());
+		assertTrue(TerritoryManageMapScreen.shouldReturnToTerritoryMap(t0));
+
+		// Transitioning into <Territory>: Manage / Bonuses and brief null gaps keeps return-to-map active.
+		TerritoryManageMapScreen.onScreenTransition(false, true, false, t0 + 100L);
+		TerritoryManageMapScreen.onScreenTransition(false, false, true, t0 + 200L);
+		TerritoryManageMapScreen.onScreenTransition(false, true, false, t0 + 300L);
+		assertTrue(TerritoryManageMapScreen.shouldReturnToTerritoryMap(t0 + 400L));
+
+		// Closing past grace window clears return-to-map state.
+		TerritoryManageMapScreen.onScreenTransition(false, false, true, t0 + 500L);
+		assertFalse(TerritoryManageMapScreen.shouldReturnToTerritoryMap(t0 + 4_000L));
+		assertFalse(TerritoryManageMapScreen.isReturnToTerritoryMapActiveForTesting());
+
+		// Clicking Territories manually inside Guild Manage clears return-to-map mode so normal management opens.
+		TerritoryManageMapScreen.armExternalManageFallback("Detlas", false);
+		assertTrue(TerritoryManageMapScreen.isReturnToTerritoryMapActiveForTesting());
+		TerritoryManageMapScreen.onManageMenuTerritoryClick(false);
+		assertFalse(TerritoryManageMapScreen.isReturnToTerritoryMapActiveForTesting());
+
+		TerritoryManageMapScreen.resetSavedState();
+	}
 }

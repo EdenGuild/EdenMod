@@ -23,6 +23,7 @@ import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.game.ServerboundContainerClosePacket;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.ClickType;
 import net.minecraft.world.inventory.Slot;
@@ -124,6 +125,9 @@ public final class TerritoryManageMapScreen extends Screen implements EdenBackdr
 	private static boolean pendingExtSentMenuOpen = false;
 	private static boolean pendingExtClickedGuildSlot = false;
 	private static boolean pendingExtClickedTerrSlot = false;
+	private static boolean returnToTerritoryMapActive = false;
+	private static long returnToTerritoryMapClosedAtMs = 0L;
+	private static long returnToTerritoryMapBackDeadlineMs = 0L;
 
 	public static void noteShiftClick() {
 		lastShiftClickMs = System.currentTimeMillis();
@@ -146,6 +150,13 @@ public final class TerritoryManageMapScreen extends Screen implements EdenBackdr
 		clearShiftBypassState();
 		clearBackRedirectState();
 		clearExternalManageFallback();
+		clearReturnToTerritoryMapState();
+	}
+
+	private static void clearReturnToTerritoryMapState() {
+		returnToTerritoryMapActive = false;
+		returnToTerritoryMapClosedAtMs = 0L;
+		returnToTerritoryMapBackDeadlineMs = 0L;
 	}
 
 	private static void clearShiftBypassState() {
@@ -180,9 +191,11 @@ public final class TerritoryManageMapScreen extends Screen implements EdenBackdr
 		long now = System.currentTimeMillis();
 		if (sessionClosedAtMs > 0L && now - sessionClosedAtMs > SESSION_NULL_GRACE_MS && now > backRedirectDeadlineMs) {
 			clearBackRedirectState();
-			return;
 		}
-		if (!customScreenSessionActive || menu == null || slot == null || !slot.hasItem() || !TerritoryContainerScanner.isContainerSlot(menu, slot)) {
+		if (returnToTerritoryMapClosedAtMs > 0L && now - returnToTerritoryMapClosedAtMs > SESSION_NULL_GRACE_MS && now > returnToTerritoryMapBackDeadlineMs) {
+			clearReturnToTerritoryMapState();
+		}
+		if (menu == null || slot == null || !slot.hasItem() || !TerritoryContainerScanner.isContainerSlot(menu, slot)) {
 			return;
 		}
 		// Never boomerang back into Territories when clicking Back inside <Guild>: Manage itself.
@@ -191,8 +204,13 @@ public final class TerritoryManageMapScreen extends Screen implements EdenBackdr
 		}
 		String clean = TerritoryManagementSession.cleanHoverName(slot.getItem().getHoverName().getString());
 		if (isBackSlotName(clean)) {
-			backRedirectDeadlineMs = now + BACK_REDIRECT_TIMEOUT_MS;
-			backRedirectLastContainerId = -1;
+			if (customScreenSessionActive) {
+				backRedirectDeadlineMs = now + BACK_REDIRECT_TIMEOUT_MS;
+				backRedirectLastContainerId = -1;
+			}
+			if (returnToTerritoryMapActive && (pendingExtTarget == null || !pendingExtSentMenuOpen)) {
+				returnToTerritoryMapBackDeadlineMs = now + BACK_REDIRECT_TIMEOUT_MS;
+			}
 		}
 	}
 
@@ -202,6 +220,26 @@ public final class TerritoryManageMapScreen extends Screen implements EdenBackdr
 	}
 
 	static void onScreenTransition(boolean isManageScreen, boolean isContainerScreen, boolean isNullScreen, long now) {
+		if (returnToTerritoryMapActive) {
+			if (isContainerScreen) {
+				if (returnToTerritoryMapClosedAtMs > 0L && now - returnToTerritoryMapClosedAtMs > SESSION_NULL_GRACE_MS) {
+					clearReturnToTerritoryMapState();
+				} else {
+					returnToTerritoryMapClosedAtMs = 0L;
+				}
+			} else if (isNullScreen) {
+				if (returnToTerritoryMapClosedAtMs == 0L) {
+					returnToTerritoryMapClosedAtMs = now;
+				}
+			} else if (isManageScreen) {
+				if (pendingExtTarget == null || !pendingExtSentMenuOpen) {
+					clearReturnToTerritoryMapState();
+				}
+				returnToTerritoryMapClosedAtMs = 0L;
+			} else if (pendingExtTarget == null) {
+				clearReturnToTerritoryMapState();
+			}
+		}
 		if (shiftBypassSessionActive) {
 			if (isContainerScreen) {
 				if (shiftBypassClosedAtMs > 0L && now - shiftBypassClosedAtMs > SESSION_NULL_GRACE_MS) {
@@ -245,7 +283,7 @@ public final class TerritoryManageMapScreen extends Screen implements EdenBackdr
 
 	/** Auto-click Territories (slot 14) on Guild Manage so Back returns to this screen like Wynntils. */
 	public static void onBackRedirectContainerContent(Minecraft mc, int containerId, List<ItemStack> items) {
-		if (backRedirectDeadlineMs == 0L || items == null) {
+		if ((backRedirectDeadlineMs == 0L && returnToTerritoryMapBackDeadlineMs == 0L) || items == null) {
 			return;
 		}
 		if (TERRITORY_MANAGEMENT_SLOT < items.size() && handleBackRedirectSlot(mc, containerId, TERRITORY_MANAGEMENT_SLOT, items.get(TERRITORY_MANAGEMENT_SLOT))) {
@@ -264,10 +302,29 @@ public final class TerritoryManageMapScreen extends Screen implements EdenBackdr
 	}
 
 	private static boolean handleBackRedirectSlot(Minecraft mc, int containerId, int slot, ItemStack stack) {
-		if (backRedirectDeadlineMs == 0L || mc == null || mc.player == null || mc.gameMode == null) {
+		if ((backRedirectDeadlineMs == 0L && returnToTerritoryMapBackDeadlineMs == 0L) || mc == null || mc.player == null || mc.gameMode == null) {
 			return false;
 		}
-		if (System.currentTimeMillis() > backRedirectDeadlineMs) {
+		long now = System.currentTimeMillis();
+		if (returnToTerritoryMapBackDeadlineMs > 0L) {
+			if (now > returnToTerritoryMapBackDeadlineMs) {
+				returnToTerritoryMapBackDeadlineMs = 0L;
+			} else if ((slot == TERRITORY_MANAGEMENT_SLOT && stackContains(stack, "territories")) || (slot == GUILD_MANAGEMENT_SLOT && stackContains(stack, "guild"))) {
+				EdenModClient mod = EdenModClient.instance();
+				if (mod != null && !mod.isObserver()) {
+					clearReturnToTerritoryMapState();
+					clearExternalManageFallback();
+					clearBackRedirectState();
+					closeServerContainerSilently(mc, containerId);
+					mc.setScreen(new TerritoryMapScreen(null, mod));
+					return true;
+				}
+			}
+		}
+		if (backRedirectDeadlineMs == 0L) {
+			return false;
+		}
+		if (now > backRedirectDeadlineMs) {
 			backRedirectDeadlineMs = 0L;
 			backRedirectLastContainerId = -1;
 			return false;
@@ -324,6 +381,9 @@ public final class TerritoryManageMapScreen extends Screen implements EdenBackdr
 		}
 		clearBackRedirectState();
 		long now = System.currentTimeMillis();
+		returnToTerritoryMapActive = true;
+		returnToTerritoryMapClosedAtMs = 0L;
+		returnToTerritoryMapBackDeadlineMs = 0L;
 		pendingExtTarget = targetName;
 		pendingExtTriggerAtMs = now + (immediate ? 0L : EXT_MANAGE_DELAY_MS);
 		pendingExtDeadlineMs = now + EXT_MANAGE_TIMEOUT_MS;
@@ -417,10 +477,31 @@ public final class TerritoryManageMapScreen extends Screen implements EdenBackdr
 		return WYNNTILS_SCREEN_CLASS.equals(incoming.getClass().getName());
 	}
 
+	private static void closeServerContainerSilently(Minecraft mc, int containerId) {
+		if (mc == null || mc.player == null) {
+			return;
+		}
+		if (containerId > 0 && mc.getConnection() != null) {
+			mc.getConnection().send(new ServerboundContainerClosePacket(containerId));
+		}
+		mc.player.containerMenu = mc.player.inventoryMenu;
+	}
+
+	static boolean shouldReturnToTerritoryMap(long now) {
+		if (!returnToTerritoryMapActive) {
+			return false;
+		}
+		if (returnToTerritoryMapClosedAtMs > 0L && now - returnToTerritoryMapClosedAtMs > SESSION_NULL_GRACE_MS) {
+			clearReturnToTerritoryMapState();
+			return false;
+		}
+		return pendingExtTarget == null || !pendingExtSentMenuOpen;
+	}
+
 	/** Return a replacement management screen when enabled (unless bypassed via Shift). */
 	public static Screen interceptScreen(Minecraft mc, Screen incoming) {
 		EdenModClient mod = EdenModClient.instance();
-		if (mod == null || mod.isObserver() || mod.config() == null || !mod.config().customTerritoryManagementScreen) {
+		if (mod == null || mod.isObserver() || mod.config() == null) {
 			return null;
 		}
 		if (!(incoming instanceof AbstractContainerScreen<?> cs)) {
@@ -432,6 +513,16 @@ public final class TerritoryManageMapScreen extends Screen implements EdenBackdr
 			return null;
 		}
 		long now = System.currentTimeMillis();
+		if (shouldReturnToTerritoryMap(now)) {
+			clearReturnToTerritoryMapState();
+			clearExternalManageFallback();
+			clearBackRedirectState();
+			closeServerContainerSilently(mc, cs.getMenu().containerId);
+			return new TerritoryMapScreen(null, mod);
+		}
+		if (!mod.config().customTerritoryManagementScreen) {
+			return null;
+		}
 		if (shouldBypassManagementScreen(consumeShiftBypass(mc), now)) {
 			return null;
 		}
@@ -467,7 +558,12 @@ public final class TerritoryManageMapScreen extends Screen implements EdenBackdr
 		return shiftBypassSessionActive;
 	}
 
+	static boolean isReturnToTerritoryMapActiveForTesting() {
+		return returnToTerritoryMapActive;
+	}
+
 	static void onManageMenuTerritoryClick(boolean shiftClick) {
+		clearReturnToTerritoryMapState();
 		if (!shiftClick) {
 			clearShiftBypassState();
 			lastShiftClickMs = 0L;
