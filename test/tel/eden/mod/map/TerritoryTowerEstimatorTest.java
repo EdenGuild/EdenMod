@@ -103,7 +103,7 @@ class TerritoryTowerEstimatorTest {
 	void lateMinuteTenSecondDeltaEstimatesWithoutEarlyReadings() {
 		Map<ResourceType, MapResource> r1 = heldResources(46.0, 12000, 8400, 4800, 15600, 300);
 		Map<ResourceType, MapResource> r2 = heldResources(56.0, 12000, 8400, 4800, 15600, 300);
-		MapTerritory t = new MapTerritory("Late", GUILD, 100L, false, 0, 0, 10, 10, r2, List.of(), "VERY_LOW", "HIGH", List.of());
+		MapTerritory t = new MapTerritory("Late", GUILD, 100L, false, 0, 0, 10, 10, r2, List.of(), "VERY_LOW", "MEDIUM", List.of());
 
 		TowerEstimate est = TerritoryTowerEstimator.estimateTower(t, Map.of("Late", t), List.of(new TowerObservation(46.0, 1_046_000L, r1), new TowerObservation(56.0, 1_056_000L, r2)));
 		assertTrue(est.estimated());
@@ -145,7 +145,7 @@ class TerritoryTowerEstimatorTest {
 			r1.put(m, new MapResource(m1.base(), m1.generation(), m1.stored() + 200, m1.limit()));
 			r2.put(m, new MapResource(m2.base(), m2.generation(), m2.stored() + 200, m2.limit()));
 		}
-		MapTerritory t = new MapTerritory("Carry", GUILD, 100L, false, 0, 0, 10, 10, r2, List.of(), "VERY_LOW", "HIGH", List.of());
+		MapTerritory t = new MapTerritory("Carry", GUILD, 100L, false, 0, 0, 10, 10, r2, List.of(), "VERY_LOW", "MEDIUM", List.of());
 
 		TowerEstimate est = TerritoryTowerEstimator.estimateTower(t, Map.of("Carry", t), List.of(new TowerObservation(15.0, 2_015_000L, r1), new TowerObservation(45.0, 2_045_000L, r2)));
 		assertTrue(est.estimated());
@@ -215,5 +215,45 @@ class TerritoryTowerEstimatorTest {
 		assertTrue(est.estimated());
 		assertEquals("rough", est.fit());
 		assertEquals(1, est.readings());
+	}
+
+	@Test
+	void subChunkPhaseRefinementResolvesEntranceToCinfrasCollision() {
+		Map<ResourceType, MapResource> r = new EnumMap<>(ResourceType.class);
+		r.put(ResourceType.EMERALD, new MapResource(9000, 10800, 96, 3000));
+		r.put(ResourceType.ORE, new MapResource(3600, 0, 23, 300));
+		r.put(ResourceType.WOOD, new MapResource(3600, 4320, 55, 300));
+		r.put(ResourceType.FISH, new MapResource(3600, 0, 17, 300));
+		r.put(ResourceType.CROP, new MapResource(3600, 0, 14, 300));
+		MapTerritory t = new MapTerritory("Entrance to Cinfras", GUILD, 100L, false, 0, 0, 10, 10, r, List.of(), "MEDIUM", "HIGH", List.of());
+
+		TowerEstimate est = TerritoryTowerEstimator.estimateTower(t, Map.of("Entrance to Cinfras", t), List.of(new TowerObservation(36.0, r)));
+		assertTrue(est.estimated());
+		assertEquals(5, est.dmgLv());
+		assertEquals(4, est.atkLv());
+		assertEquals(5, est.hpLv());
+		assertEquals(5, est.defLv());
+		assertEquals(1, est.auraLv());
+		assertEquals(3, est.volleyLv());
+	}
+
+	@Test
+	void highTierAuraTieBreakerResolvesGelibordCollision() {
+		Map<ResourceType, MapResource> r = new EnumMap<>(ResourceType.class);
+		r.put(ResourceType.EMERALD, new MapResource(18000, 328319, 4198, 6000));
+		r.put(ResourceType.ORE, new MapResource(3600, 0, 185, 1200));
+		r.put(ResourceType.WOOD, new MapResource(3600, 4103, 104, 1200));
+		r.put(ResourceType.FISH, new MapResource(3600, 0, 32, 1200));
+		r.put(ResourceType.CROP, new MapResource(3600, 0, 156, 1200));
+		MapTerritory t = new MapTerritory("Gelibord", GUILD, 100L, false, 0, 0, 10, 10, r, List.of(), "MEDIUM", "HIGH", List.of());
+
+		TowerEstimate est = TerritoryTowerEstimator.estimateTower(t, Map.of("Gelibord", t), List.of(new TowerObservation(46.0, r)));
+		assertTrue(est.estimated());
+		assertEquals(9, est.dmgLv());
+		assertEquals(6, est.atkLv());
+		assertEquals(8, est.hpLv());
+		assertEquals(7, est.defLv());
+		assertEquals(3, est.auraLv());
+		assertEquals(4, est.minionsLv());
 	}
 }

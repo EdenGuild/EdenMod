@@ -74,6 +74,9 @@ public final class TerritoryTowerEstimator {
 	private record DeltaReading(double upkeep, double sigma, double dt) {
 	}
 
+	private record LocalPhaseInfo(double phase, double emChunk, int emRate) {
+	}
+
 	/** Seconds since the last global resource tick in this snapshot, or {@code null} if undetermined. */
 	public static Double resourcePhase(List<MapTerritory> territories) {
 		List<Double> samples = new ArrayList<>();
@@ -167,18 +170,19 @@ public final class TerritoryTowerEstimator {
 		List<TowerObservation> timestamped = new ArrayList<>();
 		if (observations != null) {
 			for (TowerObservation o : observations) {
-				TowerObservation localized = new TowerObservation(localPhase(o, p), o.capturedAtMs(), o.resources());
-				if (localized.capturedAtMs() > 0L) {
-					timestamped.add(localized);
-				}
-				MapResource em = localized.resources().get(ResourceType.EMERALD);
+				double absPhase = refineLocalPhase(o, p);
+				MapResource em = o.resources().get(ResourceType.EMERALD);
 				int stored = em != null ? em.stored() : 0;
 				int limit = em != null ? em.limit() : 1;
-				if (localized.phase() <= 55.0 && stored < limit) {
-					usable.add(localized);
-					if (localized.phase() <= 25.0) {
+				if (absPhase <= 55.0 && stored < limit) {
+					usable.add(new TowerObservation(absPhase, o.capturedAtMs(), o.resources()));
+					if (absPhase <= 25.0) {
 						hasVeryEarly = true;
 					}
+				}
+				if (o.capturedAtMs() > 0L) {
+					double chunkPhase = localPhaseInfo(o, p).phase();
+					timestamped.add(new TowerObservation(chunkPhase, o.capturedAtMs(), o.resources()));
 				}
 			}
 		}
@@ -309,7 +313,9 @@ public final class TerritoryTowerEstimator {
 			Map<Integer, Option> byScore = new HashMap<>();
 			for (int u = 0; u < UPGRADE_COST.length; u++) {
 				for (int b = 0; b < bonusCosts.length; b++) {
-					double error = errors[u * bonusCosts.length + b] + (b > 0 ? 0.1 : 0.0);
+					// On HIGH/VERY_HIGH territories, prefer Aura > 0 on exact/near-exact collisions.
+					double tie = (mi == 3 && score[0] >= 31) ? (b == 0 ? 0.05 : 0.0) : (b > 0 ? 0.1 : 0.0);
+					double error = errors[u * bonusCosts.length + b] + tie;
 					int contribution = u + bonusScore(mi, b);
 					Option kept = byScore.get(contribution);
 					if (kept == null || error < kept.error()) {
@@ -507,25 +513,65 @@ public final class TerritoryTowerEstimator {
 		return new Profile(Collections.unmodifiableMap(eco), known, RATE_SECONDS[resourceRate], RATE_SECONDS[emeraldRate], spendsEmeralds);
 	}
 
-	private static double localPhase(TowerObservation o, Profile p) {
+	private static LocalPhaseInfo localPhaseInfo(TowerObservation o, Profile p) {
 		if (p.spendsEmeralds()) {
-			return o.phase();
+			return new LocalPhaseInfo(o.phase(), -1.0, CHUNK);
 		}
 		MapResource em = o.resources().get(ResourceType.EMERALD);
 		if (em == null || em.generation() <= 0 || stalled(em)) {
-			return o.phase();
+			return new LocalPhaseInfo(o.phase(), -1.0, CHUNK);
 		}
-		double emRate = p.emeraldRate();
+		int emRate = p.emeraldRate();
 		double sEm = (3600.0 * em.stored()) / em.generation();
 		if (sEm < 0.0 || sEm >= 60.0) {
-			return o.phase();
+			return new LocalPhaseInfo(o.phase(), -1.0, emRate);
 		}
 		double emChunk = emRate * Math.round(sEm / emRate);
 		if (Math.abs(emChunk - o.phase()) > 12.0) {
-			return o.phase();
+			return new LocalPhaseInfo(o.phase(), -1.0, emRate);
 		}
 		double sub = o.phase() - emRate * Math.floor(o.phase() / emRate);
-		return Math.min(58.5, Math.max(0.0, emChunk + sub));
+		return new LocalPhaseInfo(Math.min(58.5, Math.max(0.0, emChunk + sub)), emChunk, emRate);
+	}
+
+	private static double refineLocalPhase(TowerObservation o, Profile p) {
+		LocalPhaseInfo info = localPhaseInfo(o, p);
+		double basePhase = info.phase();
+		double lo = Math.max(0.0, info.emChunk() >= 0.0 ? info.emChunk() : basePhase - 3.0);
+		double hi = Math.min(58.5, info.emChunk() >= 0.0 ? info.emChunk() + info.emRate() - 0.125 : basePhase + 3.0);
+		double baseErr = 0.0;
+		int activeCount = 0;
+		for (int mi = 0; mi < MATERIALS.length; mi++) {
+			MapResource r = o.resources().get(MATERIALS[mi]);
+			if (r == null || stalled(r) || (r.stored() == 0 && r.generation() == 0)) {
+				continue;
+			}
+			activeCount++;
+			AbsReading ms = measure(r, basePhase, 0.0, p.rate(), p.known()[mi]);
+			baseErr += Math.min(9.0, bestCostError(mi, ms.minUpkeep(), ms.maxUpkeep(), ms.sigma(), p.known()[mi]));
+		}
+		if (activeCount < 2) {
+			return basePhase;
+		}
+		double bestP = basePhase;
+		double bestErr = Double.POSITIVE_INFINITY;
+		for (double cand = lo; cand <= hi + 1e-9; cand += 0.25) {
+			double diff = cand - basePhase;
+			double err = 0.05 * diff * diff;
+			for (int mi = 0; mi < MATERIALS.length; mi++) {
+				MapResource r = o.resources().get(MATERIALS[mi]);
+				if (r == null || stalled(r) || (r.stored() == 0 && r.generation() == 0)) {
+					continue;
+				}
+				AbsReading ms = measure(r, cand, 0.0, p.rate(), p.known()[mi]);
+				err += Math.min(9.0, bestCostError(mi, ms.minUpkeep(), ms.maxUpkeep(), ms.sigma(), p.known()[mi]));
+			}
+			if (err < bestErr) {
+				bestErr = err;
+				bestP = cand;
+			}
+		}
+		return (bestErr / activeCount < 0.5 && bestErr < baseErr - 0.25) ? bestP : basePhase;
 	}
 
 	private static boolean stalled(MapResource r) {
