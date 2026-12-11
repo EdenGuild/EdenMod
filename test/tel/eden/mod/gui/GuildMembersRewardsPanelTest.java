@@ -37,7 +37,7 @@ class GuildMembersRewardsPanelTest {
 
 		assertNotNull(collapsed);
 		assertNotNull(expanded);
-		assertEquals(152 - expanded[2], expanded[0]);
+		assertEquals(152 + 176, expanded[0]);
 		assertEquals(40, expanded[1]);
 		assertEquals(collapsed[0], expanded[0]);
 		assertEquals(collapsed[2], expanded[2]);
@@ -45,11 +45,11 @@ class GuildMembersRewardsPanelTest {
 	}
 
 	@Test
-	void panelFallsBackRightOrHidesInsteadOfOverlappingChestOnNarrowScreens() {
-		// Too narrow on the left, fits flush on the right of the chest
-		int[] rightAttached = GuildMembersRewardsPanel.computeBounds(400, 62, 40, 176, false);
-		assertNotNull(rightAttached);
-		assertEquals(62 + 176, rightAttached[0]);
+	void panelFallsBackLeftOrHidesInsteadOfOverlappingChestOnNarrowScreens() {
+		// Too narrow on the right, fits flush on the left of the chest
+		int[] leftAttached = GuildMembersRewardsPanel.computeBounds(400, 152, 40, 176, false);
+		assertNotNull(leftAttached);
+		assertEquals(152 - leftAttached[2], leftAttached[0]);
 
 		// Too narrow on both sides -> returns null instead of covering chest slots
 		assertNull(GuildMembersRewardsPanel.computeBounds(300, 62, 40, 176, false));

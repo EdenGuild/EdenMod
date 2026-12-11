@@ -9,7 +9,7 @@ import tel.eden.mod.RewardsBridge;
 import tel.eden.mod.config.BridgeConfig;
 
 /**
- * Collapsible side panel attached flush to the left of Wynncraft's {@code /gu man -> Members}
+ * Collapsible side panel attached flush to the right of Wynncraft's {@code /gu man -> Members}
  * chest GUI, styled as an extension of its wooden frame and parchment tray so full guild members
  * can toggle Aspects, Emeralds, Warpay, and Raffle opt-in/out directly.
  */
@@ -30,8 +30,8 @@ public final class GuildMembersRewardsPanel {
 	private static final int COL_WOOD_FILL = 0xFF81644B;
 	private static final int COL_WOOD_HOVER = 0xFF8E7056;
 	private static final int COL_TRAY_FILL = 0xFFCCA76F;
-	private static final int COL_TITLE_TEXT = 0xFF404040;
-	private static final int COL_TITLE_HOVER = 0xFF242424;
+	private static final int COL_TITLE_TEXT = 0xFF1E1E1E;
+	private static final int COL_TITLE_HOVER = 0xFF000000;
 
 	private static boolean requestedThisOpen = false;
 
@@ -65,18 +65,18 @@ public final class GuildMembersRewardsPanel {
 	}
 
 	/**
-	 * Compute the panel bounds {@code {x, y, width, height}} attached flush to the left of the
-	 * container GUI (falling back to the right edge if the left side lacks room), or {@code null}
+	 * Compute the panel bounds {@code {x, y, width, height}} attached flush to the right of the
+	 * container GUI (falling back to the left edge if the right side lacks room), or {@code null}
 	 * when the screen is too narrow to attach without overlapping the chest slots.
 	 */
 	public static int[] computeBounds(int screenWidth, int leftPos, int topPos, int imageWidth, boolean collapsed) {
-		int leftX = leftPos - PANEL_WIDTH;
 		int rightX = leftPos + imageWidth;
+		int leftX = leftPos - PANEL_WIDTH;
 		int panelX;
-		if (leftX >= 4) {
-			panelX = leftX;
-		} else if (rightX + PANEL_WIDTH <= screenWidth - 4) {
+		if (rightX + PANEL_WIDTH <= screenWidth - 4) {
 			panelX = rightX;
+		} else if (leftX >= 4) {
+			panelX = leftX;
 		} else {
 			return null;
 		}
@@ -219,48 +219,26 @@ public final class GuildMembersRewardsPanel {
 	}
 
 	private static void renderToggleButton(GuiGraphics graphics, Font font, int x, int y, int w, int h, String label, Boolean blocked, boolean hovered) {
-		int outer;
-		int fill;
-		int hiBevel;
-		int loBevel;
 		String stateText;
-		int labelColor;
+		int labelColor = (hovered && blocked != null) ? 0xFF000000 : 0xFF1E1E1E;
 		int stateColor;
 		if (blocked == null) {
-			outer = COL_WOOD_SHADOW;
-			fill = 0xFF9C7E5E;
-			hiBevel = 0xFFB09170;
-			loBevel = 0xFF7B6047;
 			stateText = "...";
-			labelColor = 0xFFF3E6D3;
-			stateColor = 0xFFE6D5BE;
+			stateColor = 0xFF555555;
 		} else if (blocked) {
-			outer = COL_OUTER_BORDER;
-			fill = hovered ? 0xFF944742 : 0xFF7D3A36;
-			hiBevel = hovered ? 0xFFB25F5A : 0xFFA2544F;
-			loBevel = 0xFF522320;
 			stateText = "Opted Out";
-			labelColor = 0xFFF7EFE2;
-			stateColor = 0xFFFFB0B0;
+			stateColor = 0xFFB71C1C;
 		} else {
-			outer = COL_OUTER_BORDER;
-			fill = hovered ? 0xFF4B8456 : 0xFF3E6F47;
-			hiBevel = hovered ? 0xFF69A474 : 0xFF599364;
-			loBevel = 0xFF284B2F;
 			stateText = "Opted In";
-			labelColor = 0xFFF7EFE2;
-			stateColor = 0xFFA0FFAD;
+			stateColor = 0xFF157A2E;
 		}
-		graphics.fill(x, y, x + w, y + h, fill);
-		graphics.renderOutline(x, y, w, h, outer);
-		graphics.fill(x + 1, y + 1, x + w - 1, y + 2, hiBevel);
-		graphics.fill(x + 1, y + 1, x + 2, y + h - 1, hiBevel);
-		graphics.fill(x + 1, y + h - 2, x + w - 1, y + h - 1, loBevel);
-		graphics.fill(x + w - 2, y + 1, x + w - 1, y + h - 1, loBevel);
+		if (hovered && blocked != null) {
+			graphics.fill(x, y, x + w, y + h, 0x16000000);
+		}
 		int textY = y + (h - 8) / 2;
-		graphics.drawString(font, label, x + 5, textY, labelColor);
+		graphics.drawString(font, label, x + 5, textY, labelColor, false);
 		int stateW = font.width(stateText);
-		graphics.drawString(font, stateText, x + w - stateW - 5, textY, stateColor);
+		graphics.drawString(font, stateText, x + w - stateW - 5, textY, stateColor, false);
 	}
 
 	private static Boolean blockedFor(RewardsBridge rewards, String kind) {
