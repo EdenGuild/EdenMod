@@ -133,6 +133,7 @@ public final class ChatRouter {
 					tel.eden.mod.war.TerritoryLossTracker.onChat(warLine);
 					tel.eden.mod.war.WarStartPingTracker.onChat(warLine, mod.config);
 					AttackTimerMenu.onChat(warLine);
+					tel.eden.mod.map.TerritoryManagementSession.onChatCapture(warLine, tel.eden.mod.map.TerritoryManageMapScreen.lastKnownGuildPrefix(), mod.isFullMember());
 				}
 			});
 			// Auto /stream sits above the socket guard on purpose: it is a local

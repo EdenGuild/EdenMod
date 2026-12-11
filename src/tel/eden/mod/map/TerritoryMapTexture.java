@@ -49,6 +49,10 @@ public final class TerritoryMapTexture {
 		};
 	}
 
+	public static boolean isReady() {
+		return state == State.READY;
+	}
+
 	/** Return the uploaded texture id once ready, or {@code null} while decoding on the first open. */
 	public static Identifier getOrRequest() {
 		releaseAfterMs = 0L;
@@ -92,7 +96,7 @@ public final class TerritoryMapTexture {
 			return;
 		}
 		Minecraft mc = Minecraft.getInstance();
-		if (mc != null && mc.screen instanceof TerritoryMapScreen) {
+		if (mc != null && (mc.screen instanceof TerritoryMapScreen || mc.screen instanceof TerritoryManageMapScreen)) {
 			releaseAfterMs = 0L;
 			return;
 		}

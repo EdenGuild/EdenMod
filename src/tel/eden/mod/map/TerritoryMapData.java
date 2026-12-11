@@ -283,6 +283,24 @@ public final class TerritoryMapData {
 		return res.base() >= DOUBLE_MATERIAL_BASE ? 2 : 1;
 	}
 
+	/** API base hourly generation for {@code type}, ignoring non-producing material placeholders ({@code generation <= 0}). */
+	public static int baseProduction(MapTerritory t, ResourceType type) {
+		if (t == null || type == null) {
+			return 0;
+		}
+		MapResource res = t.resources().get(type);
+		if (res == null) {
+			return 0;
+		}
+		if (type == ResourceType.EMERALD) {
+			return res.base() > 0 ? res.base() : res.generation();
+		}
+		if (res.generation() <= 0) {
+			return 0;
+		}
+		return res.base() > 0 ? res.base() : res.generation();
+	}
+
 	public static long cooldownLeftMs(long acquiredMs, long nowMs) {
 		if (acquiredMs <= 0L) {
 			return 0L;

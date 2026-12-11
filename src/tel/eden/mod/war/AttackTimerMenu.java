@@ -190,21 +190,44 @@ public final class AttackTimerMenu {
 
 	/** Active attacks enriched with scraped/chat defense, queuer, and who's-going info. */
 	public static List<ActiveAttack> activeAttackOverlays() {
-		return buildActiveAttackOverlays(currentAttacks());
+		return activeAttackOverlays(true);
+	}
+
+	/**
+	 * Active attacks for overlays. When {@code includeWarBoard} is false (e.g. Travelers),
+	 * only local scoreboard/chat timers are returned without Eden's war-board or guild-chat intel.
+	 */
+	public static List<ActiveAttack> activeAttackOverlays(boolean includeWarBoard) {
+		return activeAttackOverlays(includeWarBoard, currentAttacks());
+	}
+
+	static List<ActiveAttack> activeAttackOverlays(boolean includeWarBoard, List<Upcoming> attacks) {
+		return buildActiveAttackOverlays(includeWarBoard, attacks);
 	}
 
 	static List<ActiveAttack> buildActiveAttackOverlays(List<Upcoming> liveAttacks) {
+		return buildActiveAttackOverlays(true, liveAttacks);
+	}
+
+	private static List<ActiveAttack> buildActiveAttackOverlays(boolean includeWarBoard, List<Upcoming> liveAttacks) {
 		List<ActiveAttack> out = new ArrayList<>();
 		Set<String> coveredKeys = new HashSet<>();
 		List<String> coveredNames = new ArrayList<>();
 		for (Upcoming attack : liveAttacks) {
 			String territory = attack.territory();
+			if (!includeWarBoard) {
+				out.add(new ActiveAttack(territory, attack.time(), "", null, List.of()));
+				continue;
+			}
 			String defense = plainDefense(territory);
 			WarQueuer queuer = queuers.get(territory);
 			List<WarGoer> goers = List.copyOf(going.getOrDefault(territory, List.of()));
 			out.add(new ActiveAttack(territory, attack.time(), defense, queuer, goers));
 			coveredKeys.add(TerritoryMapData.normalizeTerritoryKey(territory));
 			coveredNames.add(territory);
+		}
+		if (!includeWarBoard) {
+			return out;
 		}
 		// WarBoard fallback: keep attacks with an active queuer or goers visible after
 		// reconnect even before the sidebar or chat countdown is available locally.
