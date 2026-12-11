@@ -9,18 +9,17 @@ import tel.eden.mod.RewardsBridge;
 import tel.eden.mod.config.BridgeConfig;
 
 /**
- * Collapsible side panel docked to the right of Wynncraft's {@code /gu man -> Members} chest
- * GUI, letting guild members toggle Aspects, Emeralds, Warpay, and Raffle opt-in/out directly.
+ * Collapsible side panel attached flush to the left of Wynncraft's {@code /gu man -> Members}
+ * chest GUI, letting full guild members toggle Aspects, Emeralds, Warpay, and Raffle opt-in/out.
  */
 public final class GuildMembersRewardsPanel {
 	private static final int PLAYER_INVENTORY_SLOTS = 36;
 	private static final int MEMBERS_CONTAINER_SLOTS = 45;
 	private static final int PANEL_WIDTH = 134;
-	private static final int PANEL_GAP = 6;
-	private static final int HEADER_HEIGHT = 18;
+	private static final int HEADER_HEIGHT = 20;
 	private static final int ROW_HEIGHT = 18;
 	private static final int ROW_GAP = 3;
-	private static final int PANEL_PADDING = 4;
+	private static final int PANEL_PADDING = 5;
 
 	private static boolean requestedThisOpen = false;
 
@@ -54,16 +53,18 @@ public final class GuildMembersRewardsPanel {
 	}
 
 	/**
-	 * Compute the docked panel bounds {@code {x, y, width, height}} beside the container GUI,
-	 * or {@code null} when the screen is too narrow to dock without overlapping the chest slots.
+	 * Compute the panel bounds {@code {x, y, width, height}} attached flush to the left of the
+	 * container GUI (falling back to the right edge if the left side lacks room), or {@code null}
+	 * when the screen is too narrow to attach without overlapping the chest slots.
 	 */
 	public static int[] computeBounds(int screenWidth, int leftPos, int topPos, int imageWidth, boolean collapsed) {
-		int rightX = leftPos + imageWidth + PANEL_GAP;
+		int leftX = leftPos - PANEL_WIDTH;
+		int rightX = leftPos + imageWidth;
 		int panelX;
-		if (rightX + PANEL_WIDTH <= screenWidth - 4) {
+		if (leftX >= 4) {
+			panelX = leftX;
+		} else if (rightX + PANEL_WIDTH <= screenWidth - 4) {
 			panelX = rightX;
-		} else if (leftPos - PANEL_GAP - PANEL_WIDTH >= 4) {
-			panelX = leftPos - PANEL_GAP - PANEL_WIDTH;
 		} else {
 			return null;
 		}
@@ -72,7 +73,7 @@ public final class GuildMembersRewardsPanel {
 		return new int[]{panelX, panelY, PANEL_WIDTH, height};
 	}
 
-	/** Render the collapsible rewards opt-in/out panel next to the Members container. */
+	/** Render the collapsible Eden Rewards opt-in/out panel attached to the Members container. */
 	public static void render(Screen screen, GuiGraphics graphics, Font font, int leftPos, int topPos, int imageWidth, int mouseX, int mouseY, EdenModClient mod) {
 		if (screen == null || graphics == null || font == null || mod == null) {
 			return;
@@ -93,18 +94,23 @@ public final class GuildMembersRewardsPanel {
 		int pw = bounds[2];
 		int ph = bounds[3];
 
-		graphics.fill(px, py, px + pw, py + ph, 0xF012161E);
-		graphics.renderOutline(px, py, pw, ph, 0xFF3E4A5B);
+		graphics.fill(px, py, px + pw, py + ph, 0xEB0B100D);
+		graphics.renderOutline(px, py, pw, ph, 0x38FFFFFF);
+		graphics.fill(px + 1, py + 1, px + pw - 1, py + 3, 0xFF46C67E);
 
 		boolean headerHovered = hit(mouseX, mouseY, px, py, pw, HEADER_HEIGHT);
-		int headerBg = headerHovered ? 0xFF222B38 : 0xFF18202A;
-		graphics.fill(px + 1, py + 1, px + pw - 1, py + HEADER_HEIGHT, headerBg);
+		int headerBg = headerHovered ? 0x24FFFFFF : 0x12FFFFFF;
+		graphics.fill(px + 1, py + 3, px + pw - 1, py + HEADER_HEIGHT, headerBg);
 		String arrow = collapsed ? "\u25B2" : "\u25BC";
-		graphics.drawString(font, "Eden Rewards " + arrow, px + 6, py + 5, headerHovered ? 0xFF55FFFF : 0xFFE9C15E);
+		int textY = py + (HEADER_HEIGHT - 8) / 2 + 1;
+		graphics.drawString(font, "Eden Rewards", px + 6, textY, headerHovered ? 0xFF6BE09E : 0xFF46C67E);
+		int arrowW = font.width(arrow);
+		graphics.drawString(font, arrow, px + pw - arrowW - 6, textY, headerHovered ? 0xFFFFFFFF : 0xFFD0D8D3);
 
 		if (collapsed) {
 			return;
 		}
+		graphics.fill(px + 1, py + HEADER_HEIGHT, px + pw - 1, py + HEADER_HEIGHT + 1, 0x26FFFFFF);
 
 		RewardsBridge rewards = mod.rewards();
 		int btnX = px + PANEL_PADDING;
@@ -177,26 +183,27 @@ public final class GuildMembersRewardsPanel {
 		int border;
 		String stateText;
 		int stateColor;
+		int labelColor = (hovered && blocked != null) ? 0xFFFFFFFF : 0xFFD0D8D3;
 		if (blocked == null) {
-			bg = hovered ? 0xFF232B36 : 0xFF18202A;
-			border = hovered ? 0xFF8899AA : 0xFF3E4A5B;
+			bg = 0x14FFFFFF;
+			border = 0x26FFFFFF;
 			stateText = "...";
-			stateColor = 0xFFAAAAAA;
+			stateColor = 0xFF8F9B95;
 		} else if (blocked) {
-			bg = hovered ? 0xFF3A1D22 : 0xFF261519;
-			border = hovered ? 0xFFFF6666 : 0xFF994444;
+			bg = hovered ? 0x3DE05252 : 0x22E05252;
+			border = hovered ? 0xB3E05252 : 0x66E05252;
 			stateText = "Opted Out";
-			stateColor = 0xFFFF5555;
+			stateColor = 0xFFFF6B6B;
 		} else {
-			bg = hovered ? 0xFF1C3826 : 0xFF14261B;
-			border = hovered ? 0xFF55FF55 : 0xFF3A7A4C;
+			bg = hovered ? 0x3D46C67E : 0x2446C67E;
+			border = hovered ? 0xB346C67E : 0x6646C67E;
 			stateText = "Opted In";
-			stateColor = 0xFF55FF55;
+			stateColor = 0xFF46C67E;
 		}
 		graphics.fill(x, y, x + w, y + h, bg);
 		graphics.renderOutline(x, y, w, h, border);
 		int textY = y + (h - 8) / 2;
-		graphics.drawString(font, label, x + 5, textY, 0xFFDDDDDD);
+		graphics.drawString(font, label, x + 5, textY, labelColor);
 		int stateW = font.width(stateText);
 		graphics.drawString(font, stateText, x + w - stateW - 5, textY, stateColor);
 	}
