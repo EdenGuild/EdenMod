@@ -3,9 +3,11 @@ package tel.eden.mod.map;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -23,7 +25,10 @@ public final class TerritoryTowerEstimator {
 	private TerritoryTowerEstimator() {
 	}
 
-	public record TowerObservation(double phase, Map<ResourceType, MapResource> resources) {
+	public record TowerObservation(double phase, long capturedAtMs, Map<ResourceType, MapResource> resources) {
+		public TowerObservation(double phase, Map<ResourceType, MapResource> resources) {
+			this(phase, 0L, resources);
+		}
 	}
 
 	private static final ResourceType[] MATERIALS = {ResourceType.ORE, ResourceType.WOOD, ResourceType.FISH, ResourceType.CROP};
@@ -61,6 +66,12 @@ public final class TerritoryTowerEstimator {
 	}
 
 	private record Pick(double error, int[] upgrades, int[] bonuses) {
+	}
+
+	private record AbsReading(double upkeep, double sigma) {
+	}
+
+	private record DeltaReading(double upkeep, double sigma, double dt) {
 	}
 
 	/** Seconds since the last global resource tick in this snapshot, or {@code null} if undetermined. */
@@ -154,8 +165,12 @@ public final class TerritoryTowerEstimator {
 		List<TowerObservation> usable = new ArrayList<>();
 		boolean hasEarly = false;
 		boolean hasVeryEarly = false;
+		List<TowerObservation> timestamped = new ArrayList<>();
 		if (observations != null) {
 			for (TowerObservation o : observations) {
+				if (o.capturedAtMs() > 0L) {
+					timestamped.add(o);
+				}
 				MapResource em = o.resources().get(ResourceType.EMERALD);
 				int stored = em != null ? em.stored() : 0;
 				int limit = em != null ? em.limit() : 1;
@@ -170,7 +185,80 @@ public final class TerritoryTowerEstimator {
 				}
 			}
 		}
-		if (!hasEarly) {
+
+		// Group timestamped snapshots into same-minute runs for intra-minute deltas.
+		timestamped.sort(Comparator.comparingLong(TowerObservation::capturedAtMs));
+		List<List<TowerObservation>> runs = new ArrayList<>();
+		for (TowerObservation o : timestamped) {
+			List<TowerObservation> currentRun = runs.isEmpty() ? null : runs.get(runs.size() - 1);
+			TowerObservation prev = (currentRun == null || currentRun.isEmpty()) ? null : currentRun.get(currentRun.size() - 1);
+			if (currentRun == null || prev == null || o.capturedAtMs() - prev.capturedAtMs() >= 55_000L || o.phase() <= prev.phase()) {
+				List<TowerObservation> fresh = new ArrayList<>();
+				fresh.add(o);
+				runs.add(fresh);
+			} else {
+				currentRun.add(o);
+			}
+		}
+
+		List<List<DeltaReading>> deltasByMat = new ArrayList<>(MATERIALS.length);
+		for (int i = 0; i < MATERIALS.length; i++) {
+			deltasByMat.add(new ArrayList<>());
+		}
+		double maxDeltaSpan = 0.0;
+		int deltaRunCount = 0;
+		int totalDeltaReads = 0;
+		Set<TowerObservation> deltaObs = Collections.newSetFromMap(new IdentityHashMap<>());
+
+		for (List<TowerObservation> run : runs) {
+			if (run.size() < 2) {
+				continue;
+			}
+			boolean runUsed = false;
+			for (int mi = 0; mi < MATERIALS.length; mi++) {
+				ResourceType mat = MATERIALS[mi];
+				int matchI = -1;
+				int matchJ = -1;
+				for (int i = 0; i < run.size() - 1 && matchI < 0; i++) {
+					MapResource r1 = run.get(i).resources().get(mat);
+					if (r1 == null || stalled(r1)) {
+						continue;
+					}
+					for (int j = run.size() - 1; j > i; j--) {
+						if (run.get(j).phase() - run.get(i).phase() < 4.0) {
+							break;
+						}
+						MapResource r2 = run.get(j).resources().get(mat);
+						if (r2 == null || stalled(r2) || r1.generation() != r2.generation()) {
+							continue;
+						}
+						if (r1.stored() > 0 && r2.stored() == 0 && r2.generation() == 0) {
+							continue;
+						}
+						matchI = i;
+						matchJ = j;
+						break;
+					}
+				}
+				if (matchI < 0) {
+					continue;
+				}
+				TowerObservation o1 = run.get(matchI);
+				TowerObservation o2 = run.get(matchJ);
+				DeltaReading d = measureDelta(o1.resources().get(mat), o1.phase(), o2.resources().get(mat), o2.phase(), p.rate(), p.known()[mi]);
+				deltasByMat.get(mi).add(d);
+				maxDeltaSpan = Math.max(maxDeltaSpan, d.dt());
+				totalDeltaReads++;
+				runUsed = true;
+				deltaObs.add(o1);
+				deltaObs.add(o2);
+			}
+			if (runUsed) {
+				deltaRunCount++;
+			}
+		}
+
+		if (!hasEarly && totalDeltaReads == 0) {
 			return unknown("Waiting for a reading taken early in the resource minute; one usually arrives within a few minutes.", score);
 		}
 
@@ -180,25 +268,44 @@ public final class TerritoryTowerEstimator {
 		for (int mi = 0; mi < MATERIALS.length; mi++) {
 			ResourceType mat = MATERIALS[mi];
 			int[] bonusCosts = TOWER_BONUS_COST[mi];
-			double[] errors = new double[UPGRADE_COST.length * bonusCosts.length];
-			int reads = 0;
+			List<AbsReading> absReadings = new ArrayList<>();
 			for (TowerObservation o : usable) {
 				MapResource r = o.resources().get(mat);
 				if (r == null || stalled(r)) {
 					continue;
 				}
-				reads++;
 				double[] m = measure(r, o.phase(), 0.35, p.rate(), p.known()[mi]);
-				double upkeep = m[0];
-				double sigma = m[1];
-				for (int u = 0; u < UPGRADE_COST.length; u++) {
-					for (int b = 0; b < bonusCosts.length; b++) {
-						double predicted = UPGRADE_COST[u] + bonusCosts[b] + p.known()[mi];
-						double diff = (predicted - upkeep) / sigma;
-						errors[u * bonusCosts.length + b] += diff * diff;
+				absReadings.add(new AbsReading(m[0], m[1]));
+			}
+			List<DeltaReading> deltaReadings = deltasByMat.get(mi);
+			List<AbsReading> keptAbs = absReadings;
+			if (!deltaReadings.isEmpty()) {
+				double wSum = 0.0;
+				double wMean = 0.0;
+				for (DeltaReading d : deltaReadings) {
+					double w = 1.0 / (d.sigma() * d.sigma());
+					wSum += w;
+					wMean += w * d.upkeep();
+				}
+				double deltaMean = wMean / wSum;
+				double deltaSigma = 1.0 / Math.sqrt(wSum);
+				double maxCost = UPGRADE_COST[UPGRADE_COST.length - 1] + bonusCosts[bonusCosts.length - 1] + p.known()[mi];
+				keptAbs = new ArrayList<>(absReadings.size());
+				for (AbsReading a : absReadings) {
+					if (a.upkeep() <= maxCost + 3.0 * a.sigma() && Math.abs(a.upkeep() - deltaMean) <= 3.0 * Math.hypot(a.sigma(), deltaSigma)) {
+						keptAbs.add(a);
 					}
 				}
 			}
+
+			double[] errors = new double[UPGRADE_COST.length * bonusCosts.length];
+			for (AbsReading a : keptAbs) {
+				accumulateCostError(errors, a.upkeep(), a.sigma(), p.known()[mi], bonusCosts);
+			}
+			for (DeltaReading d : deltaReadings) {
+				accumulateCostError(errors, d.upkeep(), d.sigma(), p.known()[mi], bonusCosts);
+			}
+			int reads = keptAbs.size() + deltaReadings.size();
 			measured += reads;
 			if (reads == 0) {
 				unmeasured = true;
@@ -273,8 +380,10 @@ public final class TerritoryTowerEstimator {
 
 		double boost = boostFor(t, byName);
 		double rms = Math.sqrt(bestError / Math.max(1, measured));
-		String fit = rms > 2.5 ? "poor" : (rms > 1.2 || unmeasured || !hasVeryEarly ? "rough" : "good");
-		return buildEstimate(dmgLv, atkLv, hpLv, defLv, auraLv, volleyLv, multiLv, minionsLv, boost, fit, usable.size(), p.bonuses());
+		boolean hasStrongWindow = hasVeryEarly || maxDeltaSpan >= 25.0 || deltaRunCount >= 2;
+		String fit = rms > 2.5 ? "poor" : (rms > 1.2 || unmeasured || !hasStrongWindow ? "rough" : "good");
+		int readingsCount = Math.max(usable.size(), deltaObs.size());
+		return buildEstimate(dmgLv, atkLv, hpLv, defLv, auraLv, volleyLv, multiLv, minionsLv, boost, fit, readingsCount, p.bonuses());
 	}
 
 	private static TowerEstimate buildEstimate(int dmgLv, int atkLv, int hpLv, int defLv, int auraLv, int volleyLv, int multiLv, int minionsLv, double boost, String fit, int readings, Map<String, Integer> ecoBonuses) {
@@ -415,6 +524,29 @@ public final class TerritoryTowerEstimator {
 		double d = 0.02 * Math.abs(upkeep - known);
 		double sigma = Math.sqrt(a * a + b * b + c * c + d * d) + 25.0;
 		return new double[]{upkeep, sigma};
+	}
+
+	private static DeltaReading measureDelta(MapResource r1, double phase1, MapResource r2, double phase2, int rate, int known) {
+		double dt = phase2 - phase1;
+		double dProd = rate * (Math.floor(phase2 / rate + 1e-6) - Math.floor(phase1 / rate + 1e-6));
+		double upkeep = (r1.generation() * dProd - 3600.0 * (r2.stored() - r1.stored())) / dt;
+		double phaseErr = 0.35 * Math.sqrt(2.0);
+		double a = (Math.sqrt(0.5) * 3600.0) / dt;
+		double b = (Math.abs(upkeep) * phaseErr) / dt;
+		double c = (r1.generation() * phaseErr) / dt;
+		double d = 0.02 * Math.abs(upkeep - known);
+		double sigma = Math.sqrt(a * a + b * b + c * c + d * d) + 25.0;
+		return new DeltaReading(upkeep, sigma, dt);
+	}
+
+	private static void accumulateCostError(double[] errors, double upkeep, double sigma, int known, int[] bonusCosts) {
+		for (int u = 0; u < UPGRADE_COST.length; u++) {
+			for (int b = 0; b < bonusCosts.length; b++) {
+				double predicted = UPGRADE_COST[u] + bonusCosts[b] + known;
+				double diff = (predicted - upkeep) / sigma;
+				errors[u * bonusCosts.length + b] += diff * diff;
+			}
+		}
 	}
 
 	private static double bestCostError(int matIndex, double upkeep, double sigma, int known) {

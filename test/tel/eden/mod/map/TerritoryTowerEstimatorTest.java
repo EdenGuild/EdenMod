@@ -88,4 +88,93 @@ class TerritoryTowerEstimatorTest {
 		assertEquals(1, est.economyBonuses().get("Larger Resource Storage"));
 		assertEquals(1, est.economyBonuses().get("Larger Emerald Storage"));
 	}
+
+	private static Map<ResourceType, MapResource> heldResources(double s, int oreUpkeep, int woodUpkeep, int fishUpkeep, int cropUpkeep, int limit) {
+		Map<ResourceType, MapResource> res = new EnumMap<>(ResourceType.class);
+		res.put(ResourceType.EMERALD, new MapResource(9000, 9000, (int) Math.floor((9000.0 * 4 * Math.floor(s / 4.0)) / 3600.0), 3000));
+		res.put(ResourceType.ORE, new MapResource(3600, 0, (int) Math.floor(oreUpkeep * (60.0 - s) / 3600.0), limit));
+		res.put(ResourceType.WOOD, new MapResource(3600, 0, (int) Math.floor(woodUpkeep * (60.0 - s) / 3600.0), limit));
+		res.put(ResourceType.FISH, new MapResource(3600, 0, (int) Math.floor(fishUpkeep * (60.0 - s) / 3600.0), limit));
+		res.put(ResourceType.CROP, new MapResource(3600, 0, (int) Math.floor(cropUpkeep * (60.0 - s) / 3600.0), limit));
+		return res;
+	}
+
+	@Test
+	void lateMinuteTenSecondDeltaEstimatesWithoutEarlyReadings() {
+		Map<ResourceType, MapResource> r1 = heldResources(46.0, 12000, 8400, 4800, 15600, 300);
+		Map<ResourceType, MapResource> r2 = heldResources(56.0, 12000, 8400, 4800, 15600, 300);
+		MapTerritory t = new MapTerritory("Late", GUILD, 100L, false, 0, 0, 10, 10, r2, List.of(), "VERY_LOW", "HIGH", List.of());
+
+		TowerEstimate est = TerritoryTowerEstimator.estimateTower(t, Map.of("Late", t), List.of(new TowerObservation(46.0, 1_046_000L, r1), new TowerObservation(56.0, 1_056_000L, r2)));
+		assertTrue(est.estimated());
+		assertEquals(8, est.dmgLv());
+		assertEquals(7, est.hpLv());
+		assertEquals(6, est.defLv());
+		assertEquals(9, est.atkLv());
+		assertEquals("rough", est.fit());
+		assertEquals(2, est.readings());
+	}
+
+	@Test
+	void multiSnapshotIntraMinuteSpanRecoversLowLevelsWithGoodFit() {
+		int[] phases = {15, 25, 35, 45};
+		List<TowerObservation> obs = new ArrayList<>();
+		Map<ResourceType, MapResource> latestRes = null;
+		for (int s : phases) {
+			latestRes = heldResources(s, 300, 100, 100, 100, 300);
+			obs.add(new TowerObservation(s, 1_000_000L + s * 1000L, latestRes));
+		}
+		MapTerritory t = new MapTerritory("Span", GUILD, 100L, false, 0, 0, 10, 10, latestRes, List.of(), "VERY_LOW", "VERY_LOW", List.of());
+
+		TowerEstimate est = TerritoryTowerEstimator.estimateTower(t, Map.of("Span", t), obs);
+		assertTrue(est.estimated());
+		assertEquals(2, est.dmgLv());
+		assertEquals(1, est.hpLv());
+		assertEquals(1, est.defLv());
+		assertEquals(1, est.atkLv());
+		assertEquals("good", est.fit());
+	}
+
+	@Test
+	void carryoverStorageIsCancelledByIntraMinuteDeltas() {
+		Map<ResourceType, MapResource> r1 = heldResources(15.0, 8400, 4800, 4800, 8400, 1200);
+		Map<ResourceType, MapResource> r2 = heldResources(45.0, 8400, 4800, 4800, 8400, 1200);
+		for (ResourceType m : List.of(ResourceType.ORE, ResourceType.WOOD, ResourceType.FISH, ResourceType.CROP)) {
+			MapResource m1 = r1.get(m);
+			MapResource m2 = r2.get(m);
+			r1.put(m, new MapResource(m1.base(), m1.generation(), m1.stored() + 200, m1.limit()));
+			r2.put(m, new MapResource(m2.base(), m2.generation(), m2.stored() + 200, m2.limit()));
+		}
+		MapTerritory t = new MapTerritory("Carry", GUILD, 100L, false, 0, 0, 10, 10, r2, List.of(), "VERY_LOW", "HIGH", List.of());
+
+		TowerEstimate est = TerritoryTowerEstimator.estimateTower(t, Map.of("Carry", t), List.of(new TowerObservation(15.0, 2_015_000L, r1), new TowerObservation(45.0, 2_045_000L, r2)));
+		assertTrue(est.estimated());
+		assertEquals(7, est.dmgLv());
+		assertEquals(6, est.hpLv());
+		assertEquals(6, est.defLv());
+		assertEquals(7, est.atkLv());
+	}
+
+	@Test
+	void crossMinuteSnapshotsAreNotPairedAsIntraMinuteDelta() {
+		Map<ResourceType, MapResource> r1 = heldResources(46.0, 12000, 8400, 4800, 15600, 300);
+		Map<ResourceType, MapResource> r2 = heldResources(56.0, 12000, 8400, 4800, 15600, 300);
+		MapTerritory t = new MapTerritory("Wrap", GUILD, 100L, false, 0, 0, 10, 10, r2, List.of(), "VERY_LOW", "HIGH", List.of());
+
+		TowerEstimate est = TerritoryTowerEstimator.estimateTower(t, Map.of("Wrap", t), List.of(new TowerObservation(46.0, 1_046_000L, r1), new TowerObservation(56.0, 1_116_000L, r2)));
+		assertFalse(est.estimated());
+	}
+
+	@Test
+	void starvedToZeroMaterialIsIgnoredWhileZeroToZeroStaysValid() {
+		Map<ResourceType, MapResource> r1 = heldResources(20.0, 0, 1200, 1200, 1200, 300);
+		Map<ResourceType, MapResource> r2 = heldResources(50.0, 0, 1200, 1200, 1200, 300);
+		r1.put(ResourceType.FISH, new MapResource(3600, 0, 10, 300));
+		r2.put(ResourceType.FISH, new MapResource(3600, 0, 0, 300));
+		MapTerritory t = new MapTerritory("Starve", GUILD, 100L, false, 0, 0, 10, 10, r2, List.of(), "VERY_LOW", "LOW", List.of());
+
+		TowerEstimate est = TerritoryTowerEstimator.estimateTower(t, Map.of("Starve", t), List.of(new TowerObservation(20.0, 3_020_000L, r1), new TowerObservation(50.0, 3_050_000L, r2)));
+		assertTrue(est.estimated());
+		assertEquals(0, est.dmgLv());
+	}
 }
