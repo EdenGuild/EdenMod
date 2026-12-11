@@ -256,4 +256,26 @@ class TerritoryTowerEstimatorTest {
 		assertEquals(3, est.auraLv());
 		assertEquals(4, est.minionsLv());
 	}
+
+	@Test
+	void volleyScoreAndScaledTieBreakerResolveLexdaleCollision() {
+		double s = 22.0;
+		double left = 60.0 - s;
+		Map<ResourceType, MapResource> r = new EnumMap<>(ResourceType.class);
+		r.put(ResourceType.EMERALD, new MapResource(9000, 9000, (int) Math.floor((9000.0 * 4 * Math.floor(s / 4.0)) / 3600.0), 3000));
+		r.put(ResourceType.ORE, new MapResource(3600, 0, (int) Math.floor(500.0 * left / 3600.0), 2400));
+		r.put(ResourceType.WOOD, new MapResource(3600, 43200, (int) Math.floor((600.0 * left + 43200.0 * s) / 3600.0), 2400));
+		r.put(ResourceType.FISH, new MapResource(3600, 0, (int) Math.floor(300.0 * left / 3600.0), 2400));
+		r.put(ResourceType.CROP, new MapResource(3600, 0, (int) Math.floor(1100.0 * left / 3600.0), 2400));
+		MapTerritory t = new MapTerritory("Lexdale Penitentiary", GUILD, 100L, false, 0, 0, 10, 10, r, List.of(), "VERY_LOW", "MEDIUM", List.of());
+
+		TowerEstimate est = TerritoryTowerEstimator.estimateTower(t, Map.of("Lexdale Penitentiary", t), List.of(new TowerObservation(s, r)));
+		assertTrue(est.estimated());
+		assertEquals(2, est.dmgLv());
+		assertEquals(2, est.atkLv());
+		assertEquals(3, est.hpLv());
+		assertEquals(2, est.defLv());
+		assertEquals(1, est.auraLv());
+		assertEquals(1, est.volleyLv());
+	}
 }

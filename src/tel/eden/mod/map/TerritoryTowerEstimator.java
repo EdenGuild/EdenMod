@@ -55,7 +55,7 @@ public final class TerritoryTowerEstimator {
 
 	private static final int[] RATING_FLOOR = {0, 6, 19, 31, 49};
 	private static final List<String> RATINGS = List.of("VERY_LOW", "LOW", "MEDIUM", "HIGH", "VERY_HIGH");
-	private static final int MAX_SCORE = 11 * 4 + 8 + 8;
+	private static final int MAX_SCORE = 11 * 4 + 8 + 6;
 	private static final double OFF_RATING = 4.0;
 	private static final int CHUNK = 4;
 
@@ -313,8 +313,9 @@ public final class TerritoryTowerEstimator {
 			Map<Integer, Option> byScore = new HashMap<>();
 			for (int u = 0; u < UPGRADE_COST.length; u++) {
 				for (int b = 0; b < bonusCosts.length; b++) {
-					// On HIGH/VERY_HIGH territories, prefer Aura > 0 on exact/near-exact collisions.
-					double tie = (mi == 3 && score[0] >= 31) ? (b == 0 ? 0.05 : 0.0) : (b > 0 ? 0.1 : 0.0);
+					// On HIGH/VERY_HIGH territories, prefer Aura > 0 on exact/near-exact collisions;
+					// otherwise break ties toward no bonus (and lower bonus level on equal upkeep+score).
+					double tie = (mi == 3 && score[0] >= 31) ? (b == 0 ? 0.05 : 0.0) : (b > 0 ? 0.1 + 0.01 * b : 0.0);
 					double error = errors[u * bonusCosts.length + b] + tie;
 					int contribution = u + bonusScore(mi, b);
 					Option kept = byScore.get(contribution);
@@ -644,7 +645,7 @@ public final class TerritoryTowerEstimator {
 			return 0;
 		}
 		return switch (matIndex) {
-			case 0 -> 2 + 2 * level; // ORE -> volley
+			case 0 -> 3 + level; // ORE -> volley
 			case 3 -> 5 + level; // CROP -> aura
 			default -> 0;
 		};
