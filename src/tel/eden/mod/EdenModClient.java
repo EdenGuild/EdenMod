@@ -565,11 +565,11 @@ public final class EdenModClient implements ClientModInitializer {
 			// authOk (handleAuthStatus), which drives any "please link" prompt.
 			evaluateGating(client);
 			updates.checkForUpdate();
-			tel.eden.mod.map.TerritoryMapService.requestRefresh(false);
-			if (accountUuid != null) {
-				tel.eden.mod.map.TerritoryMapService.requestPlayerGuild(accountUuid);
-			}
 			if (onWynncraft) {
+				tel.eden.mod.map.TerritoryMapService.requestRefresh(false);
+				if (accountUuid != null) {
+					tel.eden.mod.map.TerritoryMapService.requestPlayerGuild(accountUuid);
+				}
 				guildRewards.ensureFresh(playerName());
 			}
 		});

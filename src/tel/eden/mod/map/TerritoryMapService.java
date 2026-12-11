@@ -30,7 +30,6 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import net.fabricmc.loader.api.FabricLoader;
-import net.minecraft.client.Minecraft;
 import tel.eden.mod.EdenLogger;
 import tel.eden.mod.map.TerritoryMapData.MapResource;
 import tel.eden.mod.map.TerritoryMapData.MapSeason;
@@ -149,7 +148,7 @@ public final class TerritoryMapService {
 		return IN_FLIGHT.get() || SEASON_IN_FLIGHT.get();
 	}
 
-	/** Load the last territory snapshot from disk and start a live background fetch on launch. */
+	/** Load the last territory snapshot from disk on launch without making network calls. */
 	public static void warmOnLaunch() {
 		CompletableFuture.runAsync(() -> {
 			Path path = cacheFilePath();
@@ -165,14 +164,6 @@ public final class TerritoryMapService {
 				}
 			}
 		});
-		requestRefresh(false);
-		try {
-			Minecraft mc = Minecraft.getInstance();
-			if (mc != null && mc.getUser() != null && mc.getUser().getProfileId() != null) {
-				requestPlayerGuild(mc.getUser().getProfileId());
-			}
-		} catch (Throwable ignored) {
-		}
 	}
 
 	/** Request an asynchronous lookup of the player's current guild from the Wynncraft API. */
