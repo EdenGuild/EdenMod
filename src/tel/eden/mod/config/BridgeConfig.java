@@ -264,6 +264,9 @@ public final class BridgeConfig {
 		return territoryMenuSuite;
 	}
 
+	/** Whether the Rewards Opt-In/Out panel next to the guild Members menu starts collapsed. */
+	public boolean guildMembersRewardsCollapsed = false;
+
 	/** Active territory preset encoded Base64 or JSON string, or empty. */
 	public String territoryActivePreset = "";
 

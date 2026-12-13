@@ -40,6 +40,10 @@ public final class TerritoryMapTexture {
 	private static volatile int texWidth = 1152;
 	private static volatile int texHeight = 1664;
 
+	public static boolean isReady() {
+		return state == State.READY;
+	}
+
 	/** Return the uploaded texture id once ready, or {@code null} while decoding on the first open. */
 	public static Identifier getOrRequest() {
 		releaseAfterMs = 0L;
@@ -83,7 +87,7 @@ public final class TerritoryMapTexture {
 			return;
 		}
 		Minecraft mc = Minecraft.getInstance();
-		if (mc != null && mc.gui.screen() instanceof TerritoryMapScreen) {
+		if (mc != null && (mc.gui.screen() instanceof TerritoryMapScreen || mc.gui.screen() instanceof TerritoryManageMapScreen)) {
 			releaseAfterMs = 0L;
 			return;
 		}

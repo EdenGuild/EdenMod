@@ -102,6 +102,10 @@ public final class TerritoryGuideController {
 		return skippedFakeHigh;
 	}
 
+	public static TerritoryPreset.TerritoryLoadout pendingBatchLoadout() {
+		return pendingBatchLoadout;
+	}
+
 	public static void commitPendingBatch() {
 		if (pendingBatchTerritories != null && pendingBatchLoadout != null) {
 			for (String t : pendingBatchTerritories) {
