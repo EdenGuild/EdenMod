@@ -12,7 +12,7 @@ import org.lwjgl.glfw.GLFW;
 
 /**
  * Optional keybind (unbound by default) that opens the guild territory menu in one
- * press: it runs {@code gu manage}, then when the management chest appears, clicks the
+ * press: it runs {@code guild manage}, then when the management chest appears, clicks the
  * Territories item so the player lands directly on the territory screen.
  */
 public final class TerritoryMenuKeybind {
@@ -39,7 +39,7 @@ public final class TerritoryMenuKeybind {
 		}
 		while (key.consumeClick()) {
 			if (mc.getConnection() != null) {
-				mc.getConnection().sendCommand("gu manage");
+				mc.getConnection().sendCommand("guild manage");
 				opening = true;
 				lastPress = System.currentTimeMillis();
 			}

@@ -51,8 +51,28 @@ public final class BehaviourGameTest implements FabricClientGameTest {
 			babyModeIgnoresDisplaysNearAMountedRider(context, server);
 			gammabrightBrightensTheFrame(context, server);
 			progressScreenSurvivesScreenSwitches(context, server);
+			compassPointsWhereTheMapSays(context);
 		}
 		Output.marker("behaviour.ok");
+	}
+
+	/**
+	 * The territory map's "Compass" button used to send {@code /compass <x> <z>}, which is a Wynntils command: Wynncraft
+	 * answers it with "Invalid command". Without Wynntils the compass has to be moved on the client, so the level's
+	 * spawn point (what a compass follows) must end up at the requested column.
+	 */
+	private static void compassPointsWhereTheMapSays(ClientGameTestContext context) {
+		boolean[] moved = new boolean[1];
+		int[] target = new int[2];
+		context.runOnClient(client -> {
+			moved[0] = tel.eden.mod.util.WynncraftCompass.pointAt(-176, -4575);
+			var spawn = client.level.getRespawnData().pos();
+			target[0] = spawn.getX();
+			target[1] = spawn.getZ();
+		});
+		if (!moved[0] || target[0] != -176 || target[1] != -4575) {
+			throw new AssertionError("The compass was not pointed at (-176, -4575): moved=" + moved[0] + ", spawn x/z=" + target[0] + "/" + target[1]);
+		}
 	}
 
 	/** Back to the player alone at the origin, so one check cannot see another's entities. */

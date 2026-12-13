@@ -362,7 +362,7 @@ public final class GuildLogSync {
 		try {
 			if (worldTransition)
 				return;
-			if (!openAndCommand("guild manage", title -> title.contains("Manage"), MANAGE_SLOTS, "gu man"))
+			if (!openAndCommand("guild manage", title -> title.contains("Manage"), MANAGE_SLOTS, "guild manage"))
 				return;
 			try {
 				if (waitUntil(() -> session.isAborted() || isManageLoaded() && session.isSettled()) && !session.isAborted()) {
@@ -428,7 +428,7 @@ public final class GuildLogSync {
 		if (cancelRequested) {
 			return CANCELLED;
 		}
-		if (worldTransition || !openAndCommand("guild log", title -> title.contains("Log:"), LOG_SLOTS, "gu log")) {
+		if (worldTransition || !openAndCommand("guild log", title -> title.contains("Log:"), LOG_SLOTS, "guild log")) {
 			if (cancelRequested) {
 				return CANCELLED;
 			}
@@ -554,7 +554,7 @@ public final class GuildLogSync {
 	}
 
 	private List<GuildLogEvent> syncLogRows() {
-		if (worldTransition || !openAndCommand("guild log", title -> title.contains("Log:"), LOG_SLOTS, "gu log")) {
+		if (worldTransition || !openAndCommand("guild log", title -> title.contains("Log:"), LOG_SLOTS, "guild log")) {
 			return List.of();
 		}
 		try {
@@ -577,7 +577,7 @@ public final class GuildLogSync {
 			LOGGER.info("Guild log: starting this payout from a fresh baseline, the last one is over {} minutes old", TimeUnit.MILLISECONDS.toMinutes(BASELINE_MAX_AGE_MS));
 			lastGeneralBaseline = List.of();
 		}
-		if (worldTransition || !openAndCommand("guild log", title -> title.contains("Log:"), LOG_SLOTS, "gu log")) {
+		if (worldTransition || !openAndCommand("guild log", title -> title.contains("Log:"), LOG_SLOTS, "guild log")) {
 			return List.of();
 		}
 		try {
@@ -630,7 +630,7 @@ public final class GuildLogSync {
 		if (cancelRequested) {
 			return null;
 		}
-		if (worldTransition || !openAndCommand("guild log", title -> title.contains("Log:"), LOG_SLOTS, "gu log")) {
+		if (worldTransition || !openAndCommand("guild log", title -> title.contains("Log:"), LOG_SLOTS, "guild log")) {
 			if (cancelRequested) {
 				return null;
 			}

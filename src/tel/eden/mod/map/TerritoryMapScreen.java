@@ -2195,7 +2195,7 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 			return;
 		}
 		if (!TerritoryManageMapScreen.isWarActive()) {
-			conn.sendCommand("gu territory " + safeName);
+			conn.sendCommand("guild territory " + safeName);
 			TerritoryManageMapScreen.armExternalManageFallback(safeName, false);
 		} else {
 			TerritoryManageMapScreen.armExternalManageFallback(safeName, true);
@@ -2204,9 +2204,7 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 
 	static void runCompassCommand(int worldX, int worldZ) {
 		Minecraft mc = Minecraft.getInstance();
-		var conn = mc.getConnection();
-		if (conn != null) {
-			conn.sendCommand("compass " + worldX + " " + worldZ);
+		if (tel.eden.mod.util.WynncraftCompass.pointAt(worldX, worldZ)) {
 			mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.EXPERIENCE_ORB_PICKUP, 1.25f));
 			if (mc.player != null) {
 				mc.player.displayClientMessage(Component.literal("Compass set to (" + worldX + ", " + worldZ + ")").withStyle(ChatFormatting.GREEN), false);
@@ -2270,7 +2268,7 @@ public final class TerritoryMapScreen extends Screen implements EdenBackdrop {
 			return true;
 		}
 
-		// Shift + Right-click on a territory opens /gu territory <name>
+		// Shift + Right-click on a territory opens /guild territory <name>
 		if (event.button() == GLFW.GLFW_MOUSE_BUTTON_RIGHT && event.hasShiftDown() && isInsideMapViewport(mx, my)) {
 			MapTerritory t = grid.at(camX + mx / camScale, camZ + my / camScale);
 			if (t != null) {

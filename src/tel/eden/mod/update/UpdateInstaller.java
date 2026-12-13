@@ -736,11 +736,8 @@ public final class UpdateInstaller {
 			}
 			keep.addAll(chain);
 			StringBuilder pem = new StringBuilder();
-			int n = 0;
-			for (X509Certificate cert : keep) {
-				if (n++ >= MAX_CACHED_INTERMEDIATES) {
-					break;
-				}
+			// Past the cap the oldest go, so what a verification just needed is never the one dropped.
+			for (X509Certificate cert : keep.stream().skip(Math.max(0, keep.size() - MAX_CACHED_INTERMEDIATES)).toList()) {
 				pem.append("-----BEGIN CERTIFICATE-----\n").append(Base64.getMimeEncoder(64, "\n".getBytes(StandardCharsets.US_ASCII)).encodeToString(cert.getEncoded())).append("\n-----END CERTIFICATE-----\n");
 			}
 			Files.writeString(cache, pem.toString(), StandardCharsets.US_ASCII, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);

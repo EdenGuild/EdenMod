@@ -25,11 +25,19 @@ import tel.eden.mod.war.eco.TerritoryPresetCodec;
  */
 public final class TerritoryMenuPanel {
 	public static final int BAR_HEIGHT = 24;
+	private static final int ROW_STEP = 21;
+	private static final int BTN_H = 18;
 	private static final int DROP_W = 228;
 	private static final int COPY_OFF = 56;
 	private static final int RENAME_OFF = 38;
 	private static final int DELETE_OFF = 20;
 	private static final int ACTION_W = 16;
+
+	record BarLayout(int height, int btnPrevX, int btnPrevY, int btnPrevW, int btnSelX, int btnSelY, int btnSelW, int btnNextX, int btnNextY, int btnNextW, int btnCopyX, int btnCopyY, int btnCopyW, int btnPasteX, int btnPasteY, int btnPasteW, int btnRenameX, int btnRenameY, int btnRenameW, int btnUnselX, int btnUnselY, int btnUnselW, int btnSkipX, int btnSkipY, int btnSkipW, int textX, int textY, int textRight) {
+		int dropdownX(int screenWidth) {
+			return Math.max(2, Math.min(screenWidth - DROP_W - 2, btnSelX));
+		}
+	}
 
 	private TerritoryMenuPanel() {
 	}
@@ -43,6 +51,79 @@ public final class TerritoryMenuPanel {
 
 	public static void closeDropdown() {
 		dropdownOpen = false;
+	}
+
+	/** Height of the docked preset bar for {@code barWidth} (wraps onto extra rows on narrow GUI scales). */
+	public static int dockedBarHeight(int barWidth, boolean showSkip) {
+		return computeBarLayout(0, 0, barWidth, showSkip, true).height();
+	}
+
+	static BarLayout computeBarLayout(int barX, int barY, int barWidth, boolean showSkip, boolean allowInstructionWrap) {
+		int row1Y = barY + 3;
+		int btnPrevW = 14;
+		int btnNextW = 14;
+		int btnCopyW = 40;
+		int btnPasteW = 40;
+		int btnRenameW = 46;
+		int btnUnselW = 48;
+		int btnSkipW = 34;
+		int actionsW = btnCopyW + 3 + btnPasteW + 3 + btnRenameW + 3 + btnUnselW + (showSkip ? 3 + btnSkipW : 0);
+		int selectorOverhead = 4 + btnPrevW + 2 + 2 + btnNextW + 4;
+		boolean singleRowButtons = barWidth >= selectorOverhead + 64 + actionsW + 4;
+
+		int btnPrevX = barX + 4;
+		int btnSelX = btnPrevX + btnPrevW + 2;
+		int btnSelW;
+		int btnNextX;
+		int actionsX;
+		int actionsY;
+		int rows;
+
+		if (singleRowButtons) {
+			btnSelW = Math.min(114, Math.max(64, barWidth - (selectorOverhead + actionsW + 4)));
+			btnNextX = btnSelX + btnSelW + 2;
+			actionsX = btnNextX + btnNextW + 4;
+			actionsY = row1Y;
+			rows = 1;
+		} else {
+			btnSelW = Math.min(114, Math.max(56, barWidth - selectorOverhead));
+			btnNextX = btnSelX + btnSelW + 2;
+			actionsX = barX + 4;
+			actionsY = row1Y + ROW_STEP;
+			rows = 2;
+		}
+
+		int btnCopyX = actionsX;
+		int btnPasteX = btnCopyX + btnCopyW + 3;
+		int btnRenameX = btnPasteX + btnPasteW + 3;
+		int btnUnselX = btnRenameX + btnRenameW + 3;
+		int btnSkipX = btnUnselX + btnUnselW + 3;
+
+		int actionsEndX = (showSkip ? btnSkipX + btnSkipW : btnUnselX + btnUnselW);
+		int textRight = barX + barWidth - 4;
+		int textX;
+		int textY;
+		if (singleRowButtons) {
+			int inlineTextX = actionsEndX + 6;
+			if (allowInstructionWrap && textRight - inlineTextX < 120) {
+				textX = barX + 4;
+				textY = row1Y + ROW_STEP;
+				rows = 2;
+			} else {
+				textX = inlineTextX;
+				textY = row1Y;
+			}
+		} else {
+			textX = barX + 4;
+			textY = row1Y + ROW_STEP * 2;
+			if (allowInstructionWrap) {
+				rows = 3;
+			} else {
+				textRight = textX; // Keep vanilla chest HUD bar compact if ultra-narrow.
+			}
+		}
+		int height = rows == 1 ? BAR_HEIGHT : (3 + rows * BTN_H + (rows - 1) * 3 + 3);
+		return new BarLayout(height, btnPrevX, row1Y, btnPrevW, btnSelX, row1Y, btnSelW, btnNextX, row1Y, btnNextW, btnCopyX, actionsY, btnCopyW, btnPasteX, actionsY, btnPasteW, btnRenameX, actionsY, btnRenameW, btnUnselX, actionsY, btnUnselW, btnSkipX, actionsY, btnSkipW, textX, textY, textRight);
 	}
 
 	/** Floating top HUD bar for vanilla territory chest menus. */
@@ -69,80 +150,63 @@ public final class TerritoryMenuPanel {
 			return;
 		}
 
-		int panelBg = edenStyle ? 0xE60B100D : 0xF012161E;
-		int panelBorder = edenStyle ? 0x26FFFFFF : 0xFF3E4A5B;
-		graphics.fill(barX, barY, barX + barWidth, barY + BAR_HEIGHT, panelBg);
-		graphics.renderOutline(barX, barY, barWidth, BAR_HEIGHT, panelBorder);
-
-		int btnY = barY + 3;
-		int btnH = 18;
-		int btnPrevX = barX + 4;
-		int btnPrevW = 14;
-		renderButton(graphics, font, btnPrevX, btnY, btnPrevW, btnH, "<", mouseX, mouseY, edenStyle, false);
-
-		int btnSelX = btnPrevX + btnPrevW + 2;
-		int btnSelW = 114;
 		boolean hasActive = TerritoryGuideController.hasActivePreset();
-		String activeName = hasActive ? TerritoryGuideController.activePreset().name() : "None";
-		String arrow = dropdownOpen ? "\u25B2" : "\u25BC";
-		String displayPresetName = font.plainSubstrByWidth(activeName, btnSelW - 18) + " " + arrow;
-		renderButton(graphics, font, btnSelX, btnY, btnSelW, btnH, displayPresetName, mouseX, mouseY, edenStyle, hasActive);
-
-		int btnNextX = btnSelX + btnSelW + 2;
-		int btnNextW = 14;
-		renderButton(graphics, font, btnNextX, btnY, btnNextW, btnH, ">", mouseX, mouseY, edenStyle, false);
-
-		int btnCopyX = btnNextX + btnNextW + 4;
-		int btnCopyW = 40;
-		renderButton(graphics, font, btnCopyX, btnY, btnCopyW, btnH, "Copy", mouseX, mouseY, edenStyle, false);
-
-		int btnPasteX = btnCopyX + btnCopyW + 3;
-		int btnPasteW = 40;
-		renderButton(graphics, font, btnPasteX, btnY, btnPasteW, btnH, "Paste", mouseX, mouseY, edenStyle, false);
-
-		int btnRenameX = btnPasteX + btnPasteW + 3;
-		int btnRenameW = 46;
-		renderButton(graphics, font, btnRenameX, btnY, btnRenameW, btnH, "Rename", mouseX, mouseY, edenStyle, false);
-
-		int btnUnselX = btnRenameX + btnRenameW + 3;
-		int btnUnselW = 48;
-		renderButton(graphics, font, btnUnselX, btnY, btnUnselW, btnH, "Unselect", mouseX, mouseY, edenStyle, false);
-
 		boolean showSkip = hasActive && (step != null && step.action() != TerritoryGuideController.ActionType.NONE && step.action() != TerritoryGuideController.ActionType.ALL_COMPLETE);
 		lastRenderedShowSkip = showSkip;
-		int btnSkipX = btnUnselX + btnUnselW + 3;
-		int btnSkipW = 34;
+		BarLayout lay = computeBarLayout(barX, barY, barWidth, showSkip, edenStyle);
+
+		int panelBg = edenStyle ? 0xE60B100D : 0xF012161E;
+		int panelBorder = edenStyle ? 0x26FFFFFF : 0xFF3E4A5B;
+		graphics.fill(barX, barY, barX + barWidth, barY + lay.height(), panelBg);
+		graphics.renderOutline(barX, barY, barWidth, lay.height(), panelBorder);
+
+		renderButton(graphics, font, lay.btnPrevX(), lay.btnPrevY(), lay.btnPrevW(), BTN_H, "<", mouseX, mouseY, edenStyle, false);
+
+		String activeName = hasActive ? TerritoryGuideController.activePreset().name() : "None";
+		String arrow = dropdownOpen ? "\u25B2" : "\u25BC";
+		String displayPresetName = font.plainSubstrByWidth(activeName, lay.btnSelW() - 18) + " " + arrow;
+		renderButton(graphics, font, lay.btnSelX(), lay.btnSelY(), lay.btnSelW(), BTN_H, displayPresetName, mouseX, mouseY, edenStyle, hasActive);
+
+		renderButton(graphics, font, lay.btnNextX(), lay.btnNextY(), lay.btnNextW(), BTN_H, ">", mouseX, mouseY, edenStyle, false);
+		renderButton(graphics, font, lay.btnCopyX(), lay.btnCopyY(), lay.btnCopyW(), BTN_H, "Copy", mouseX, mouseY, edenStyle, false);
+		renderButton(graphics, font, lay.btnPasteX(), lay.btnPasteY(), lay.btnPasteW(), BTN_H, "Paste", mouseX, mouseY, edenStyle, false);
+		renderButton(graphics, font, lay.btnRenameX(), lay.btnRenameY(), lay.btnRenameW(), BTN_H, "Rename", mouseX, mouseY, edenStyle, false);
+		renderButton(graphics, font, lay.btnUnselX(), lay.btnUnselY(), lay.btnUnselW(), BTN_H, "Unselect", mouseX, mouseY, edenStyle, false);
+
 		if (showSkip) {
-			renderButton(graphics, font, btnSkipX, btnY, btnSkipW, btnH, "Skip", mouseX, mouseY, edenStyle, false);
+			renderButton(graphics, font, lay.btnSkipX(), lay.btnSkipY(), lay.btnSkipW(), BTN_H, "Skip", mouseX, mouseY, edenStyle, false);
 		}
 
 		// Instruction label (clickable in docked map bar when a target territory can be focused)
-		int textX = showSkip ? (btnSkipX + btnSkipW + 6) : (btnUnselX + btnUnselW + 6);
-		int textRight = barX + barWidth - 4;
+		int textX = lay.textX();
+		int textY = lay.textY();
+		int textRight = lay.textRight();
 		int textMaxW = textRight - textX;
 		if (textMaxW > 12) {
-			boolean focusHovered = canFocusTarget && !dropdownOpen && mouseX >= textX - 3 && mouseX < textRight && mouseY >= barY + 2 && mouseY < barY + BAR_HEIGHT - 2;
+			int boxLeft = textX == barX + 4 ? textX : textX - 3;
+			boolean focusHovered = canFocusTarget && !dropdownOpen && mouseX >= boxLeft && mouseX < textRight && mouseY >= textY && mouseY < textY + BTN_H;
 			if (canFocusTarget) {
 				int pillBg = focusHovered ? 0x2646C67E : 0x1046C67E;
 				int pillBorder = focusHovered ? 0x8046C67E : 0x3346C67E;
-				graphics.fill(textX - 3, btnY, textRight, btnY + btnH, pillBg);
-				graphics.renderOutline(textX - 3, btnY, textRight - (textX - 3), btnH, pillBorder);
+				graphics.fill(boxLeft, textY, textRight, textY + BTN_H, pillBg);
+				graphics.renderOutline(boxLeft, textY, textRight - boxLeft, BTN_H, pillBorder);
 			}
 			String focusTag = canFocusTarget ? " [Locate]" : "";
 			int tagW = canFocusTarget ? font.width(focusTag) : 0;
 			String instruction = (hasActive && step != null) ? step.instruction() : "§7No preset active. Select or paste a preset.";
-			int availTextW = Math.max(8, textMaxW - tagW - (canFocusTarget ? 4 : 0));
+			int padLeft = (textX == barX + 4 && canFocusTarget) ? 4 : 0;
+			int availTextW = Math.max(8, textMaxW - tagW - padLeft - (canFocusTarget ? 4 : 0));
 			if (font.width(instruction) > availTextW) {
 				instruction = font.plainSubstrByWidth(instruction, Math.max(4, availTextW - 10)) + "...";
 			}
-			graphics.drawString(font, instruction, textX, barY + 8, 0xFFFFFFFF);
+			graphics.drawString(font, instruction, textX + padLeft, textY + 5, 0xFFFFFFFF);
 			if (canFocusTarget && textMaxW > tagW + 12) {
-				graphics.drawString(font, focusTag, textRight - tagW - 3, barY + 8, focusHovered ? 0xFF55FF55 : 0xFF46C67E);
+				graphics.drawString(font, focusTag, textRight - tagW - 3, textY + 5, focusHovered ? 0xFF55FF55 : 0xFF46C67E);
 			}
 		}
 
 		if (dropdownOpen) {
-			renderPresetDropdown(screen, graphics, font, btnSelX, btnY + btnH + 2, mouseX, mouseY, edenStyle);
+			renderPresetDropdown(screen, graphics, font, lay.dropdownX(screen.width), lay.btnSelY() + BTN_H + 2, mouseX, mouseY, edenStyle);
 		}
 	}
 
@@ -247,7 +311,7 @@ public final class TerritoryMenuPanel {
 			return true;
 		}
 		int barWidth = Math.min(screen.width - 20, 640);
-		return handleMouseClickAt(screen, (screen.width - barWidth) / 2, 4, barWidth, mouseX, mouseY, button, fallbackLoadouts, null);
+		return handleMouseClickAt(screen, (screen.width - barWidth) / 2, 4, barWidth, mouseX, mouseY, button, fallbackLoadouts, null, false);
 	}
 
 	/** Click handler for the docked preset bar inside Eden's Territory Management Screen. */
@@ -255,39 +319,22 @@ public final class TerritoryMenuPanel {
 		if (screen == null) {
 			return true;
 		}
-		return handleMouseClickAt(screen, barX, barY, barWidth, mouseX, mouseY, button, fallbackLoadouts, onFocusTarget);
+		return handleMouseClickAt(screen, barX, barY, barWidth, mouseX, mouseY, button, fallbackLoadouts, onFocusTarget, true);
 	}
 
-	private static boolean handleMouseClickAt(Screen screen, int barX, int barY, int barWidth, double mouseX, double mouseY, int button, Map<String, TerritoryPreset.TerritoryLoadout> fallbackLoadouts, Runnable onFocusTarget) {
+	private static boolean handleMouseClickAt(Screen screen, int barX, int barY, int barWidth, double mouseX, double mouseY, int button, Map<String, TerritoryPreset.TerritoryLoadout> fallbackLoadouts, Runnable onFocusTarget, boolean allowInstructionWrap) {
 		EdenModClient mod = EdenModClient.instance();
 		BridgeConfig config = mod != null ? mod.config() : null;
 		if (mod == null || mod.isObserver() || config == null || !config.presetsEnabled() || (button != 0 && button != 1)) {
 			return true;
 		}
 
-		int btnY = barY + 3;
-		int btnH = 18;
-		int btnPrevX = barX + 4;
-		int btnPrevW = 14;
-		int btnSelX = btnPrevX + btnPrevW + 2;
-		int btnSelW = 114;
-		int btnNextX = btnSelX + btnSelW + 2;
-		int btnNextW = 14;
-		int btnCopyX = btnNextX + btnNextW + 4;
-		int btnCopyW = 40;
-		int btnPasteX = btnCopyX + btnCopyW + 3;
-		int btnPasteW = 40;
-		int btnRenameX = btnPasteX + btnPasteW + 3;
-		int btnRenameW = 46;
-		int btnUnselX = btnRenameX + btnRenameW + 3;
-		int btnUnselW = 48;
-		int btnSkipX = btnUnselX + btnUnselW + 3;
-		int btnSkipW = 34;
-
+		boolean showSkip = lastRenderedShowSkip && TerritoryGuideController.hasActivePreset();
+		BarLayout lay = computeBarLayout(barX, barY, barWidth, showSkip, allowInstructionWrap);
 		Minecraft mc = Minecraft.getInstance();
 
 		// Right click on preset selector -> Rename active preset
-		if (button == 1 && mouseX >= btnSelX && mouseX < btnSelX + btnSelW && mouseY >= btnY && mouseY < btnY + btnH) {
+		if (button == 1 && mouseX >= lay.btnSelX() && mouseX < lay.btnSelX() + lay.btnSelW() && mouseY >= lay.btnSelY() && mouseY < lay.btnSelY() + BTN_H) {
 			if (TerritoryGuideController.hasActivePreset()) {
 				dropdownOpen = false;
 				mc.setScreen(new RenamePresetScreen(screen, TerritoryGuideController.activePreset().name()));
@@ -302,8 +349,8 @@ public final class TerritoryMenuPanel {
 			int headerH = 18;
 			int rowH = 16;
 			int dropH = headerH + (1 + Math.max(1, count)) * rowH + 4;
-			int dropX = btnSelX;
-			int dropY = btnY + btnH + 2;
+			int dropX = lay.dropdownX(screen.width);
+			int dropY = lay.btnSelY() + BTN_H + 2;
 
 			if (mouseX >= dropX && mouseX < dropX + DROP_W && mouseY >= dropY && mouseY < dropY + dropH) {
 				int curY = dropY + headerH;
@@ -368,11 +415,11 @@ public final class TerritoryMenuPanel {
 			return false;
 		}
 
-		if (mouseX < barX || mouseX >= barX + barWidth || mouseY < barY || mouseY >= barY + BAR_HEIGHT) {
+		if (mouseX < barX || mouseX >= barX + barWidth || mouseY < barY || mouseY >= barY + lay.height()) {
 			return true;
 		}
 
-		if (mouseX >= btnPrevX && mouseX < btnPrevX + btnPrevW && mouseY >= btnY && mouseY < btnY + btnH) {
+		if (mouseX >= lay.btnPrevX() && mouseX < lay.btnPrevX() + lay.btnPrevW() && mouseY >= lay.btnPrevY() && mouseY < lay.btnPrevY() + BTN_H) {
 			String next = TerritoryGuideController.cycleSavedPreset(-1);
 			if (next != null && mc.gui != null) {
 				mc.gui.getChat().addMessage(Component.literal("§a[Eden] Preset: " + next));
@@ -380,12 +427,12 @@ public final class TerritoryMenuPanel {
 			return false;
 		}
 
-		if (mouseX >= btnSelX && mouseX < btnSelX + btnSelW && mouseY >= btnY && mouseY < btnY + btnH) {
+		if (mouseX >= lay.btnSelX() && mouseX < lay.btnSelX() + lay.btnSelW() && mouseY >= lay.btnSelY() && mouseY < lay.btnSelY() + BTN_H) {
 			dropdownOpen = !dropdownOpen;
 			return false;
 		}
 
-		if (mouseX >= btnNextX && mouseX < btnNextX + btnNextW && mouseY >= btnY && mouseY < btnY + btnH) {
+		if (mouseX >= lay.btnNextX() && mouseX < lay.btnNextX() + lay.btnNextW() && mouseY >= lay.btnNextY() && mouseY < lay.btnNextY() + BTN_H) {
 			String next = TerritoryGuideController.cycleSavedPreset(1);
 			if (next != null && mc.gui != null) {
 				mc.gui.getChat().addMessage(Component.literal("§a[Eden] Preset: " + next));
@@ -393,7 +440,7 @@ public final class TerritoryMenuPanel {
 			return false;
 		}
 
-		if (mouseX >= btnCopyX && mouseX < btnCopyX + btnCopyW && mouseY >= btnY && mouseY < btnY + btnH) {
+		if (mouseX >= lay.btnCopyX() && mouseX < lay.btnCopyX() + lay.btnCopyW() && mouseY >= lay.btnCopyY() && mouseY < lay.btnCopyY() + BTN_H) {
 			Map<String, TerritoryPreset.TerritoryLoadout> currentLoadouts = new java.util.TreeMap<>(String.CASE_INSENSITIVE_ORDER);
 			currentLoadouts.putAll(TerritoryGuideController.sessionLoadouts());
 			if (fallbackLoadouts != null) {
@@ -424,7 +471,7 @@ public final class TerritoryMenuPanel {
 			return false;
 		}
 
-		if (mouseX >= btnPasteX && mouseX < btnPasteX + btnPasteW && mouseY >= btnY && mouseY < btnY + btnH) {
+		if (mouseX >= lay.btnPasteX() && mouseX < lay.btnPasteX() + lay.btnPasteW() && mouseY >= lay.btnPasteY() && mouseY < lay.btnPasteY() + BTN_H) {
 			String clipboard = mc.keyboardHandler.getClipboard();
 			if (clipboard != null && clipboard.length() > TerritoryPresetCodec.MAX_INPUT_CHARS) {
 				if (mc.gui != null) {
@@ -452,7 +499,7 @@ public final class TerritoryMenuPanel {
 			return false;
 		}
 
-		if (mouseX >= btnRenameX && mouseX < btnRenameX + btnRenameW && mouseY >= btnY && mouseY < btnY + btnH) {
+		if (mouseX >= lay.btnRenameX() && mouseX < lay.btnRenameX() + lay.btnRenameW() && mouseY >= lay.btnRenameY() && mouseY < lay.btnRenameY() + BTN_H) {
 			if (TerritoryGuideController.hasActivePreset()) {
 				dropdownOpen = false;
 				mc.setScreen(new RenamePresetScreen(screen, TerritoryGuideController.activePreset().name()));
@@ -462,7 +509,7 @@ public final class TerritoryMenuPanel {
 			return false;
 		}
 
-		if (mouseX >= btnUnselX && mouseX < btnUnselX + btnUnselW && mouseY >= btnY && mouseY < btnY + btnH) {
+		if (mouseX >= lay.btnUnselX() && mouseX < lay.btnUnselX() + lay.btnUnselW() && mouseY >= lay.btnUnselY() && mouseY < lay.btnUnselY() + BTN_H) {
 			TerritoryGuideController.unselectPreset();
 			if (mc.gui != null) {
 				mc.gui.getChat().addMessage(Component.literal("§e[Eden] Unselected territory preset."));
@@ -470,8 +517,7 @@ public final class TerritoryMenuPanel {
 			return false;
 		}
 
-		boolean showSkip = lastRenderedShowSkip && TerritoryGuideController.hasActivePreset();
-		if (showSkip && mouseX >= btnSkipX && mouseX < btnSkipX + btnSkipW && mouseY >= btnY && mouseY < btnY + btnH) {
+		if (showSkip && mouseX >= lay.btnSkipX() && mouseX < lay.btnSkipX() + lay.btnSkipW() && mouseY >= lay.btnSkipY() && mouseY < lay.btnSkipY() + BTN_H) {
 			if (button == 0) {
 				TerritoryGuideController.skipForward();
 				if (mc.gui != null) {
@@ -487,8 +533,8 @@ public final class TerritoryMenuPanel {
 		}
 
 		// Clickable instruction / [Locate] area pans map to target territory
-		int textX = showSkip ? (btnSkipX + btnSkipW + 6) : (btnUnselX + btnUnselW + 6);
-		if (onFocusTarget != null && mouseX >= textX - 3 && mouseX < barX + barWidth - 4 && mouseY >= btnY && mouseY < btnY + btnH) {
+		int boxLeft = lay.textX() == barX + 4 ? lay.textX() : lay.textX() - 3;
+		if (onFocusTarget != null && lay.textRight() - lay.textX() > 12 && mouseX >= boxLeft && mouseX < lay.textRight() && mouseY >= lay.textY() && mouseY < lay.textY() + BTN_H) {
 			onFocusTarget.run();
 			return false;
 		}
