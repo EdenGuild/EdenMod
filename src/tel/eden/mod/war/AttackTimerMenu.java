@@ -36,6 +36,7 @@ import tel.eden.mod.net.WarBoardEntry;
 import tel.eden.mod.net.WarGoer;
 import tel.eden.mod.net.WarQueuer;
 import tel.eden.mod.util.PlayerSkinResolver;
+import tel.eden.mod.util.WynncraftCompass;
 
 /**
  * HUD list of upcoming territory attacks read from the scoreboard sidebar, each row
@@ -1017,8 +1018,8 @@ public final class AttackTimerMenu {
 					toggleGoing(entry.getKey());
 				} else {
 					int[] middle = TerritoryData.middle(entry.getKey());
-					if (middle != null && Minecraft.getInstance().getConnection() != null) {
-						Minecraft.getInstance().getConnection().sendCommand("compass " + middle[0] + " " + middle[1]);
+					if (middle != null) {
+						WynncraftCompass.pointAt(middle[0], middle[1]);
 					}
 				}
 				return true;
