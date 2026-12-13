@@ -176,9 +176,11 @@ public final class GuildRewards {
 	private static final long MIN_CONFIRM_TIMEOUT_MS = 3000L;
 	private static final long MAX_CONFIRM_TIMEOUT_MS = 12_000L;
 	private static final int CONFIRM_TIMEOUT_MULTIPLIER = 10;
-	// How long an unconsumed confirmation is kept before pruning, comfortably above
-	// MAX_CONFIRM_TIMEOUT_MS so an active wait can never have its confirmation pruned
-	// out from under it.
+	// How long an unconsumed confirmation is kept while NO gift is running (a stray one, such as a
+	// manual click's, must not live forever). During a run nothing is pruned: a gift run claims its
+	// confirmations only after its burst, and a big burst is paced to the server's own acknowledgements
+	// (about 2.7 a second), so 75 clicks take roughly 28 seconds. A fixed age shorter than that threw
+	// away the earliest confirmations before they could be claimed, and the gift looked partly lost.
 	private static final long CONFIRMATION_MEMORY_MS = 20_000L;
 	// A busy response is authoritative for one missed unit. Retry it immediately; if the
 	// service keeps rejecting the same unit, back off by 0.5s, 1s, 2s, ... (capped).
@@ -299,7 +301,8 @@ public final class GuildRewards {
 	// True while a gift run is driving the menu, so the passive tick-time reader in
 	// EdenModClient doesn't relay a mid-gift (pre-swap) count; the run relays the exact
 	// post-gift value itself.
-	private volatile boolean giftInProgress;
+	// Package-private so tests can stand in for a running gift.
+	volatile boolean giftInProgress;
 	// Set by requestCancel() (the progress screen's Cancel button); checked between
 	// units/members so a run stops promptly rather than running to completion. Reset
 	// at the start of every run() / batchRun() call. A cancelled run still reconciles
@@ -795,7 +798,8 @@ public final class GuildRewards {
 					// falling back to the slower, consensus-gated passive path.
 					progress("Confirming with the Guild Log...", 0, 0);
 					// A dump hands out surplus, never a tracked pending balance, so it deducts nothing.
-					int confirmed = reportConfirmedDeduction(name, type, result.given(), collectPostGiftEvidence(), !dump);
+					List<GuildLogEvent> evidence = collectPostGiftEvidence();
+					int confirmed = reportConfirmedDeduction(name, type, result.given(), evidence, !dump);
 					// Only report a shortfall now, after ticker AND Guild Log reconciliation —
 					// checking right after runSingle (ticker alone) is a frequent false alarm,
 					// since the Guild Log usually catches exactly the gap the ticker missed.
@@ -806,8 +810,14 @@ public final class GuildRewards {
 						// go through, not one we merely failed to see. Only what arrived was deducted, so
 						// the rest of a payout simply stays pending; a dump has no pending balance at all.
 						int missing = totalAttempted - shortTotal;
-						String note = "the Guild Log shows the other " + missing + " never went through" + (dump ? "." : ", so they stay pending.");
-						chat("Only " + shortTotal + " of " + totalAttempted + " " + type.label + " to " + name + " arrived — " + note, ChatFormatting.YELLOW);
+						if (evidence == null) {
+							// The Guild Log could not be read, so nothing is known about the rest: they may well have arrived
+							// (a missed ticker line is the usual reason), and saying otherwise sent a Chief to pay them twice.
+							chat("Only " + shortTotal + " of " + totalAttempted + " " + type.label + " to " + name + " were confirmed, and the Guild Log could not be read to check the other " + missing + ". They may have arrived: look at the log before sending more" + (dump ? "." : "; they stay pending until you do."), ChatFormatting.YELLOW);
+						} else {
+							String note = "the Guild Log shows the other " + missing + " never went through" + (dump ? "." : ", so they stay pending.");
+							chat("Only " + shortTotal + " of " + totalAttempted + " " + type.label + " to " + name + " arrived — " + note, ChatFormatting.YELLOW);
+						}
 					}
 				}
 			} finally {
@@ -2246,10 +2256,27 @@ public final class GuildRewards {
 
 	/** Record a confirmed handout from the chat/ticker pipeline for the gift worker to claim. */
 	public void onConfirmedReward(GuildReward reward) {
-		long now = System.currentTimeMillis();
+		onConfirmedRewardAt(reward, System.currentTimeMillis());
+	}
+
+	void onConfirmedRewardAt(GuildReward reward, long now) {
 		confirmedRewards.add(new TimedReward(now, reward));
+		pruneStale(now);
+	}
+
+	/**
+	 * Forget responses nobody claimed, but only while no gift runs: during a run every one of them may still be
+	 * claimed after the burst (see {@link #CONFIRMATION_MEMORY_MS}), and each claim is filtered by the run's own
+	 * start time, so keeping them all is both safe and bounded by the run's length.
+	 */
+	private void pruneStale(long now) {
+		if (giftInProgress) {
+			return;
+		}
 		long cutoff = now - CONFIRMATION_MEMORY_MS;
 		confirmedRewards.removeIf(t -> t.atMs() < cutoff);
+		unavailableRewards.removeIf(atMs -> atMs < cutoff);
+		outOfStockRewards.removeIf(atMs -> atMs < cutoff);
 	}
 
 	/**
@@ -2260,10 +2287,7 @@ public final class GuildRewards {
 		if (!giftInProgress) {
 			return;
 		}
-		long now = System.currentTimeMillis();
-		unavailableRewards.add(now);
-		long cutoff = now - CONFIRMATION_MEMORY_MS;
-		unavailableRewards.removeIf(atMs -> atMs < cutoff);
+		unavailableRewards.add(System.currentTimeMillis());
 	}
 
 	/** Record a terminal insufficient-storage response for the active automated gift. */
@@ -2271,10 +2295,7 @@ public final class GuildRewards {
 		if (!giftInProgress) {
 			return;
 		}
-		long now = System.currentTimeMillis();
-		outOfStockRewards.add(now);
-		long cutoff = now - CONFIRMATION_MEMORY_MS;
-		outOfStockRewards.removeIf(atMs -> atMs < cutoff);
+		outOfStockRewards.add(System.currentTimeMillis());
 	}
 
 	/**
@@ -2387,7 +2408,7 @@ public final class GuildRewards {
 	 * — a confirmation older than that belongs to whatever gift operation was already
 	 * waiting on it when it arrived, not this one.
 	 */
-	private boolean consumeConfirmation(String receiver, String wantedReward, long since) {
+	boolean consumeConfirmation(String receiver, String wantedReward, long since) {
 		String giver = selfName;
 		for (Iterator<TimedReward> it = confirmedRewards.iterator(); it.hasNext();) {
 			TimedReward timed = it.next();

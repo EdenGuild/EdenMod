@@ -649,6 +649,10 @@ public final class GuildLogSync {
 			List<String> combinedKeys = new ArrayList<>();
 			for (int page = 1; page <= MAX_POST_GIFT_LOG_PAGES; page++) {
 				List<GuildLogEntry> pageEntries = readEntries();
+				// The log is always 150 rows: four pages of 32 and a last one of 22. A page count or row count that
+				// differs from that, or a first row that is not in time order after the previous page's last, means a
+				// page was skipped, repeated or half read.
+				LOGGER.info("Guild log: baseline scan page {}: {} row(s), next-page button {}, first \"{}\", last \"{}\"", page, pageEntries.size(), nextPageButtonPresent() ? "present" : "absent", brief(pageEntries.isEmpty() ? null : pageEntries.get(0)), brief(pageEntries.isEmpty() ? null : pageEntries.get(pageEntries.size() - 1)));
 				if (page == 1 && !pageEntries.isEmpty()) {
 					// Diagnostic for the "is this genuinely a fresh read, or stale/cached
 					// server data behind a freshly-allocated container?" question: the
@@ -692,7 +696,18 @@ public final class GuildLogSync {
 			if (cancelRequested || worldTransition) {
 				return null;
 			}
-			throw new BaselineNotFoundException("Guild Log baseline was not found within " + MAX_POST_GIFT_LOG_PAGES + " pages");
+			// Where each of the baseline's leading rows turns up in what was read tells the causes apart: all absent means the
+			// log moved past them, some present means rows were skipped or read twice, present out of order means a different key.
+			for (int i = 0; i < window; i++) {
+				List<Integer> at = new ArrayList<>();
+				for (int k = 0; k < combinedKeys.size(); k++) {
+					if (combinedKeys.get(k).equals(baselineKeys.get(i))) {
+						at.add(k);
+					}
+				}
+				LOGGER.warn("Guild log: baseline row {} (\"{}\") is at read position(s) {} of {}", i, baselineKeys.get(i).length() > 90 ? baselineKeys.get(i).substring(0, 90) : baselineKeys.get(i), at, combinedKeys.size());
+			}
+			throw new BaselineNotFoundException("Guild Log baseline was not found within " + MAX_POST_GIFT_LOG_PAGES + " pages (" + combinedKeys.size() + " rows read)");
 		} finally {
 			onClientRun(session::close);
 		}
@@ -952,6 +967,19 @@ public final class GuildLogSync {
 
 	private List<GuildLogEntry> readEntries() {
 		return entriesFrom(session.items());
+	}
+
+	/** A short, single-line description of a log row for diagnostics. */
+	private static String brief(GuildLogEntry entry) {
+		if (entry == null) {
+			return "(none)";
+		}
+		String key = entryKey(entry);
+		return key.length() > 70 ? key.substring(0, 70) : key;
+	}
+
+	private boolean nextPageButtonPresent() {
+		return Boolean.TRUE.equals(onClient(() -> session.items().size() == LOG_SLOTS && !session.items().get(NEXT_PAGE_SLOT).isEmpty()));
 	}
 
 	/**
