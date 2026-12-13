@@ -25,4 +25,13 @@ class BridgeWebSocketClientOptOutTest {
 		assertEquals("warpay", obj.get("rewardKind").getAsString());
 		assertTrue(obj.get("blocked").getAsBoolean());
 	}
+
+	@Test
+	void raffleOptOutPayloadFormatsCorrectly() {
+		JsonObject obj = BridgeWebSocketClient.rewardOptOutPayload("raffle", true);
+
+		assertEquals("rewardOptOutRequest", obj.get("type").getAsString());
+		assertEquals("raffle", obj.get("rewardKind").getAsString());
+		assertTrue(obj.get("blocked").getAsBoolean());
+	}
 }

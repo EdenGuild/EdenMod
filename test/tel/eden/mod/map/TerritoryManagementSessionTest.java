@@ -19,6 +19,8 @@ import tel.eden.mod.map.TerritoryManagementSession.ConnectionType;
 import tel.eden.mod.map.TerritoryManagementSession.InfoMode;
 import tel.eden.mod.map.TerritoryManagementSession.ManagedTerritory;
 import tel.eden.mod.map.TerritoryManagementSession.UpgradeCost;
+import tel.eden.mod.map.TerritoryMapData.MapResource;
+import tel.eden.mod.map.TerritoryMapData.MapTerritory;
 import tel.eden.mod.map.TerritoryMapData.ResourceType;
 import tel.eden.mod.war.eco.TerritoryGuideController;
 import tel.eden.mod.war.eco.TerritoryPreset;
@@ -570,5 +572,282 @@ class TerritoryManagementSessionTest {
 		assertTrue(TerritoryManageMapScreen.matchesTerritoryFilter(withAlert, "", true));
 		assertTrue(TerritoryManageMapScreen.matchesTerritoryFilter(withAlert, "det", true));
 		assertFalse(TerritoryManageMapScreen.matchesTerritoryFilter(withAlert, "rag", true));
+	}
+
+	@Test
+	void testRecentUpgradeChangesCacheOverlaysFinalizesAndExpires() {
+		TerritoryManagementSession.clearRecentUpgradeChanges();
+		long t0 = 10_000L;
+		ManagedTerritory base = TerritoryManagementSession.parseTerritoryItem(0, "Detlas", List.of("- Efficient Resources [Lv. 3]", "Left-Click to view territory"), false, null);
+		assertEquals(3, base.loadout().bonus("Efficient Resources"));
+
+		// Optimistic upgrade 3 -> 4 immediately updates upgrades, loadout, and productionColors.
+		TerritoryManagementSession.recordUpgradeChange("Detlas", "Efficient Resources", 3, 4, t0);
+		ManagedTerritory patched = TerritoryManagementSession.applyRecentUpgradeChanges(base, t0 + 1_000L);
+		assertEquals(4, patched.upgrades().get("Efficient Resources"));
+		assertEquals(4, patched.loadout().bonus("Efficient Resources"));
+
+		// Once server scan catches up with Lv. 4 (or a guildmate changes it to Lv. 5), the pending entry finalizes and is cleared.
+		ManagedTerritory serverSynced = TerritoryManagementSession.parseTerritoryItem(0, "Detlas", List.of("- Efficient Resources [Lv. 4]", "Left-Click to view territory"), false, null);
+		ManagedTerritory finalized = TerritoryManagementSession.applyRecentUpgradeChanges(serverSynced, t0 + 2_000L);
+		assertEquals(4, finalized.loadout().bonus("Efficient Resources"));
+		// After finalization, an older Lv. 3 snapshot is no longer overridden.
+		assertEquals(3, TerritoryManagementSession.applyRecentUpgradeChanges(base, t0 + 2_500L).loadout().bonus("Efficient Resources"));
+
+		// Concurrent guildmate edit (Lv. 5 while we recorded 3 -> 4) also supersedes our pending 4 instead of downgrading.
+		TerritoryManagementSession.recordUpgradeChange("Detlas", "Efficient Resources", 3, 4, t0);
+		ManagedTerritory guildmateEdited = TerritoryManagementSession.parseTerritoryItem(0, "Detlas", List.of("- Efficient Resources [Lv. 5]", "Left-Click to view territory"), false, null);
+		assertEquals(5, TerritoryManagementSession.applyRecentUpgradeChanges(guildmateEdited, t0 + 1_000L).loadout().bonus("Efficient Resources"));
+
+		// Expired entries (> TTL) and explicit clearRecentUpgradeChanges revert to server truth.
+		TerritoryManagementSession.recordUpgradeChange("Detlas", "Efficient Resources", 3, 5, t0);
+		assertEquals(5, TerritoryManagementSession.applyRecentUpgradeChanges(base, t0 + 1_000L).loadout().bonus("Efficient Resources"));
+		assertEquals(3, TerritoryManagementSession.applyRecentUpgradeChanges(base, t0 + TerritoryManagementSession.RECENT_CHANGE_TTL_MS + 1L).loadout().bonus("Efficient Resources"));
+
+		TerritoryManagementSession.recordUpgradeChange("Detlas", "Efficient Resources", 3, 5, t0);
+		TerritoryManagementSession.clearRecentUpgradeChanges();
+		assertEquals(3, TerritoryManagementSession.applyRecentUpgradeChanges(base, t0 + 1_000L).loadout().bonus("Efficient Resources"));
+	}
+
+	@Test
+	void testUnconstrainedTravelTimeAndDisconnectedFormat() {
+		ManagedTerritory hq = TerritoryManagementSession.parseTerritoryItem(0, "Ragni (HQ)", VIEW_LORE, false, null);
+		ManagedTerritory disconnected = TerritoryManagementSession.parseTerritoryItem(1, "Detlas", VIEW_LORE, false, null);
+		Map<String, Set<String>> tradeAdj = Map.of("ragni", Set.of("emerald trail"), "emerald trail", Set.of("ragni", "detlas"), "detlas", Set.of("emerald trail"));
+
+		Map<String, Integer> ownedDist = TerritoryManagementSession.computeHqDistances(List.of(hq, disconnected), tradeAdj, true);
+		Map<String, Integer> fastDist = TerritoryManagementSession.computeHqDistances(List.of(hq, disconnected), tradeAdj, false);
+
+		assertNull(ownedDist.get("detlas"));
+		assertEquals(2, fastDist.get("detlas"));
+		assertEquals("No route (2:00)", TerritoryManagementSession.formatTravelTime(ownedDist.get("detlas"), fastDist.get("detlas")));
+		assertEquals("No route", TerritoryManagementSession.formatTravelTime(null, null));
+		assertEquals("0:00", TerritoryManagementSession.formatTravelTime(ownedDist.get("ragni"), fastDist.get("ragni")));
+	}
+
+	@Test
+	void testPersistentShiftBypassAndExternalManageClearsBackRedirect() {
+		TerritoryManageMapScreen.resetSavedState();
+		assertFalse(TerritoryManageMapScreen.shouldBypassManagementScreen(false, 1_000L));
+
+		// Shift-click activates persistent bypass across vanilla container transitions & brief null gaps.
+		assertTrue(TerritoryManageMapScreen.shouldBypassManagementScreen(true, 2_000L));
+		TerritoryManageMapScreen.onScreenTransition(false, true, false, 2_100L); // Loadouts menu
+		TerritoryManageMapScreen.onScreenTransition(false, false, true, 2_200L); // brief close packet
+		TerritoryManageMapScreen.onScreenTransition(false, true, false, 2_300L); // Territories reopened
+		assertTrue(TerritoryManageMapScreen.shouldBypassManagementScreen(false, 2_400L));
+
+		// Clicking Territories in Guild Manage WITHOUT Shift exits bypass even if shift-bypass was active; WITH Shift keeps it.
+		TerritoryManageMapScreen.onManageMenuTerritoryClick(true);
+		assertTrue(TerritoryManageMapScreen.isShiftBypassActiveForTesting());
+		TerritoryManageMapScreen.onManageMenuTerritoryClick(false);
+		assertFalse(TerritoryManageMapScreen.isShiftBypassActiveForTesting());
+		assertFalse(TerritoryManageMapScreen.shouldBypassManagementScreen(false, 2_450L));
+
+		// Re-activate shift-bypass and test closing the menu past the grace window ends the bypass session.
+		assertTrue(TerritoryManageMapScreen.shouldBypassManagementScreen(true, 2_500L));
+		TerritoryManageMapScreen.onScreenTransition(false, false, true, 3_000L);
+		assertFalse(TerritoryManageMapScreen.shouldBypassManagementScreen(false, 6_000L));
+		assertFalse(TerritoryManageMapScreen.isShiftBypassActiveForTesting());
+
+		// Opening from main Territory Map clears back-redirect state so Back won't boomerang.
+		TerritoryManageMapScreen.onScreenTransition(true, false, false, 7_000L);
+		assertTrue(TerritoryManageMapScreen.isBackRedirectArmedForTesting());
+		TerritoryManageMapScreen.armExternalManageFallback("Detlas", false);
+		assertFalse(TerritoryManageMapScreen.isBackRedirectArmedForTesting());
+		TerritoryManageMapScreen.onScreenTransition(true, false, false, 7_100L);
+		assertFalse(TerritoryManageMapScreen.isBackRedirectArmedForTesting());
+		TerritoryManageMapScreen.resetSavedState();
+	}
+
+	@Test
+	void testCityProductionMixesCityAndResourceColors() {
+		List<String> cityWithProdLore = List.of("\u2726 +18000 Emeralds per Hour", "\u24b7 +3600 Ore per Hour", "- Resource Rate [Lv. 2]", "Left-Click to view territory");
+		ManagedTerritory city = TerritoryManagementSession.parseTerritoryItem(0, "Cinfras", cityWithProdLore, false, null);
+		assertNotNull(city);
+		assertTrue(city.doubleEmeralds());
+		assertEquals(List.of(TerritoryManagementSession.hsvToArgb(1f / 3f, 0.8f, 0.9f, 255), TerritoryManagementSession.hsvToArgb(1f / 6f, 0.5f, 0.8f, 255)), TerritoryManagementSession.modeColors(city, InfoMode.PRODUCTION));
+
+		List<String> cityNoProdLore = List.of("\u2726 +18000 Emeralds per Hour", "Left-Click to view territory");
+		ManagedTerritory cityOnly = TerritoryManagementSession.parseTerritoryItem(1, "Detlas", cityNoProdLore, false, null);
+		assertNotNull(cityOnly);
+		assertEquals(List.of(TerritoryManagementSession.hsvToArgb(1f / 3f, 0.8f, 0.9f, 255)), TerritoryManagementSession.modeColors(cityOnly, InfoMode.PRODUCTION));
+	}
+
+	@Test
+	void testOptimisticLoadoutApplicationForFakeAndCustomLoadouts() {
+		TerritoryManagementSession.clearRecentUpgradeChanges();
+		long t0 = 20_000L;
+		List<String> initialLore = List.of("- Damage [Lv. 2]", "- Tower Aura [Lv. 1]", "- Tower Multi-Attacks [Lv. 1]", "Left-Click to view territory");
+		TerritoryManagementSession viewSession = new TerritoryManagementSession("Eden: Territories");
+		viewSession.ingestSlotForTesting(2, "Detlas", initialLore, false);
+		ManagedTerritory base = TerritoryManagementSession.parseTerritoryItem(0, "Detlas", initialLore, false, null);
+
+		// Apply Fake High: upgrades increase and Tower Multi-Attacks (absent from Fake High) drops to 0.
+		TerritoryManagementSession.recordLoadoutApplication(List.of("Detlas"), TerritoryGuideController.FAKE_HIGH, t0);
+		ManagedTerritory highPatched = TerritoryManagementSession.applyRecentUpgradeChanges(base, t0 + 1_000L);
+		assertEquals(TerritoryGuideController.FAKE_HIGH, highPatched.loadout());
+		assertEquals(0, highPatched.upgrades().getOrDefault("Tower Multi-Attacks", 0));
+		assertEquals("HIGH", highPatched.defenceTier());
+
+		// Overwrite with Fake Medium before server catches up: Damage drops from optimistic 5 back to server 2 cleanly.
+		TerritoryManagementSession.recordLoadoutApplication(List.of("Detlas"), TerritoryGuideController.FAKE_MEDIUM, t0 + 2_000L);
+		ManagedTerritory medPatched = TerritoryManagementSession.applyRecentUpgradeChanges(base, t0 + 3_000L);
+		assertEquals(TerritoryGuideController.FAKE_MEDIUM, medPatched.loadout());
+		assertEquals("MEDIUM", medPatched.defenceTier());
+
+		// Future/custom loadout works identically across multiple territories and drops overrides once server catches up.
+		TerritoryLoadout custom = new TerritoryLoadout(1, 0, 2, 0, Map.of("Efficient Resources", 4, "Emerald Seeking", 2));
+		TerritoryManagementSession.recordLoadoutApplication(List.of("Detlas", "Ragni"), custom, t0 + 4_000L);
+		assertEquals(custom, TerritoryManagementSession.applyRecentUpgradeChanges(base, t0 + 5_000L).loadout());
+		ManagedTerritory ragniBase = TerritoryManagementSession.parseTerritoryItem(1, "Ragni", VIEW_LORE, false, null);
+		assertEquals(custom, TerritoryManagementSession.applyRecentUpgradeChanges(ragniBase, t0 + 5_000L).loadout());
+
+		List<String> syncedCustomLore = List.of("- Damage [Lv. 1]", "- Health [Lv. 2]", "- Efficient Resources [Lv. 4]", "- Emerald Seeking [Lv. 2]", "Left-Click to view territory");
+		ManagedTerritory ragniSynced = TerritoryManagementSession.parseTerritoryItem(1, "Ragni", syncedCustomLore, false, null);
+		assertEquals(custom, TerritoryManagementSession.applyRecentUpgradeChanges(ragniSynced, t0 + 6_000L).loadout());
+		// After server caught up, old VIEW_LORE is no longer overridden for Ragni.
+		assertEquals(TerritoryLoadout.ZERO, TerritoryManagementSession.applyRecentUpgradeChanges(ragniBase, t0 + 7_000L).loadout());
+
+		TerritoryManagementSession.clearRecentUpgradeChanges();
+	}
+
+	@Test
+	void testOptimisticCaptureTrackingFromWarChat() {
+		TerritoryManagementSession.clearRecentCaptures();
+		long t0 = 50_000L;
+
+		// Personal capture win -> optimistically tracked even without ownGuildTag.
+		TerritoryManagementSession.onChatCapture("You have taken control of Detlas from [ANO]!", null, false, t0);
+		assertEquals(Map.of("detlas", "Detlas"), TerritoryManagementSession.recentCaptures(t0 + 1_000L));
+
+		// Own guild announcements (EDN/EDEN for members, matching ownGuildTag for travelers).
+		TerritoryManagementSession.onChatCapture("[EDN] has taken control of Cinfras!", null, true, t0 + 2_000L);
+		TerritoryManagementSession.onChatCapture("[AVO] captured the territory Ragni.", "AVO", false, t0 + 3_000L);
+		assertEquals("Cinfras", TerritoryManagementSession.recentCaptures(t0 + 4_000L).get("cinfras"));
+		assertEquals("Ragni", TerritoryManagementSession.recentCaptures(t0 + 4_000L).get("ragni"));
+
+		// Guild/Party chat messages must be ignored even if spoofed.
+		TerritoryManagementSession.onChatCapture("[Guild] player: [EDN] has taken control of Troms!", "EDN", true, t0 + 5_000L);
+		assertFalse(TerritoryManagementSession.recentCaptures(t0 + 5_100L).containsKey("troms"));
+
+		// Opposing guild capturing our optimistically captured territory removes it immediately.
+		TerritoryManagementSession.onChatCapture("[ANO] has taken control of Detlas!", "EDN", true, t0 + 6_000L);
+		assertFalse(TerritoryManagementSession.recentCaptures(t0 + 6_100L).containsKey("detlas"));
+
+		// Entries expire cleanly after RECENT_CAPTURE_TTL_MS.
+		assertTrue(TerritoryManagementSession.recentCaptures(t0 + TerritoryManagementSession.RECENT_CAPTURE_TTL_MS + 10_000L).isEmpty());
+		TerritoryManagementSession.clearRecentCaptures();
+	}
+
+	@Test
+	void testProjectedTravelHopsForUnownedTerritories() {
+		Map<String, Integer> ownedDist = Map.of("ragni", 0, "emerald trail", 1);
+		MapTerritory adjacent = new MapTerritory("Detlas", null, 0L, false, 0, 0, 10, 10, Map.of(), List.of("Ragni", "Emerald Trail", "Bremminglar"), null, null, List.of());
+		MapTerritory island = new MapTerritory("Maro Peaks", null, 0L, false, 20, 20, 30, 30, Map.of(), List.of("Skien's Island"), null, null, List.of());
+
+		Integer adjHops = TerritoryManagementSession.projectedTravelHops(adjacent, ownedDist);
+		assertEquals(1, adjHops);
+		assertEquals("1:00", TerritoryManagementSession.formatTravelTime(adjHops, 1));
+
+		Integer islandHops = TerritoryManagementSession.projectedTravelHops(island, ownedDist);
+		assertNull(islandHops);
+		assertEquals("No route (4:00)", TerritoryManagementSession.formatTravelTime(islandHops, 4));
+	}
+
+	@Test
+	void testBaseProductionAndPredictedOutputWithOptimisticUpgrades() {
+		MapTerritory apiTerr = new MapTerritory("Cinfras", null, 0L, false, 0, 0, 10, 10, Map.of(ResourceType.EMERALD, new MapResource(18_000, 18_000, 0, 3000), ResourceType.ORE, new MapResource(3_600, 7_200, 0, 300), ResourceType.WOOD, new MapResource(3_600, 0, 0, 300)), List.of(), null, null, List.of());
+
+		// Non-producing API placeholders (wood gen=0, base=3600) must resolve to 0; emeralds & producing ores resolve to base.
+		assertEquals(18_000, TerritoryMapData.baseProduction(apiTerr, ResourceType.EMERALD));
+		assertEquals(3_600, TerritoryMapData.baseProduction(apiTerr, ResourceType.ORE));
+		assertEquals(0, TerritoryMapData.baseProduction(apiTerr, ResourceType.WOOD));
+
+		TerritoryManagementSession.clearRecentUpgradeChanges();
+		long t0 = 60_000L;
+		ManagedTerritory base = TerritoryManagementSession.parseTerritoryItem(0, "Cinfras", List.of("✦ +18000 Emeralds per Hour", "Ⓑ +3600 Ore per Hour", "- Efficient Emeralds [Lv. 3]", "- Emerald Rate [Lv. 3]", "- Efficient Resources [Lv. 2]", "- Resource Rate [Lv. 3]", "✦ Treasury Bonus: 10.0%", "Left-Click to view territory"), false, null);
+
+		// City emerald Lv.3/3 + 10% treasury: 18000 * 4.0 * 4.0 * 1.10 = 316800
+		assertEquals(316_800L, TerritoryManagementSession.predictedTerritoryProduction(base, apiTerr, ResourceType.EMERALD));
+		// Ore Lv.2 Eff (2.0) / Lv.3 Rate (4.0) + 10% treasury: 3600 * 2.0 * 4.0 * 1.10 = 31680
+		assertEquals(31_680L, TerritoryManagementSession.predictedTerritoryProduction(base, apiTerr, ResourceType.ORE));
+		assertEquals(0L, TerritoryManagementSession.predictedTerritoryProduction(base, apiTerr, ResourceType.WOOD));
+
+		// Optimistic Efficient Resources 2 -> 3 immediately predicts 3600 * 2.5 * 4.0 * 1.10 = 39600
+		TerritoryManagementSession.recordUpgradeChange("Cinfras", "Efficient Resources", 2, 3, t0);
+		ManagedTerritory upgraded = TerritoryManagementSession.applyRecentUpgradeChanges(base, t0 + 500L);
+		assertEquals(39_600L, TerritoryManagementSession.predictedTerritoryProduction(upgraded, apiTerr, ResourceType.ORE));
+		TerritoryManagementSession.clearRecentUpgradeChanges();
+	}
+
+	@Test
+	void testOptimisticUpgradeAddThenImmediateRemoveOverridesAddedState() {
+		TerritoryManagementSession.clearRecentUpgradeChanges();
+		long t0 = 80_000L;
+
+		// Quickly add 2 Resource Storage, 3 Efficient Resources, and 3 Resource Rate from 0.
+		TerritoryManagementSession.recordUpgradeChange("Detlas", "Larger Resource Storage", 0, 1, t0);
+		TerritoryManagementSession.recordUpgradeChange("Detlas", "Larger Resource Storage", 1, 2, t0 + 100L);
+		TerritoryManagementSession.recordUpgradeChange("Detlas", "Efficient Resources", 0, 1, t0 + 200L);
+		TerritoryManagementSession.recordUpgradeChange("Detlas", "Efficient Resources", 1, 2, t0 + 300L);
+		TerritoryManagementSession.recordUpgradeChange("Detlas", "Efficient Resources", 2, 3, t0 + 400L);
+		TerritoryManagementSession.recordUpgradeChange("Detlas", "Resource Rate", 0, 1, t0 + 500L);
+		TerritoryManagementSession.recordUpgradeChange("Detlas", "Resource Rate", 1, 2, t0 + 600L);
+		TerritoryManagementSession.recordUpgradeChange("Detlas", "Resource Rate", 2, 3, t0 + 700L);
+
+		// Immediately remove all of them back to 0 within the TTL window.
+		TerritoryManagementSession.recordUpgradeChange("Detlas", "Larger Resource Storage", 2, 1, t0 + 1_000L);
+		TerritoryManagementSession.recordUpgradeChange("Detlas", "Larger Resource Storage", 1, 0, t0 + 1_100L);
+		TerritoryManagementSession.recordUpgradeChange("Detlas", "Efficient Resources", 3, 2, t0 + 1_200L);
+		TerritoryManagementSession.recordUpgradeChange("Detlas", "Efficient Resources", 2, 1, t0 + 1_300L);
+		TerritoryManagementSession.recordUpgradeChange("Detlas", "Efficient Resources", 1, 0, t0 + 1_400L);
+		TerritoryManagementSession.recordUpgradeChange("Detlas", "Resource Rate", 3, 2, t0 + 1_500L);
+		TerritoryManagementSession.recordUpgradeChange("Detlas", "Resource Rate", 2, 1, t0 + 1_600L);
+		TerritoryManagementSession.recordUpgradeChange("Detlas", "Resource Rate", 1, 0, t0 + 1_700L);
+
+		// Stale server menu data still reporting 2/3/3 (or intermediate 1/2/2) must immediately show 0/0/0.
+		ManagedTerritory staleAdded = TerritoryManagementSession.parseTerritoryItem(0, "Detlas", List.of("- Larger Resource Storage [Lv. 2]", "- Efficient Resources [Lv. 3]", "- Resource Rate [Lv. 3]", "Left-Click to view territory"), false, null);
+		ManagedTerritory removedView = TerritoryManagementSession.applyRecentUpgradeChanges(staleAdded, t0 + 2_000L);
+		assertEquals(0, removedView.upgrades().getOrDefault("Larger Resource Storage", 0));
+		assertEquals(0, removedView.upgrades().getOrDefault("Efficient Resources", 0));
+		assertEquals(0, removedView.upgrades().getOrDefault("Resource Rate", 0));
+
+		// Once server catches up with 0/0/0, overrides drop and staleAdded is no longer overridden.
+		ManagedTerritory serverSyncedZero = TerritoryManagementSession.parseTerritoryItem(0, "Detlas", VIEW_LORE, false, null);
+		assertEquals(0, TerritoryManagementSession.applyRecentUpgradeChanges(serverSyncedZero, t0 + 3_000L).upgrades().size());
+		assertEquals(3, TerritoryManagementSession.applyRecentUpgradeChanges(staleAdded, t0 + 3_500L).upgrades().get("Efficient Resources"));
+
+		TerritoryManagementSession.clearRecentUpgradeChanges();
+	}
+
+	@Test
+	void testExternalManageReturnsToTerritoryMapInsteadOfManageScreen() {
+		TerritoryManageMapScreen.resetSavedState();
+		long t0 = 100_000L;
+
+		// Opening a territory from TerritoryMapScreen arms return-to-map mode.
+		TerritoryManageMapScreen.armExternalManageFallback("Detlas", false);
+		assertTrue(TerritoryManageMapScreen.isReturnToTerritoryMapActiveForTesting());
+		assertTrue(TerritoryManageMapScreen.shouldReturnToTerritoryMap(t0));
+
+		// Transitioning into <Territory>: Manage / Bonuses and brief null gaps keeps return-to-map active.
+		TerritoryManageMapScreen.onScreenTransition(false, true, false, t0 + 100L);
+		TerritoryManageMapScreen.onScreenTransition(false, false, true, t0 + 200L);
+		TerritoryManageMapScreen.onScreenTransition(false, true, false, t0 + 300L);
+		assertTrue(TerritoryManageMapScreen.shouldReturnToTerritoryMap(t0 + 400L));
+
+		// Closing past grace window clears return-to-map state.
+		TerritoryManageMapScreen.onScreenTransition(false, false, true, t0 + 500L);
+		assertFalse(TerritoryManageMapScreen.shouldReturnToTerritoryMap(t0 + 4_000L));
+		assertFalse(TerritoryManageMapScreen.isReturnToTerritoryMapActiveForTesting());
+
+		// Clicking Territories manually inside Guild Manage clears return-to-map mode so normal management opens.
+		TerritoryManageMapScreen.armExternalManageFallback("Detlas", false);
+		assertTrue(TerritoryManageMapScreen.isReturnToTerritoryMapActiveForTesting());
+		TerritoryManageMapScreen.onManageMenuTerritoryClick(false);
+		assertFalse(TerritoryManageMapScreen.isReturnToTerritoryMapActiveForTesting());
+
+		TerritoryManageMapScreen.resetSavedState();
 	}
 }

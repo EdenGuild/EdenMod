@@ -28,8 +28,10 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import tel.eden.mod.EdenModClient;
 import tel.eden.mod.config.BridgeConfig;
+import tel.eden.mod.gui.GuildMembersRewardsPanel;
 import tel.eden.mod.gui.TerritoryMenuPanel;
 import tel.eden.mod.gui.TerritoryUpgradeGuideOverlay;
+import tel.eden.mod.map.TerritoryManagementSession;
 import tel.eden.mod.raid.RaidGambitSafety;
 import tel.eden.mod.war.eco.TerritoryContainerScanner;
 import tel.eden.mod.war.eco.TerritoryGuideController;
@@ -108,6 +110,8 @@ public abstract class AbstractContainerScreenMixin {
 	private String edenmod$lastScannedTerritory = null;
 	@Unique
 	private String edenmod$lastScannedTitle = null;
+	@Unique
+	private final java.util.Map<String, Integer> edenmod$upgradeBaseline = new java.util.HashMap<>();
 
 	@Unique
 	private List<TerritoryContainerScanner.UpgradeSlotInfo> edenmod$getUpgrades(AbstractContainerMenu menu, String territory) {
@@ -116,6 +120,7 @@ public abstract class AbstractContainerScreenMixin {
 		boolean sameContext = java.util.Objects.equals(territory, edenmod$lastScannedTerritory) && java.util.Objects.equals(currentTitle, edenmod$lastScannedTitle);
 		if (!sameContext) {
 			edenmod$cachedUpgrades = null;
+			edenmod$upgradeBaseline.clear();
 		}
 		if (edenmod$cachedUpgrades == null || edenmod$cachedUpgrades.isEmpty() || edenmod$upgradesDirty || now - edenmod$lastUpgradeScanTime >= 100L || menu.slots.size() != edenmod$lastMenuSlotCount) {
 			List<TerritoryContainerScanner.UpgradeSlotInfo> scanned = TerritoryContainerScanner.scanUpgradeMenu(menu);
@@ -139,6 +144,18 @@ public abstract class AbstractContainerScreenMixin {
 			edenmod$lastScannedTerritory = territory;
 			edenmod$lastScannedTitle = currentTitle;
 			if (territory != null && edenmod$cachedUpgrades != null && !edenmod$cachedUpgrades.isEmpty()) {
+				if (edenmod$upgradeBaseline.isEmpty()) {
+					for (TerritoryContainerScanner.UpgradeSlotInfo up : edenmod$cachedUpgrades) {
+						edenmod$upgradeBaseline.put(up.upgradeName(), up.currentLevel());
+					}
+				} else {
+					for (TerritoryContainerScanner.UpgradeSlotInfo up : edenmod$cachedUpgrades) {
+						Integer prev = edenmod$upgradeBaseline.put(up.upgradeName(), up.currentLevel());
+						if (prev != null && prev != up.currentLevel()) {
+							TerritoryManagementSession.recordUpgradeChange(territory, up.upgradeName(), prev, up.currentLevel());
+						}
+					}
+				}
 				TerritoryGuideController.recordScannedUpgrades(territory, edenmod$cachedUpgrades);
 			}
 		}
@@ -263,24 +280,77 @@ public abstract class AbstractContainerScreenMixin {
 		return null;
 	}
 
+	@Unique
+	private static TerritoryPreset.TerritoryLoadout edenmod$resolveClickedLoadout(ItemStack stack) {
+		if (stack == null || stack.isEmpty()) {
+			return null;
+		}
+		String hover = TerritoryManagementSession.cleanHoverName(stack.getHoverName().getString()).toLowerCase(java.util.Locale.ROOT);
+		if (hover.isEmpty() || hover.contains("create") || hover.contains("back") || hover.contains("page")) {
+			return null;
+		}
+		TerritoryPreset.TerritoryLoadout parsed = TerritoryContainerScanner.parseLoadout(stack);
+		boolean allZero = parsed.damage() == 0 && parsed.attack() == 0 && parsed.health() == 0 && parsed.defence() == 0 && parsed.bonuses().isEmpty();
+		if (!allZero) {
+			return parsed;
+		}
+		if (hover.contains("fake medium")) {
+			return TerritoryGuideController.FAKE_MEDIUM;
+		}
+		if (hover.contains("fake high")) {
+			return TerritoryGuideController.FAKE_HIGH;
+		}
+		for (String line : TerritoryContainerScanner.getLoreLines(stack)) {
+			String lower = line.toLowerCase(java.util.Locale.ROOT);
+			if (lower.contains("apply") || lower.contains("select territories")) {
+				return parsed;
+			}
+		}
+		return null;
+	}
+
 	@Inject(method = "slotClicked(Lnet/minecraft/client/gui/components/inventory/SlotWidget;IILnet/minecraft/world/inventory/ContainerInput;)V", at = @At("HEAD"), cancellable = true)
 	private void edenmod$onSlotClicked(SlotWidget slotWidget, int slotId, int mouseButton, ContainerInput clickType, CallbackInfo ci) {
 		Slot slot = slotWidget != null ? slotWidget.slot() : null;
 		if (clickType == ContainerInput.QUICK_MOVE && slot != null && TerritoryContainerScanner.isContainerSlot(getMenu(), slot)) {
 			tel.eden.mod.map.TerritoryManageMapScreen.noteShiftClick();
 		}
-		tel.eden.mod.map.TerritoryManageMapScreen.onContainerSlotClicked(getMenu(), slot);
+		tel.eden.mod.map.TerritoryManageMapScreen.onContainerSlotClicked(getMenu(), slot, clickType);
 		edenmod$lastSlotClickTime = System.currentTimeMillis();
 		edenmod$upgradesDirty = true;
 		try {
-			if (slot != null && edenmod$title().contains("Select Territories")) {
+			String clickTitle = edenmod$title();
+			if (slot != null && (clickTitle.contains("Territory Loadouts") || clickTitle.equalsIgnoreCase("Loadouts"))) {
+				if (TerritoryContainerScanner.isContainerSlot(getMenu(), slot) && slot.hasItem()) {
+					Slot backSlot = edenmod$findBackSlot(getMenu());
+					if (backSlot != null && slot == backSlot) {
+						TerritoryManagementSession.clearPendingAppliedLoadout();
+					} else {
+						TerritoryPreset.TerritoryLoadout resolved = edenmod$resolveClickedLoadout(slot.getItem());
+						if (resolved != null) {
+							TerritoryManagementSession.setPendingAppliedLoadout(resolved);
+						}
+					}
+				}
+			} else if (slot != null && clickTitle.contains("Select Territories")) {
 				if (TerritoryContainerScanner.isContainerSlot(getMenu(), slot)) {
 					Slot confirmSlot = (!getMenu().slots.isEmpty()) ? getMenu().slots.get(0) : null;
 					if (confirmSlot != null && slot == confirmSlot) {
+						if (confirmSlot.hasItem() && confirmSlot.getItem().getDamageValue() == TerritoryManagementSession.APPLY_CONFIRMED_DAMAGE) {
+							TerritoryPreset.TerritoryLoadout loadout = TerritoryManagementSession.consumePendingAppliedLoadout();
+							if (loadout == null) {
+								loadout = TerritoryGuideController.pendingBatchLoadout();
+							}
+							if (loadout != null) {
+								TerritoryContainerScanner.ScanResult scan = TerritoryContainerScanner.scanTerritoriesMenu(getMenu());
+								TerritoryManagementSession.recordLoadoutApplication(scan.selectedTerritories(), loadout);
+							}
+						}
 						TerritoryGuideController.commitPendingBatch();
 					} else {
 						Slot backSlot = edenmod$findBackSlot(getMenu());
 						if (backSlot != null && slot == backSlot) {
+							TerritoryManagementSession.clearPendingAppliedLoadout();
 							TerritoryGuideController.clearPendingBatch();
 						}
 					}
@@ -311,10 +381,13 @@ public abstract class AbstractContainerScreenMixin {
 
 			edenmod$skipBtnVisible = false;
 			EdenModClient edenMod = EdenModClient.instance();
+			String title = edenmod$title();
+			AbstractContainerMenu menu = getMenu();
+			if (mc != null && mc.font != null && GuildMembersRewardsPanel.shouldShow(edenMod, title, menu)) {
+				GuildMembersRewardsPanel.render((Screen) (Object) this, graphics, mc.font, this.leftPos, this.topPos, this.imageWidth, mouseX, mouseY, edenMod);
+			}
 			BridgeConfig config = edenMod != null ? edenMod.config() : null;
-			if (edenMod != null && !edenMod.isObserver() && config != null && config.presetsEnabled() && mc != null && mc.font != null) {
-				String title = edenmod$title();
-				AbstractContainerMenu menu = getMenu();
+			if (edenMod != null && !edenMod.isObserver() && config != null && (config.presetsEnabled() || config.customTerritoryManagementScreen) && mc != null && mc.font != null) {
 				if (!edenmod$checkAllowedEcoContainer(title, menu)) {
 					return;
 				}
@@ -324,6 +397,9 @@ public abstract class AbstractContainerScreenMixin {
 				boolean isSelectScreen = title.contains("Select Territories");
 
 				if (isTerritoryMap || isLoadoutsMenu || isSelectScreen) {
+					if (!config.presetsEnabled()) {
+						return;
+					}
 					TerritoryContainerScanner.ScanResult scan = (isTerritoryMap || isSelectScreen) ? edenmod$getTerritoryScan(menu) : TerritoryContainerScanner.ScanResult.EMPTY;
 					TerritoryGuideController.GuideStep step = TerritoryGuideController.evaluate(scan.currentLoadouts(), scan.selectedTerritories(), title, isSelectScreen);
 					TerritoryMenuPanel.renderHudBar((Screen) (Object) this, graphics, mouseX, mouseY, step);
@@ -392,7 +468,15 @@ public abstract class AbstractContainerScreenMixin {
 					return;
 				}
 
-				if (!TerritoryGuideController.hasActivePreset()) {
+				// Track local upgrade level changes even when no preset is active so TerritoryManageMapScreen updates immediately.
+				if (config.customTerritoryManagementScreen && (title.contains("Upgrades") || title.contains("Guild Tower") || title.contains("Bonus") || title.contains("Bonuses"))) {
+					String upgradeTerr = TerritoryContainerScanner.parseTerritoryFromUpgradeTitle(title);
+					if (upgradeTerr != null && TerritoryGuideController.isKnownTerritory(upgradeTerr)) {
+						edenmod$getUpgrades(menu, upgradeTerr);
+					}
+				}
+
+				if (!config.presetsEnabled() || !TerritoryGuideController.hasActivePreset()) {
 					return;
 				}
 				TerritoryPreset preset = TerritoryGuideController.activePreset();
@@ -564,6 +648,7 @@ public abstract class AbstractContainerScreenMixin {
 	@Inject(method = "removed", at = @At("TAIL"))
 	private void edenmod$onContainerScreenRemoved(CallbackInfo ci) {
 		TerritoryMenuPanel.closeDropdown();
+		GuildMembersRewardsPanel.onScreenClosed();
 		RaidGambitSafety.clearPopupWarning();
 		edenmod$cachedUpgrades = null;
 		edenmod$upgradesDirty = true;
@@ -583,10 +668,14 @@ public abstract class AbstractContainerScreenMixin {
 	@Inject(method = "mouseClicked", at = @At("HEAD"), cancellable = true)
 	private void edenmod$onMouseClicked(MouseButtonEvent event, boolean bl, CallbackInfoReturnable<Boolean> cir) {
 		EdenModClient edenMod = EdenModClient.instance();
+		String title = edenmod$title();
+		AbstractContainerMenu menu = getMenu();
+		if (GuildMembersRewardsPanel.shouldShow(edenMod, title, menu) && GuildMembersRewardsPanel.handleMouseClick((Screen) (Object) this, this.leftPos, this.topPos, this.imageWidth, event.x(), event.y(), event.button(), edenMod)) {
+			cir.setReturnValue(true);
+			return;
+		}
 		BridgeConfig config = edenMod != null ? edenMod.config() : null;
 		if (edenMod != null && !edenMod.isObserver() && config != null && config.presetsEnabled()) {
-			String title = edenmod$title();
-			AbstractContainerMenu menu = getMenu();
 			if (edenmod$checkAllowedEcoContainer(title, menu)) {
 				boolean isTerritoryMap = title.contains("Territories") || title.equalsIgnoreCase("Territories");
 				boolean isLoadoutsMenu = title.contains("Territory Loadouts") || title.equalsIgnoreCase("Loadouts");
