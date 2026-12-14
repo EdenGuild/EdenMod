@@ -71,19 +71,9 @@ public final class RewardsBridge {
 	private volatile Boolean emeraldsBlockedState;
 	private volatile Boolean warpayBlockedState;
 	private volatile Boolean raffleBlockedState;
-	// Deduct replies carry no request id, but every one the backend can attribute echoes
-	// the target and kind, which is enough to claim the matching request by name. What
-	// this queue is for is the requests that get no such reply at all: a dropped socket,
-	// or a payload the backend couldn't parse (the one refusal with nothing to echo).
-	// Those are handed back to the Chief to settle manually, never retried.
-	private final java.util.concurrent.ConcurrentLinkedQueue<PendingDeduct> pendingDeducts = new java.util.concurrent.ConcurrentLinkedQueue<>();
 
 	RewardsBridge(EdenModClient mod) {
 		this.mod = mod;
-	}
-
-	/** A deduct request sent to the backend and still waiting for its reply. */
-	private record PendingDeduct(String rewardKind, String target, int displayUnits) {
 	}
 
 	/** Members owed aspects, highest first, as of the last backend reply. */
@@ -325,35 +315,6 @@ public final class RewardsBridge {
 		return ClientCommandManager.literal(literal).then(ClientCommandManager.argument("amount", IntegerArgumentType.integer(1)).executes(ctx -> giftReward(ctx.getSource(), StringArgumentType.getString(ctx, "member"), type, IntegerArgumentType.getInteger(ctx, "amount"))));
 	}
 
-	/** Build {@code /eden deduct <aspects|emeralds> <member> <amount>} (Chiefs only). */
-	LiteralArgumentBuilder<FabricClientCommandSource> buildDeductCommand() {
-		return ClientCommandManager.literal("deduct").requires(mod.guildOnly).then(deductKindArg("aspects")).then(deductKindArg("emeralds"));
-	}
-
-	private LiteralArgumentBuilder<FabricClientCommandSource> deductKindArg(String kind) {
-		// The bound matches the backend's own validation, so an out-of-range amount is
-		// rejected by the command parser instead of making a doomed round trip.
-		return ClientCommandManager.literal(kind).then(ClientCommandManager.argument("member", StringArgumentType.word()).suggests(mod::suggestMembers).then(ClientCommandManager.argument("amount", IntegerArgumentType.integer(1, 100_000)).executes(ctx -> deductReward(ctx.getSource(), kind, StringArgumentType.getString(ctx, "member"), IntegerArgumentType.getInteger(ctx, "amount")))));
-	}
-
-	private int deductReward(FabricClientCommandSource source, String rewardKind, String member, int amount) {
-		mod.guildRewards.ensureFresh(EdenModClient.playerName());
-		// Courtesy check only — the backend authorises by the linked account either way.
-		// Skipped while the member list is still loading, so a cold rank cache can't refuse a
-		// Chief; the unknown-member case is likewise left to the backend, whose view of
-		// the guild is fresher than the cached member list.
-		if (!mod.guildRewards.memberNames().isEmpty() && !mod.guildRewards.isChief()) {
-			source.sendFeedback(Component.literal("Only guild Chiefs can deduct pending rewards.").withStyle(ChatFormatting.RED));
-			return 0;
-		}
-		if (mod.socket == null) {
-			source.sendFeedback(EdenModClient.notConnected());
-			return 0;
-		}
-		sendDeduct(rewardKind, member, amount);
-		return 1;
-	}
-
 	private int giftReward(FabricClientCommandSource source, String member, GuildRewards.RewardType type, int amount) {
 		if (!ensureRewardsReady(source)) {
 			return 0;
@@ -439,43 +400,6 @@ public final class RewardsBridge {
 		});
 	}
 
-	/** Send one deliberate manual deduction request, falling back to chat guidance when offline. */
-	private void sendDeduct(String rewardKind, String target, int displayUnits) {
-		BridgeWebSocketClient current = mod.socket;
-		PendingDeduct entry = new PendingDeduct(rewardKind, target, displayUnits);
-		// Queue before sending: the reply arrives on the websocket thread and would
-		// otherwise be able to overtake the bookkeeping for its own request.
-		pendingDeducts.add(entry);
-		// A live client whose socket is mid-reconnect drops the send silently, so an
-		// unsent request must not be left outstanding — it would be answered by some
-		// later request's reply.
-		if (current == null || !current.sendRewardDeductRequest(rewardKind, target, displayUnits, true)) {
-			pendingDeducts.remove(entry);
-			mod.displayDirect(() -> DiscordChatFormatter.systemLine("Not connected to the bridge — deduct " + target + "'s " + displayUnits + " pending " + rewardKind + " by hand:", ChatFormatting.RED));
-			mod.displayDirect(() -> GuildRewards.manageResetFallbackLine(rewardKind, target, displayUnits));
-			return;
-		}
-		// Announce the request, not just its answer: a reply can be slow, refused, or
-		// never come at all, and without this line those cases are indistinguishable
-		// from the deduction never having been attempted.
-		mod.displayDirect(() -> DiscordChatFormatter.systemLine("Sent deduction of " + displayUnits + " " + rewardKind + " for " + target + "...", ChatFormatting.GOLD));
-	}
-
-	/**
-	 * Remove the outstanding request a successful reply answers, if still queued.
-	 * Returns whether one was found — only a manual /rewardDeduct ever queues an
-	 * entry (see sendDeduct), so this doubles as "was this reply to a manual request".
-	 */
-	private boolean claimPendingDeduct(String target, String rewardKind) {
-		for (PendingDeduct entry : pendingDeducts) {
-			if (entry.target().equalsIgnoreCase(target) && entry.rewardKind().equals(rewardKind)) {
-				pendingDeducts.remove(entry);
-				return true;
-			}
-		}
-		return false;
-	}
-
 	/** Gate the reward commands to Wynncraft and ensure the member list is loaded. */
 	private boolean ensureRewardsReady(FabricClientCommandSource source) {
 		if (!mod.onWynncraft) {
@@ -492,20 +416,6 @@ public final class RewardsBridge {
 			return false;
 		}
 		return true;
-	}
-
-	/**
-	 * Hand every deduct still awaiting a reply back to the Chief, naming each one and
-	 * what became of it ({@code reason} completes "<player>'s N aspects ..."). Retrying
-	 * isn't safe — the backend may well have applied a request whose reply went missing
-	 * — so an unanswered deduct is always settled by hand.
-	 */
-	void handBackOutstandingDeducts(String reason) {
-		for (PendingDeduct stale = pendingDeducts.poll(); stale != null; stale = pendingDeducts.poll()) {
-			PendingDeduct entry = stale;
-			mod.displayDirect(() -> DiscordChatFormatter.systemLine(entry.target() + "'s " + entry.displayUnits() + " " + entry.rewardKind() + " " + reason + " — check and reset if needed:", ChatFormatting.RED));
-			mod.displayDirect(() -> GuildRewards.manageResetFallbackLine(entry.rewardKind(), entry.target(), entry.displayUnits()));
-		}
 	}
 
 	/**
@@ -606,28 +516,8 @@ public final class RewardsBridge {
 		if (error != null && !error.isEmpty()) {
 			mod.displayColoredDirect(color, () -> DiscordChatFormatter.systemLine("Couldn't deduct pending rewards: " + error, ChatFormatting.RED));
 			if (!target.isEmpty()) {
-				// The refusal echoes what was attempted, so the request it
-				// answers is known outright — no need to infer it from the queue.
-				claimPendingDeduct(target, rewardKind);
 				mod.displayDirect(() -> GuildRewards.manageResetFallbackLine(rewardKind, target, amount));
-			} else {
-				// The one refusal that can't echo anything: the backend couldn't
-				// parse the request, so it has no target to name and we can't
-				// tell which one it was. That means a bug in what this mod sends,
-				// so treat the whole batch as unsettled rather than guess.
-				handBackOutstandingDeducts("were not deducted");
 			}
-			return;
-		}
-		// Claim by target rather than by position: a reply that goes missing
-		// then costs one stale entry instead of shifting every later reply onto
-		// the wrong player. Only a manual /rewardDeduct queues an entry here, so
-		// this also tells us whether to confirm in chat: an automatic payout
-		// already gets one summary line from the batch itself, so a
-		// "Confirmed ... remaining" line per member on top of that is just noise.
-		boolean wasManualRequest = claimPendingDeduct(target, rewardKind);
-		if (wasManualRequest) {
-			mod.displayColoredDirect(color, () -> DiscordChatFormatter.systemLine("Confirmed " + amount + " " + rewardKind + " deduction for " + target + " — " + remaining + " remaining.", ChatFormatting.GREEN));
 		}
 	}
 
