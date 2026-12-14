@@ -558,14 +558,12 @@ public final class BridgeWebSocketClient {
 	}
 
 	/**
-	 * Ask the backend to deduct {@code amount} pending rewards from {@code target}
-	 * as a deliberate manual correction (Chiefs only; the backend authorises by this connection's
-	 * verified guild rank, established at the {@code /ws/v2} handshake). The amount
-	 * is in the same display units the Discord side shows, not internal sub-units.
-	 * Returns false when the socket is down (mid-reconnect included), so the caller can
-	 * offer the manual route instead of waiting for a reply that will never come.
+	 * Ask the backend to deduct {@code amount} pending rewards confirmed after an
+	 * in-game gift to {@code target} (Chiefs only; the backend authorises by this
+	 * connection's verified guild rank, established at the {@code /ws/v2} handshake).
+	 * Returns false when the socket is down (mid-reconnect included).
 	 */
-	public boolean sendRewardDeductRequest(String rewardKind, String target, int amount, boolean manual) {
+	public boolean sendRewardDeductRequest(String rewardKind, String target, int amount) {
 		WebSocket current = socket;
 		if (current == null) {
 			return false;
@@ -575,9 +573,6 @@ public final class BridgeWebSocketClient {
 		obj.addProperty("rewardKind", rewardKind);
 		obj.addProperty("target", target);
 		obj.addProperty("amount", amount);
-		if (manual) {
-			obj.addProperty("source", "manual");
-		}
 		return enqueueSend(current, obj);
 	}
 
