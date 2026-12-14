@@ -481,7 +481,7 @@ public final class EdenModClient implements ClientModInitializer {
 		guildRewards.setRewardDeductSender((rewardKind, target, amount) -> {
 			BridgeWebSocketClient current = socket;
 			if (current != null) {
-				current.sendRewardDeductRequest(rewardKind, target, amount, false);
+				current.sendRewardDeductRequest(rewardKind, target, amount);
 			}
 		});
 		// Exclusive use of the gifting automation, coordinated through the bridge so two
@@ -589,7 +589,7 @@ public final class EdenModClient implements ClientModInitializer {
 			})).then(ClientCommands.literal("tc").then(ClientCommands.argument("message", StringArgumentType.greedyString()).executes(ctx -> sendTravelerChat(ctx.getSource(), StringArgumentType.getString(ctx, "message"))))).then(ClientCommands.literal("emojis").executes(ctx -> {
 				showEmojis(ctx.getSource());
 				return 1;
-			})).then(parties.buildPartyCommand()).then(parties.buildAnnihilationCommand()).then(commandShortcuts.buildCommandCommand()).then(ClientCommands.literal("reply").requires(guildOnly).then(ClientCommands.argument("messageId", StringArgumentType.word()).executes(ctx -> handleReplyCommand(StringArgumentType.getString(ctx, "messageId"))))).then(ClientCommands.literal("treply").then(ClientCommands.argument("messageId", StringArgumentType.word()).executes(ctx -> handleTravelerReplyCommand(StringArgumentType.getString(ctx, "messageId"))))).then(updates.buildUpdateCommand()).then(rewards.buildGiftCommand()).then(rewards.buildDeductCommand()).then(wars.buildAllyCommand()).then(radiance.buildRadianceCommand()).then(cycleLeaderboards.buildCycleCommand()).then(wiki.buildWikiCommand()).then(ClientCommands.literal("map").executes(ctx -> {
+			})).then(parties.buildPartyCommand()).then(parties.buildAnnihilationCommand()).then(commandShortcuts.buildCommandCommand()).then(ClientCommands.literal("reply").requires(guildOnly).then(ClientCommands.argument("messageId", StringArgumentType.word()).executes(ctx -> handleReplyCommand(StringArgumentType.getString(ctx, "messageId"))))).then(ClientCommands.literal("treply").then(ClientCommands.argument("messageId", StringArgumentType.word()).executes(ctx -> handleTravelerReplyCommand(StringArgumentType.getString(ctx, "messageId"))))).then(updates.buildUpdateCommand()).then(rewards.buildGiftCommand()).then(wars.buildAllyCommand()).then(radiance.buildRadianceCommand()).then(cycleLeaderboards.buildCycleCommand()).then(wiki.buildWikiCommand()).then(ClientCommands.literal("map").executes(ctx -> {
 				if (!onWynncraft) {
 					ctx.getSource().sendFeedback(Component.literal("You must be on Wynncraft to open the territory map.").withStyle(net.minecraft.ChatFormatting.RED));
 					return 0;
@@ -1270,9 +1270,9 @@ public final class EdenModClient implements ClientModInitializer {
 	private record HelpEntry(String command, String description) {
 	}
 
-	private static final java.util.Set<String> GUILD_ONLY_COMMANDS = java.util.Set.of("online", "wars", "cycle", "aspects", "emeralds", "warpay", "raffle", "rewards", "gift", "dump", "deduct", "ally", "radiance", "reply", "logscan");
+	private static final java.util.Set<String> GUILD_ONLY_COMMANDS = java.util.Set.of("online", "wars", "cycle", "aspects", "emeralds", "warpay", "raffle", "rewards", "gift", "dump", "ally", "radiance", "reply", "logscan");
 
-	private static final List<HelpEntry> HELP_ENTRIES = List.of(new HelpEntry("/eden config", "open the config screen"), new HelpEntry("/eden online", "who's connected to the bridge"), new HelpEntry("/eden mail <player> <message>", "leave a member a message for their next login"), new HelpEntry("/eden mail open", "read your unread mail"), new HelpEntry("/eden cf", "flip a coin"), new HelpEntry("/eden diceroll", "roll a die"), new HelpEntry("/eden tc <message>", "chat with travelers and members (alias /e)"), new HelpEntry("/eden wars [days]", "guild war counts (same as Discord)"), new HelpEntry("/eden emojis", "open the chat emote picker"), new HelpEntry("/eden cycle", "open the promotion cycle leaderboard"), new HelpEntry("/eden wiki <query>", "look up a Wynncraft wiki page"), new HelpEntry("/eden party", "list open parties (click to join)"), new HelpEntry("/eden party create <raid> [note]", "open a raid party"), new HelpEntry("/eden party join <id>", "join a party"), new HelpEntry("/eden party leave [id]", "leave your party"), new HelpEntry("/eden party disband", "disband your hosted party"), new HelpEntry("/eden anni <size> [note]", "open an Annihilation party (2-10)"), new HelpEntry("/eden command alias", "open the command alias editor"), new HelpEntry("/eden command keybind", "open the command keybind editor"), new HelpEntry("/eden update", "check for a pending update"), new HelpEntry("/eden update download", "download the update now (applies on exit)"), new HelpEntry("/eden aspects pending", "members' pending aspects — Chiefs only"), new HelpEntry("/eden gift <member> <aspect|emerald|tome> <amount>", "gift guild rewards — Chiefs only"), new HelpEntry("/eden dump <member>", "gift all guild-bank emeralds to a member — Chiefs only"), new HelpEntry("/eden deduct <aspects|emeralds> <member> <amount>", "deduct a payout from pending rewards — Chiefs only"), new HelpEntry("/eden ally view", "view guild ally activity (most inactive to active)"), new HelpEntry("/eden ally add <name>", "add a guild ally — Strategist+ only"), new HelpEntry("/eden ally remove <name>", "remove a guild ally — Strategist+ only"), new HelpEntry("/eden radiance add <ign>", "send a 1-to-1 Radiance link request"), new HelpEntry("/eden radiance disconnect", "unlink from your Radiance partner"), new HelpEntry("/eden radiance view", "view Radiance link status and settings"), new HelpEntry("/eden rewards", "check your pending aspects/emeralds/warpay and opt-out status"), new HelpEntry("/eden aspects optout [true|false]", "opt out of or into receiving aspects"), new HelpEntry("/eden emeralds optout [true|false]", "opt out of or into receiving emeralds"), new HelpEntry("/eden warpay optout [true|false]", "opt out of or into receiving warpay"), new HelpEntry("/eden raffle optout [true|false]", "opt out of or into the promotion-cycle raid raffle"), new HelpEntry("/eden help", "this help screen"));
+	private static final List<HelpEntry> HELP_ENTRIES = List.of(new HelpEntry("/eden config", "open the config screen"), new HelpEntry("/eden online", "who's connected to the bridge"), new HelpEntry("/eden mail <player> <message>", "leave a member a message for their next login"), new HelpEntry("/eden mail open", "read your unread mail"), new HelpEntry("/eden cf", "flip a coin"), new HelpEntry("/eden diceroll", "roll a die"), new HelpEntry("/eden tc <message>", "chat with travelers and members (alias /e)"), new HelpEntry("/eden wars [days]", "guild war counts (same as Discord)"), new HelpEntry("/eden emojis", "open the chat emote picker"), new HelpEntry("/eden cycle", "open the promotion cycle leaderboard"), new HelpEntry("/eden wiki <query>", "look up a Wynncraft wiki page"), new HelpEntry("/eden party", "list open parties (click to join)"), new HelpEntry("/eden party create <raid> [note]", "open a raid party"), new HelpEntry("/eden party join <id>", "join a party"), new HelpEntry("/eden party leave [id]", "leave your party"), new HelpEntry("/eden party disband", "disband your hosted party"), new HelpEntry("/eden anni <size> [note]", "open an Annihilation party (2-10)"), new HelpEntry("/eden command alias", "open the command alias editor"), new HelpEntry("/eden command keybind", "open the command keybind editor"), new HelpEntry("/eden update", "check for a pending update"), new HelpEntry("/eden update download", "download the update now (applies on exit)"), new HelpEntry("/eden aspects pending", "members' pending aspects — Chiefs only"), new HelpEntry("/eden gift <member> <aspect|emerald|tome> <amount>", "gift guild rewards — Chiefs only"), new HelpEntry("/eden dump <member>", "gift all guild-bank emeralds to a member — Chiefs only"), new HelpEntry("/eden ally view", "view guild ally activity (most inactive to active)"), new HelpEntry("/eden ally add <name>", "add a guild ally — Strategist+ only"), new HelpEntry("/eden ally remove <name>", "remove a guild ally — Strategist+ only"), new HelpEntry("/eden radiance add <ign>", "send a 1-to-1 Radiance link request"), new HelpEntry("/eden radiance disconnect", "unlink from your Radiance partner"), new HelpEntry("/eden radiance view", "view Radiance link status and settings"), new HelpEntry("/eden rewards", "check your pending aspects/emeralds/warpay and opt-out status"), new HelpEntry("/eden aspects optout [true|false]", "opt out of or into receiving aspects"), new HelpEntry("/eden emeralds optout [true|false]", "opt out of or into receiving emeralds"), new HelpEntry("/eden warpay optout [true|false]", "opt out of or into receiving warpay"), new HelpEntry("/eden raffle optout [true|false]", "opt out of or into the promotion-cycle raid raffle"), new HelpEntry("/eden help", "this help screen"));
 
 	/** Print the in-game command list client-side. */
 	private void showHelp(FabricClientCommandSource source) {
@@ -1374,9 +1374,8 @@ public final class EdenModClient implements ClientModInitializer {
 		return own || mode != BridgeConfig.LoginLogoutMode.HIDE_ALL;
 	}
 
-	/** On full access, begin this session: sync prefs first, then hand back deducts and announce login once. */
+	/** On full access, begin this session: sync prefs first, then announce login once. */
 	private void onBridgeConnected() {
-		rewards.handBackOutstandingDeducts("were not confirmed deducted before the bridge dropped");
 		updates.reportAttestationFailure();
 		// Sync before login/presence so the server knows whether own login/streaks are hidden.
 		syncTravelerPrefs(config);
@@ -1471,10 +1470,6 @@ public final class EdenModClient implements ClientModInitializer {
 		cycleLeaderboards.reset();
 		wiki.reset();
 		tel.eden.mod.chat.ImagePreviewManager.clear();
-		// Before the socket goes: an outstanding deduct must not outlive the session that
-		// made it, or it resurfaces at the next connect naming a player from another
-		// server — or, after an account switch, another guild.
-		rewards.handBackOutstandingDeducts("were not confirmed deducted before the bridge dropped");
 		if (socket != null) {
 			socket.close();
 			socket = null;
